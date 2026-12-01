@@ -11,6 +11,7 @@ import { getPublicBusinessInfo, type PublicBusinessInfo } from '@services/supaba
 import { getPublicServiceCatalog, createPublicServiceOrder } from '@services/supabase/services-public';
 import { formatCurrency, cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
+import { BusinessDescription } from '@/components/shared/BusinessDescription';
 
 type CatalogItem = {
   id: string; name: string; description?: string; price: number;
@@ -267,6 +268,8 @@ export default function PublicServiceOrderPage() {
               )}
             </div>
           </div>
+
+          <BusinessDescription text={info?.description} tone="onDark" className="mt-4 max-w-2xl" />
 
           {/* Stats */}
           <div className="flex gap-4 mt-5">

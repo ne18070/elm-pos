@@ -284,6 +284,32 @@ export async function setDirectoryListed(businessId: string, listed: boolean): P
   await updateBusiness(businessId, { directory_listed: listed });
 }
 
+/** Longueur max de businesses.description (contrainte de la migration 181) */
+export const BUSINESS_DESCRIPTION_MAX = 500;
+
+/**
+ * Description affichée sur la vitrine publique et dans l'app (migration 181).
+ * `undefined` = colonne absente (migration pas encore appliquée) : le champ est caché.
+ * Lue à part : get_my_businesses (store auth) ne la renvoie pas.
+ */
+export async function getBusinessDescription(businessId: string): Promise<string | null | undefined> {
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('description')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (error) {
+    if (/column .* does not exist/i.test(error.message) || error.code === '42703') return undefined;
+    throw new Error(error.message);
+  }
+  return (data as { description?: string | null } | null)?.description ?? null;
+}
+
+export async function setBusinessDescription(businessId: string, description: string): Promise<void> {
+  const value = description.trim();
+  await updateBusiness(businessId, { description: value || null } as unknown as Partial<Business>);
+}
+
 /** Basculer vers un autre établissement (met à jour le contexte RLS) */
 export async function switchBusiness(businessId: string): Promise<void> {
   const { error } = await supabase.rpc('switch_business', {

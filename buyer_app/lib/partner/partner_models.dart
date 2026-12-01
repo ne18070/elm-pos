@@ -43,6 +43,18 @@ class PartnerBusiness {
   final Set<String> types;
   final Set<String> features;
 
+  /// Après modification du profil public (onglet Ma boutique)
+  PartnerBusiness copyWith({String? name, String? logoUrl, bool clearLogo = false}) => PartnerBusiness(
+        id: id,
+        name: name ?? this.name,
+        role: role,
+        currency: currency,
+        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
+        publicSlug: publicSlug,
+        types: types,
+        features: features,
+      );
+
   bool get canManageProducts => productManagerRoles.contains(role);
 
   /// Catégories produits : RLS categories_manage réservée à admin / owner (migration 002)
@@ -50,6 +62,14 @@ class PartnerBusiness {
 
   /// Module Prestations / Ateliers (hasFeature(business, 'service') côté web)
   bool get hasServices => features.contains('service') || types.contains('service');
+
+  /// Vend des produits (boutique, restaurant…) : un établissement de services seul
+  /// n'a ni onglet Produits ni Commandes en ligne
+  bool get sellsProducts =>
+      !hasServices || features.contains('retail') || types.any((t) => t != 'service');
+
+  /// Activité principale « services » : Atelier et Prestations passent en premier
+  bool get isServiceFirst => hasServices && (!sellsProducts || types.firstOrNull == 'service');
 
   /// Référence publique, même règle que buildPublicBusinessRef du web
   String get publicRef {
@@ -461,3 +481,169 @@ String serviceActionLabel(String status) => switch (status) {
       'termine' => 'Marquer terminé',
       _ => serviceStatusLabel(status),
     };
+
+/// Statut effectif de l'abonnement — même règle que getEffectiveStatus
+/// (services/supabase/subscriptions.ts) : une date dépassée vaut « expiré ».
+enum SubscriptionStatus { trial, active, expired, none }
+
+/// Ligne de public.subscriptions renvoyée par le RPC get_my_subscription
+/// (abonnement du propriétaire de l'établissement actif).
+class PartnerSubscription {
+  const PartnerSubscription({required this.status, this.trialEndsAt, this.expiresAt});
+
+  factory PartnerSubscription.fromJson(Map<String, dynamic> json) => PartnerSubscription(
+        status: (json['status'] as String?) ?? 'expired',
+        trialEndsAt: DateTime.tryParse('${json['trial_ends_at'] ?? ''}'),
+        expiresAt: DateTime.tryParse('${json['expires_at'] ?? ''}'),
+      );
+
+  final String status;
+  final DateTime? trialEndsAt;
+  final DateTime? expiresAt;
+
+  static SubscriptionStatus effectiveStatus(PartnerSubscription? sub, [DateTime? now]) {
+    if (sub == null) return SubscriptionStatus.none;
+    final at = now ?? DateTime.now();
+    switch (sub.status) {
+      case 'active':
+        final end = sub.expiresAt;
+        return end != null && end.isBefore(at) ? SubscriptionStatus.expired : SubscriptionStatus.active;
+      case 'trial':
+        final end = sub.trialEndsAt;
+        return end != null && end.isBefore(at) ? SubscriptionStatus.expired : SubscriptionStatus.trial;
+      default:
+        return SubscriptionStatus.expired;
+    }
+  }
+
+  /// Date de fin de la période en cours (essai ou abonnement payé)
+  DateTime? get endsAt => status == 'trial' ? trialEndsAt : expiresAt;
+
+  /// Jours restants (arrondi au supérieur, comme getTrialDaysRemaining), null sans date de fin
+  int? daysRemaining([DateTime? now]) {
+    final end = endsAt;
+    if (end == null) return null;
+    final ms = end.difference(now ?? DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / Duration.millisecondsPerDay).ceil();
+  }
+}
+
+
+/// Prestation du catalogue (public.service_catalog) — vitrine /services et app.
+class PartnerServiceItem {
+  const PartnerServiceItem({
+    required this.id,
+    required this.name,
+    required this.price,
+    required this.isActive,
+    this.description,
+    this.durationMin,
+    this.categoryId,
+    this.categoryName,
+  });
+
+  factory PartnerServiceItem.fromJson(Map<String, dynamic> json) {
+    final rawCategory = json['category'] is List
+        ? ((json['category'] as List).isEmpty ? null : (json['category'] as List).first)
+        : json['category'];
+    return PartnerServiceItem(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      price: _toDouble(json['price']),
+      isActive: json['is_active'] != false,
+      description: json['description'] as String?,
+      durationMin: _toIntOrNull(json['duration_min']),
+      categoryId: json['category_id'] as String?,
+      categoryName: rawCategory is Map ? rawCategory['name'] as String? : null,
+    );
+  }
+
+  final String id;
+  final String name;
+  final double price;
+  final bool isActive;
+  final String? description;
+  final int? durationMin;
+  final String? categoryId;
+  final String? categoryName;
+}
+
+/// Saisie du formulaire de prestation.
+class ServiceItemDraft {
+  const ServiceItemDraft({
+    required this.name,
+    required this.price,
+    this.description,
+    this.durationMin,
+    this.categoryId,
+  });
+
+  final String name;
+  final double price;
+  final String? description;
+  final int? durationMin;
+  final String? categoryId;
+
+  Map<String, Object?> toRow() => {
+        'name': name.trim(),
+        'price': price,
+        'description': (description ?? '').trim().isEmpty ? null : description!.trim(),
+        'duration_min': durationMin,
+        'category_id': categoryId,
+      };
+}
+
+/// « 1 h 30 », « 45 min »
+String formatDuration(int minutes) {
+  if (minutes < 60) return '$minutes min';
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  return m == 0 ? '$h h' : '$h h ${m.toString().padLeft(2, '0')}';
+}
+
+
+/// Profil public de l'établissement (vitrine, annuaire) — colonnes de public.businesses.
+class ShopProfile {
+  const ShopProfile({
+    required this.name,
+    required this.directoryListed,
+    this.phone,
+    this.address,
+    this.logoUrl,
+    this.description,
+    this.descriptionSupported = true,
+  });
+
+  factory ShopProfile.fromJson(Map<String, dynamic> json, {bool descriptionSupported = true}) => ShopProfile(
+        name: (json['name'] as String?) ?? '',
+        phone: json['phone'] as String?,
+        address: json['address'] as String?,
+        logoUrl: json['logo_url'] as String?,
+        description: json['description'] as String?,
+        directoryListed: json['directory_listed'] != false,
+        descriptionSupported: descriptionSupported,
+      );
+
+  /// Limite de businesses.description (migration 181)
+  static const descriptionMaxLength = 500;
+
+  final String name;
+  final String? phone;
+  final String? address;
+  final String? logoUrl;
+  final String? description;
+  final bool directoryListed;
+
+  /// false tant que la migration 181 n'est pas appliquée : le champ est caché
+  final bool descriptionSupported;
+
+  ShopProfile copyWith({String? logoUrl, bool clearLogo = false, bool? directoryListed}) => ShopProfile(
+        name: name,
+        phone: phone,
+        address: address,
+        logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
+        description: description,
+        directoryListed: directoryListed ?? this.directoryListed,
+        descriptionSupported: descriptionSupported,
+      );
+}

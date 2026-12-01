@@ -1,51 +1,87 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
+import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
 
-/// « Ma boutique en ligne » : lien et QR à partager, présence dans l'annuaire de l'app.
-class ShopSettingsScreen extends StatefulWidget {
-  const ShopSettingsScreen({super.key, required this.repository, required this.business});
+/// Onglet « Ma boutique » : ce que les clients voient (logo, nom, contact, adresse),
+/// présence dans l'annuaire de l'app, liens et QR à partager, puis le compte.
+class ShopSettingsTab extends StatefulWidget {
+  const ShopSettingsTab({
+    super.key,
+    required this.repository,
+    required this.business,
+    required this.onBusinessChanged,
+    required this.onContact,
+    required this.onSignOut,
+    required this.onDeleteAccount,
+    this.onSwitchBusiness,
+  });
 
   final PartnerRepository repository;
   final PartnerBusiness business;
 
+  /// Nom ou logo modifié : l'en-tête et le sélecteur de boutique suivent
+  final ValueChanged<PartnerBusiness> onBusinessChanged;
+  final VoidCallback onContact;
+  final VoidCallback onSignOut;
+  final VoidCallback onDeleteAccount;
+  final VoidCallback? onSwitchBusiness;
+
   @override
-  State<ShopSettingsScreen> createState() => _ShopSettingsScreenState();
+  State<ShopSettingsTab> createState() => _ShopSettingsTabState();
 }
 
-class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
-  bool? _listed;
-  bool _saving = false;
+class _ShopSettingsTabState extends State<ShopSettingsTab> {
+  ShopProfile? _profile;
+  bool _loading = true;
+  String? _error;
+  bool _savingListed = false;
+  bool _savingLogo = false;
 
-  String get _url => '${AppConfig.siteUrl}/boutique/${widget.business.publicRef}';
+  PartnerBusiness get _business => widget.business;
+
+  String get _shopUrl => '${AppConfig.siteUrl}/boutique/${_business.publicRef}';
+  String get _servicesUrl => '${AppConfig.siteUrl}/services/${_business.id}';
+
+  /// Lien principal : la vitrine produits, ou le catalogue de prestations pour un
+  /// établissement de services seul
+  String get _mainUrl => _business.sellsProducts ? _shopUrl : _servicesUrl;
 
   @override
   void initState() {
     super.initState();
-    _loadListed();
+    _load();
   }
 
-  Future<void> _loadListed() async {
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final listed = await widget.repository.directoryListed(widget.business.id);
-      if (mounted) setState(() => _listed = listed);
+      final profile = await widget.repository.shopProfile(_business.id);
+      if (mounted) setState(() => _profile = profile);
     } catch (_) {
-      // Réglage non affiché plutôt qu'un état faux
+      if (mounted) setState(() => _error = 'Impossible de charger votre boutique. Vérifiez votre connexion.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _setListed(bool value) async {
+    final before = _profile!;
     setState(() {
-      _saving = true;
-      _listed = value;
+      _savingListed = true;
+      _profile = before.copyWith(directoryListed: value);
     });
     try {
-      await widget.repository.setDirectoryListed(widget.business.id, value);
+      await widget.repository.setDirectoryListed(_business.id, value);
       if (!mounted) return;
       showPartnerToast(
         context,
@@ -53,38 +89,202 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _listed = !value);
+      setState(() => _profile = before);
       showPartnerToast(context, partnerErrorMessage(e));
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _savingListed = false);
     }
   }
 
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: _url));
+  Future<void> _editProfile() async {
+    final saved = await Navigator.of(context).push<ShopProfile>(
+      MaterialPageRoute(
+        builder: (_) => _ShopProfileForm(repository: widget.repository, business: _business, profile: _profile!),
+      ),
+    );
+    if (saved == null || !mounted) return;
+    setState(() => _profile = saved);
+    widget.onBusinessChanged(_business.copyWith(name: saved.name));
+    showPartnerToast(context, 'Boutique mise à jour');
+  }
+
+  Future<void> _changeLogo() async {
+    final hasLogo = (_profile?.logoUrl ?? '').isNotEmpty;
+    final source = await showModalBottomSheet<Object>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Prendre une photo'),
+              onTap: () => Navigator.of(context).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choisir dans la galerie'),
+              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+            ),
+            if (hasLogo)
+              ListTile(
+                leading: Icon(Icons.delete_outline, color: Theme.of(context).colorScheme.error),
+                title: Text('Retirer le logo', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                onTap: () => Navigator.of(context).pop('remove'),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    Uint8List? bytes;
+    var ext = 'jpg';
+    if (source is ImageSource) {
+      try {
+        // Bucket limité à 2 Mo : un logo n'a pas besoin de plus de 800 px
+        final file = await ImagePicker().pickImage(source: source, maxWidth: 800, maxHeight: 800, imageQuality: 85);
+        if (file == null) return;
+        bytes = await file.readAsBytes();
+        if (file.name.toLowerCase().endsWith('.png')) ext = 'png';
+      } on PlatformException {
+        if (mounted) {
+          showPartnerToast(
+            context,
+            'Accès refusé. Autorisez l’appareil photo ou les photos dans les réglages du téléphone.',
+          );
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _savingLogo = true);
+    try {
+      final url = await widget.repository.setShopLogo(_business.id, bytes, extension: ext);
+      if (!mounted) return;
+      setState(() => _profile = _profile!.copyWith(logoUrl: url, clearLogo: url == null));
+      widget.onBusinessChanged(_business.copyWith(logoUrl: url, clearLogo: url == null));
+      showPartnerToast(context, url == null ? 'Logo retiré' : 'Logo mis à jour');
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _savingLogo = false);
+    }
+  }
+
+  Future<void> _copy(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
     if (mounted) showPartnerToast(context, 'Lien copié');
   }
 
-  void _shareWhatsApp() {
-    final text = 'Découvrez ${widget.business.name} et commandez en ligne : $_url';
+  void _shareWhatsApp(String url) {
+    final text = _business.sellsProducts
+        ? 'Découvrez ${_business.name} et commandez en ligne : $url'
+        : 'Découvrez les prestations de ${_business.name} et faites votre demande en ligne : $url';
     openExternal(context, Uri.parse('https://wa.me/?text=${Uri.encodeComponent(text)}'));
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null || _profile == null) {
+      return ErrorView(message: _error ?? 'Boutique introuvable.', onRetry: _load);
+    }
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ma boutique en ligne')),
-      body: ListView(
+    final profile = _profile!;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
-          Text(
-            'Partagez ce lien ou faites scanner le QR code : vos clients voient vos produits '
-            'et commandent directement.',
-            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          // ── Ce que voient les clients ──
+          const _SectionTitle('Ce que voient vos clients'),
+          Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            color: scheme.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: scheme.outlineVariant),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: _savingLogo ? null : _changeLogo,
+                        child: Stack(
+                          children: [
+                            BoutiqueLogo(url: profile.logoUrl, size: 72),
+                            Positioned(
+                              right: 0,
+                              bottom: 0,
+                              child: CircleAvatar(
+                                radius: 13,
+                                backgroundColor: scheme.primary,
+                                child: _savingLogo
+                                    ? SizedBox.square(
+                                        dimension: 12,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: scheme.onPrimary),
+                                      )
+                                    : Icon(Icons.edit_rounded, size: 14, color: scheme.onPrimary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(profile.name, style: theme.textTheme.titleLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            const SizedBox(height: 4),
+                            _InfoLine(icon: Icons.call_outlined, text: profile.phone, missing: 'Pas de téléphone'),
+                            _InfoLine(icon: Icons.place_outlined, text: profile.address, missing: 'Pas d’adresse'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (profile.descriptionSupported) ...[
+                    const SizedBox(height: 12),
+                    _DescriptionPreview(text: profile.description),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _editProfile,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: Text(
+                      profile.descriptionSupported
+                          ? 'Modifier les infos et la description'
+                          : 'Modifier nom, téléphone, adresse',
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: profile.directoryListed,
+            onChanged: _savingListed ? null : _setListed,
+            title: const Text('Visible dans l’app ELM Boutique'),
+            subtitle: const Text(
+              'Les utilisateurs de l’app trouvent votre établissement sur l’accueil et en cherchant. '
+              'Désactivé, il reste accessible par son lien.',
+            ),
+          ),
+
+          // ── Partager ──
           const SizedBox(height: 20),
+          const _SectionTitle('Partager votre boutique'),
           Center(
             child: Container(
               padding: const EdgeInsets.all(14),
@@ -94,14 +294,14 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: scheme.outlineVariant),
               ),
-              child: QrImageView(data: _url, size: 200, backgroundColor: Colors.white),
+              child: QrImageView(data: _mainUrl, size: 180, backgroundColor: Colors.white),
             ),
           ),
+          const SizedBox(height: 12),
+          SelectableText(_mainUrl, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
           const SizedBox(height: 14),
-          SelectableText(_url, textAlign: TextAlign.center, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 20),
           FilledButton.icon(
-            onPressed: _shareWhatsApp,
+            onPressed: () => _shareWhatsApp(_mainUrl),
             icon: const Icon(Icons.chat_outlined),
             label: const Text('Partager sur WhatsApp'),
           ),
@@ -110,7 +310,7 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _copy,
+                  onPressed: () => _copy(_mainUrl),
                   icon: const Icon(Icons.copy_rounded),
                   label: const Text('Copier le lien'),
                 ),
@@ -118,29 +318,276 @@ class _ShopSettingsScreenState extends State<ShopSettingsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => openExternal(context, Uri.parse(_url)),
+                  onPressed: () => openExternal(context, Uri.parse(_mainUrl)),
                   icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('Voir la boutique'),
+                  label: const Text('Voir en ligne'),
                 ),
               ),
             ],
           ),
-          if (_listed != null) ...[
-            const SizedBox(height: 28),
-            const Divider(),
-            SwitchListTile(
+          // Établissement mixte : le catalogue de prestations a son propre lien
+          if (_business.sellsProducts && _business.hasServices) ...[
+            const SizedBox(height: 6),
+            ListTile(
               contentPadding: EdgeInsets.zero,
-              value: _listed!,
-              onChanged: _saving ? null : _setListed,
-              title: const Text('Visible dans l’annuaire ELM Boutique'),
-              subtitle: const Text(
-                'Les utilisateurs de l’app trouvent votre boutique en la cherchant. '
-                'Désactivé, elle reste accessible par son lien.',
+              leading: const Icon(Icons.design_services_outlined),
+              title: const Text('Lien de vos prestations'),
+              subtitle: Text(_servicesUrl, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                tooltip: 'Copier',
+                icon: const Icon(Icons.copy_rounded),
+                onPressed: () => _copy(_servicesUrl),
               ),
+              onTap: () => _shareWhatsApp(_servicesUrl),
             ),
           ],
+
+          // ── Compte ──
+          const SizedBox(height: 20),
+          const _SectionTitle('Compte'),
+          if (widget.onSwitchBusiness != null)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.swap_horiz_rounded),
+              title: const Text('Changer de boutique'),
+              onTap: widget.onSwitchBusiness,
+            ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.support_agent_outlined),
+            title: const Text('Nous contacter'),
+            onTap: widget.onContact,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.logout_rounded),
+            title: const Text('Se déconnecter'),
+            onTap: widget.onSignOut,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.person_remove_outlined, color: scheme.error),
+            title: Text('Supprimer mon compte', style: TextStyle(color: scheme.error)),
+            onTap: widget.onDeleteAccount,
+          ),
         ],
       ),
     );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(text, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.icon, required this.text, required this.missing});
+
+  final IconData icon;
+  final String? text;
+  final String missing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final empty = (text ?? '').trim().isEmpty;
+    final color = empty ? theme.colorScheme.outline : theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              empty ? missing : text!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Nom, téléphone, adresse. Pop le profil enregistré.
+class _ShopProfileForm extends StatefulWidget {
+  const _ShopProfileForm({required this.repository, required this.business, required this.profile});
+
+  final PartnerRepository repository;
+  final PartnerBusiness business;
+  final ShopProfile profile;
+
+  @override
+  State<_ShopProfileForm> createState() => _ShopProfileFormState();
+}
+
+class _ShopProfileFormState extends State<_ShopProfileForm> {
+  final _formKey = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.profile.name);
+  late final _phone = TextEditingController(text: widget.profile.phone);
+  late final _address = TextEditingController(text: widget.profile.address);
+  late final _description = TextEditingController(text: widget.profile.description);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _address.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.updateShopProfile(
+        widget.business.id,
+        name: _name.text,
+        phone: _phone.text,
+        address: _address.text,
+        description: _description.text,
+        withDescription: widget.profile.descriptionSupported,
+      );
+      if (!mounted) return;
+      String? clean(String v) => v.trim().isEmpty ? null : v.trim();
+      final p = widget.profile;
+      Navigator.of(context).pop(
+        ShopProfile(
+          name: _name.text.trim(),
+          phone: clean(_phone.text),
+          address: clean(_address.text),
+          logoUrl: p.logoUrl,
+          description: p.descriptionSupported ? clean(_description.text) : p.description,
+          directoryListed: p.directoryListed,
+          descriptionSupported: p.descriptionSupported,
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ma boutique')),
+      body: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+          children: [
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: 'Nom affiché'),
+              validator: (v) => (v ?? '').trim().length < 2 ? 'Saisissez le nom de votre boutique.' : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Téléphone (optionnel)',
+                hintText: 'Ex : 77 123 45 67',
+                helperText: 'Bouton « Appeler » sur votre vitrine',
+              ),
+              validator: (v) {
+                final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+                return digits.isNotEmpty && digits.length < 7 ? 'Numéro incomplet.' : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _address,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Adresse / quartier (optionnel)',
+                hintText: 'Ex : Sacré-Cœur 3, Dakar',
+                helperText: 'Vos clients vous trouvent aussi en cherchant le quartier',
+              ),
+            ),
+            if (widget.profile.descriptionSupported) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _description,
+                minLines: 3,
+                maxLines: 8,
+                maxLength: ShopProfile.descriptionMaxLength,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Description (optionnel)',
+                  hintText: 'Ex : Pièces auto neuves et d\u2019occasion, livraison à Dakar. '
+                      'Ouvert du lundi au samedi, 9 h – 19 h.',
+                  helperText: 'Affichée en haut de votre vitrine dans l\u2019app',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Text(_error!, style: TextStyle(color: scheme.error)),
+            ],
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                : const Text('Enregistrer'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Aperçu de la description dans la carte « Ce que voient vos clients ».
+class _DescriptionPreview extends StatelessWidget {
+  const _DescriptionPreview({required this.text});
+
+  final String? text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final value = (text ?? '').trim();
+    if (value.isEmpty) {
+      return Text(
+        'Pas encore de description. Présentez votre boutique en quelques mots : '
+        'ce que vous proposez, vos horaires, ce qui vous distingue.',
+        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.outline, fontStyle: FontStyle.italic),
+      );
+    }
+    return Text(value, maxLines: 4, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium);
   }
 }

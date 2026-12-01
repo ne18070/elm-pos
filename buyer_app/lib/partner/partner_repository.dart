@@ -81,6 +81,14 @@ class PartnerRepository {
     await _db.rpc('switch_business', params: {'p_business_id': businessId});
   }
 
+  /// Abonnement du propriétaire de l'établissement actif — à appeler après [activate] :
+  /// get_my_subscription lit users.business_id, comme le web (AuthProvider).
+  Future<PartnerSubscription?> subscription() async {
+    final rows = await _db.rpc('get_my_subscription');
+    final first = (rows as List?)?.whereType<Map>().firstOrNull;
+    return first == null ? null : PartnerSubscription.fromJson(Map<String, dynamic>.from(first));
+  }
+
   /// Tous les produits, y compris ceux masqués de la boutique.
   Future<List<PartnerProduct>> products(String businessId) async {
     final rows = await _db
@@ -303,6 +311,73 @@ class PartnerRepository {
     await _db.rpc('cancel_order', params: {'p_order_id': orderId});
   }
 
+  // ── Catalogue de prestations (service_catalog / service_categories) ────────
+
+  static const _serviceColumns =
+      'id, name, description, price, duration_min, category_id, is_active, '
+      'category:service_categories(id, name)';
+
+  /// Toutes les prestations, y compris celles masquées de la vitrine.
+  Future<List<PartnerServiceItem>> serviceItems(String businessId) async {
+    final rows = await _db
+        .from('service_catalog')
+        .select(_serviceColumns)
+        .eq('business_id', businessId)
+        .order('sort_order')
+        .order('name');
+    return rows.map(PartnerServiceItem.fromJson).toList();
+  }
+
+  Future<List<PartnerCategory>> serviceCategories(String businessId) async {
+    final rows = await _db
+        .from('service_categories')
+        .select('id, name')
+        .eq('business_id', businessId)
+        .order('sort_order')
+        .order('name');
+    return rows.map(PartnerCategory.fromJson).toList();
+  }
+
+  Future<PartnerCategory> createServiceCategory(String businessId, String name, int sortOrder) async {
+    final row = await _db
+        .from('service_categories')
+        .insert({'business_id': businessId, 'name': name.trim(), 'sort_order': sortOrder})
+        .select('id, name')
+        .single();
+    return PartnerCategory.fromJson(row);
+  }
+
+  Future<void> createServiceItem(String businessId, ServiceItemDraft draft, int sortOrder) async {
+    final row = await _db
+        .from('service_catalog')
+        .insert({...draft.toRow(), 'business_id': businessId, 'sort_order': sortOrder, 'is_active': true})
+        .select('id')
+        .single();
+    _log(businessId, 'service_catalog.created', '${row['id']}', {'name': draft.name, 'price': draft.price},
+        entityType: 'service_catalog');
+  }
+
+  Future<void> updateServiceItem(String businessId, PartnerServiceItem item, ServiceItemDraft draft) async {
+    final rows = await _db.from('service_catalog').update(draft.toRow()).eq('id', item.id).select('id');
+    if (rows.isEmpty) {
+      throw const PartnerException('Modification refusée : vérifiez vos droits sur cet établissement.');
+    }
+    _log(businessId, 'service_catalog.updated', item.id, {'name': draft.name, 'price': draft.price},
+        entityType: 'service_catalog');
+  }
+
+  /// Masque / remet en ligne (is_active) : une prestation masquée n'est plus proposée
+  /// sur la vitrine ni au comptoir, les ordres passés la gardent.
+  Future<void> setServiceItemVisible(String businessId, PartnerServiceItem item, bool visible) async {
+    final rows =
+        await _db.from('service_catalog').update({'is_active': visible}).eq('id', item.id).select('id');
+    if (rows.isEmpty) {
+      throw const PartnerException('Modification refusée : vérifiez vos droits sur cet établissement.');
+    }
+    _log(businessId, visible ? 'service_catalog.activated' : 'service_catalog.deactivated', item.id,
+        {'name': item.name}, entityType: 'service_catalog');
+  }
+
   // ── Ordres de travail (module Prestations) ─────────────────────────────────
 
   /// Ordres non clôturés (ni payés ni annulés), plus anciens d'abord : la file d'attente.
@@ -367,6 +442,67 @@ class PartnerRepository {
     if (rows.isEmpty) {
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cette boutique.');
     }
+  }
+
+  /// Profil public affiché sur la vitrine et dans l'annuaire de l'app. Sans la
+  /// migration 181 (colonne description absente, 42703), relu sans la description.
+  Future<ShopProfile> shopProfile(String businessId) async {
+    const base = 'name, phone, address, logo_url, directory_listed';
+    try {
+      final row = await _db.from('businesses').select('$base, description').eq('id', businessId).single();
+      return ShopProfile.fromJson(row);
+    } on PostgrestException catch (e) {
+      if (e.code != '42703') rethrow;
+      final row = await _db.from('businesses').select(base).eq('id', businessId).single();
+      return ShopProfile.fromJson(row, descriptionSupported: false);
+    }
+  }
+
+  /// Nom, téléphone, adresse, description (RLS business_update : owner, ou admin /
+  /// manager de l'établissement actif — migration 151).
+  Future<void> updateShopProfile(
+    String businessId, {
+    required String name,
+    String? phone,
+    String? address,
+    String? description,
+    bool withDescription = true,
+  }) async {
+    String? clean(String? v) => (v ?? '').trim().isEmpty ? null : v!.trim();
+    final patch = <String, Object?>{
+      'name': name.trim(),
+      'phone': clean(phone),
+      'address': clean(address),
+      if (withDescription) 'description': clean(description),
+    };
+    final rows = await _db.from('businesses').update(patch).eq('id', businessId).select('id');
+    if (rows.isEmpty) {
+      throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
+    }
+    _log(businessId, 'business.updated', businessId, {'fields': patch.keys.toList(), 'source': 'elm_boutique_app'},
+        entityType: 'business');
+  }
+
+  /// Logo dans le bucket public business-logos, même chemin que le web
+  /// (uploadBusinessLogo) ; null retire le logo. Renvoie l'URL enregistrée.
+  Future<String?> setShopLogo(String businessId, Uint8List? bytes, {String extension = 'jpg'}) async {
+    String? url;
+    if (bytes != null) {
+      final ext = extension.toLowerCase().replaceAll('jpeg', 'jpg');
+      final path = '$businessId/logo.$ext';
+      await _db.storage.from('business-logos').uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(upsert: true, contentType: ext == 'png' ? 'image/png' : 'image/jpeg'),
+          );
+      // Même chemin à chaque fois : le paramètre force le rafraîchissement des caches
+      url = '${_db.storage.from('business-logos').getPublicUrl(path)}?t=${DateTime.now().millisecondsSinceEpoch}';
+    }
+    final rows = await _db.from('businesses').update({'logo_url': url}).eq('id', businessId).select('id');
+    if (rows.isEmpty) {
+      throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
+    }
+    return url;
   }
 
   /// Journal d'activité (activity_logs), sans jamais bloquer l'écran.

@@ -3,7 +3,10 @@ import { Save, Loader2, Upload, ImageIcon, X, ToggleLeft, ToggleRight, Plus, Tra
 import type { EcheanceRule } from '@/lib/invoice-templates';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
-import { updateBusiness, uploadBusinessLogo, deleteBusinessLogo } from '@services/supabase/business';
+import {
+  updateBusiness, uploadBusinessLogo, deleteBusinessLogo,
+  getBusinessDescription, setBusinessDescription, BUSINESS_DESCRIPTION_MAX,
+} from '@services/supabase/business';
 import { normalizeSlug, isValidUrl } from './settings-utils';
 import { toUserError } from '@/lib/user-error';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
@@ -39,6 +42,25 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     currency:       business?.currency ?? 'XOF',
     receipt_footer: business?.receipt_footer ?? '',
   });
+
+  // Description de la vitrine (migration 181) : lue à part, le store auth ne l'a pas.
+  // undefined = colonne absente ou pas encore chargée → champ caché.
+  const [description, setDescription] = useState<string | undefined>(undefined);
+  const [savedDescription, setSavedDescription] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!business?.id) return;
+    let cancelled = false;
+    getBusinessDescription(business.id)
+      .then((value) => {
+        if (cancelled) return;
+        const text = value === undefined ? undefined : (value ?? '');
+        setDescription(text);
+        setSavedDescription(text);
+      })
+      .catch(() => { /* champ caché plutôt qu'un état faux */ });
+    return () => { cancelled = true; };
+  }, [business?.id]);
 
   const [echeanceEnabled, setEcheanceEnabled] = useState<boolean>(
     (business?.brand_config?.echeance_enabled as boolean | undefined) ?? false
@@ -130,6 +152,12 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         tax_rate: tax,
         brand_config,
       });
+
+      if (description !== undefined && description.trim() !== (savedDescription ?? '').trim()) {
+        await setBusinessDescription(business.id, description);
+        setSavedDescription(description.trim());
+        setDescription(description.trim());
+      }
 
       setBusiness({
         ...business,
@@ -272,6 +300,25 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
           className="input"
         />
       </div>
+
+      {description !== undefined && (
+        <div>
+          <label htmlFor="business-description" className="label">Description de la boutique</label>
+          <textarea
+            id="business-description"
+            value={description}
+            onChange={(e) => { setDescription(e.target.value); setIsDirty(true); }}
+            className="input resize-y"
+            rows={4}
+            maxLength={BUSINESS_DESCRIPTION_MAX}
+            placeholder="Ex : Pièces auto neuves et d'occasion, livraison à Dakar. Ouvert du lundi au samedi, 9 h – 19 h."
+          />
+          <div className="mt-1 flex items-start justify-between gap-3 text-xs text-content-muted">
+            <p>Affichée en haut de votre boutique en ligne, de votre page de prestations et dans l&apos;app ELM Boutique.</p>
+            <span className="shrink-0 tabular-nums">{description.length}/{BUSINESS_DESCRIPTION_MAX}</span>
+          </div>
+        </div>
+      )}
 
       <div>
         <label className="label">Slug public</label>
@@ -479,6 +526,7 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
                 });
                 setEcheanceEnabled((business.brand_config?.echeance_enabled as boolean | undefined) ?? false);
                 setEcheanceRules((business.brand_config?.echeance_rules as EcheanceRule[] | undefined) ?? DEFAULT_ECHEANCE_RULES);
+                setDescription(savedDescription);
                 setIsDirty(false);
               }
             }}

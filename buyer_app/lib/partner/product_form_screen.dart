@@ -204,7 +204,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   Future<void> _createCategory() async {
-    final name = await showDialog<String>(context: context, builder: (_) => const _NewCategoryDialog());
+    final name = await showDialog<String>(context: context, builder: (_) => const NewCategoryDialog());
     if (name == null || !mounted) return;
     final existing = _categories.where((c) => c.name.toLowerCase() == name.toLowerCase()).firstOrNull;
     if (existing != null) {
@@ -481,14 +481,17 @@ class _PhotoField extends StatelessWidget {
   }
 }
 
-class _NewCategoryDialog extends StatefulWidget {
-  const _NewCategoryDialog();
+/// Nom d'une nouvelle catégorie (produits ou prestations) ; pop le nom saisi.
+class NewCategoryDialog extends StatefulWidget {
+  const NewCategoryDialog({super.key, this.hint = 'Ex : Boissons'});
+
+  final String hint;
 
   @override
-  State<_NewCategoryDialog> createState() => _NewCategoryDialogState();
+  State<NewCategoryDialog> createState() => NewCategoryDialogState();
 }
 
-class _NewCategoryDialogState extends State<_NewCategoryDialog> {
+class NewCategoryDialogState extends State<NewCategoryDialog> {
   final _name = TextEditingController();
 
   @override
@@ -512,7 +515,7 @@ class _NewCategoryDialogState extends State<_NewCategoryDialog> {
         textCapitalization: TextCapitalization.sentences,
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(labelText: 'Nom', hintText: 'Ex : Boissons'),
+        decoration: InputDecoration(labelText: 'Nom', hintText: widget.hint),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),

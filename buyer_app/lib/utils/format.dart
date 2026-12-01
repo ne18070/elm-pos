@@ -104,3 +104,19 @@ String whatsAppNumber(String phone) {
   if (RegExp(r'^[37]\d{8}$').hasMatch(n)) n = '221$n';
   return n.replaceFirst(RegExp(r'^\+'), '');
 }
+
+/// Ce que fait un établissement : ses catégories les plus fournies d'abord (à égalité,
+/// ordre alphabétique), au plus [max] — même règle que l'annuaire (migration 180).
+List<String> topCategoryNames(Iterable<String?> names, {int max = 3}) {
+  final counts = <String, int>{};
+  for (final raw in names) {
+    final name = raw?.trim() ?? '';
+    if (name.isNotEmpty) counts[name] = (counts[name] ?? 0) + 1;
+  }
+  final sorted = counts.keys.toList()
+    ..sort((a, b) {
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : a.toLowerCase().compareTo(b.toLowerCase());
+    });
+  return sorted.take(max).toList();
+}

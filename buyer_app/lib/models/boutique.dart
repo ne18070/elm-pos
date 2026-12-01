@@ -14,6 +14,7 @@ class BoutiqueInfo {
     this.logoUrl,
     this.phone,
     this.address,
+    this.description,
   });
 
   factory BoutiqueInfo.fromJson(Map<String, dynamic> json) => BoutiqueInfo(
@@ -23,6 +24,7 @@ class BoutiqueInfo {
         logoUrl: json['logo_url'] as String?,
         phone: json['phone'] as String?,
         address: json['address'] as String?,
+        description: (json['description'] as String?)?.trim(),
       );
 
   final String id;
@@ -31,6 +33,9 @@ class BoutiqueInfo {
   final String? logoUrl;
   final String? phone;
   final String? address;
+
+  /// Présentation saisie par le partenaire (migration 181)
+  final String? description;
 }
 
 class BoutiqueCategory {

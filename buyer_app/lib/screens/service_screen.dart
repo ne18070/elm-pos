@@ -215,6 +215,25 @@ class _ServiceScreenState extends State<ServiceScreen> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: ShopIdentity(
+              name: _info!.name,
+              logoUrl: _info!.logoUrl,
+              description: _info!.description,
+              activity: [
+                for (final name in topCategoryNames(_catalog.map((i) => i.category?.name)))
+                  for (final c in categories.where((c) => c.name.trim() == name).take(1))
+                    ShopActivity(id: c.id, label: c.name),
+              ],
+              selectedId: _categoryId,
+              onSelected: (id) => setState(() => _categoryId = id),
+              details: [
+                if ((_info!.address ?? '').isNotEmpty) _info!.address!,
+                _catalog.length == 1 ? '1 prestation' : '${_catalog.length} prestations',
+              ],
+            ),
+          ),
           if (categories.isNotEmpty)
             SizedBox(
               height: 56,

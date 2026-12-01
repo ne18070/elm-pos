@@ -105,6 +105,13 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     return seen.values.toList()..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
   }
 
+  /// Catégories principales (les plus fournies) pour l'en-tête
+  List<ShopActivity> _activity(List<BoutiqueCategory> categories) => [
+        for (final name in topCategoryNames(_products.map((p) => p.category?.name)))
+          for (final c in categories.where((c) => c.name.trim() == name).take(1))
+            ShopActivity(id: c.id, label: c.name),
+      ];
+
   List<BoutiqueProduct> get _filtered {
     final query = _search.trim().toLowerCase();
     final result = _products.where((p) {
@@ -335,6 +342,9 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
             child: _ShopHeader(
               info: _info!,
               productCount: _products.length,
+              activity: _activity(categories),
+              selectedId: _categoryId,
+              onSelected: (id) => setState(() => _categoryId = id),
             ),
           ),
           SliverToBoxAdapter(
@@ -656,40 +666,40 @@ class _CartBar extends StatelessWidget {
 
 /// En-tête de la boutique, comme son enseigne : logo, nom, adresse, appel.
 class _ShopHeader extends StatelessWidget {
-  const _ShopHeader({required this.info, required this.productCount});
+  const _ShopHeader({
+    required this.info,
+    required this.productCount,
+    required this.activity,
+    required this.selectedId,
+    required this.onSelected,
+  });
 
   final BoutiqueInfo info;
   final int productCount;
 
+  /// Catégories principales de la boutique, cliquables (filtre du catalogue)
+  final List<ShopActivity> activity;
+  final String? selectedId;
+  final ValueChanged<String?> onSelected;
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final hasPhone = (info.phone ?? '').isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              BoutiqueLogo(url: info.logoUrl, size: 64),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(info.name, style: theme.textTheme.headlineSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if ((info.address ?? '').isNotEmpty) info.address!,
-                        productCount == 1 ? '1 produit' : '$productCount produits',
-                      ].join('\n'),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
+          ShopIdentity(
+            name: info.name,
+            logoUrl: info.logoUrl,
+            activity: activity,
+            description: info.description,
+            selectedId: selectedId,
+            onSelected: onSelected,
+            details: [
+              if ((info.address ?? '').isNotEmpty) info.address!,
+              productCount == 1 ? '1 produit' : '$productCount produits',
             ],
           ),
           if (hasPhone) ...[

@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
@@ -14,6 +19,7 @@ import 'partner_session.dart';
 import 'partner_signup_screen.dart' show pendingBusinessNameKey;
 import 'product_form_screen.dart';
 import 'scan_client_screen.dart';
+import 'service_catalog_tab.dart';
 import 'service_orders_tab.dart';
 import 'shop_settings_screen.dart';
 
@@ -55,7 +61,7 @@ class _PartnerScreenState extends State<PartnerScreen> {
 
 enum _Visibility { online, hidden }
 
-enum _Tab { products, orders, workshop }
+enum _Tab { products, orders, workshop, catalog, shop }
 
 class _ProductsHome extends StatefulWidget {
   const _ProductsHome({super.key, required this.session});
@@ -91,16 +97,85 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// Commandes en ligne à encaisser ou à remettre (pastille de l'onglet)
   int _ordersTodo = 0;
 
-  List<_Tab> get _tabs => [
-        _Tab.products,
-        _Tab.orders,
-        if (_business?.hasServices ?? false) _Tab.workshop,
-      ];
+  /// Abonnement du propriétaire de la boutique active (get_my_subscription) :
+  /// expiré ou absent, l'espace est bloqué comme le dashboard web (→ /billing)
+  PartnerSubscription? _subscription;
+  SubscriptionStatus _subscriptionStatus = SubscriptionStatus.none;
+  bool _checkingSubscription = false;
+
+  /// Revérifie au retour dans l'app (renouvellement fait sur le web entre-temps)
+  /// et à l'instant où la période en cours se termine
+  AppLifecycleListener? _lifecycle;
+  Timer? _expiryTimer;
+
+  bool get _blocked =>
+      _subscriptionStatus == SubscriptionStatus.expired || _subscriptionStatus == SubscriptionStatus.none;
+
+  /// Onglets selon l'activité : boutique → Produits + Commandes ; services →
+  /// Atelier + Prestations (en premier si c'est l'activité principale) ; Ma boutique
+  /// toujours en dernier. 5 au plus : la barre du bas reste lisible.
+  List<_Tab> get _tabs {
+    final b = _business;
+    final shop = [
+      if (b?.sellsProducts ?? true) ...[_Tab.products, _Tab.orders],
+    ];
+    final services = [
+      if (b?.hasServices ?? false) ...[_Tab.workshop, _Tab.catalog],
+    ];
+    return [
+      ...((b?.isServiceFirst ?? false) ? [...services, ...shop] : [...shop, ...services]),
+      _Tab.shop,
+    ];
+  }
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_checkSubscription()));
     _loadBusinesses();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  void _applySubscription(PartnerSubscription? sub) {
+    _subscription = sub;
+    _subscriptionStatus = PartnerSubscription.effectiveStatus(sub);
+    _expiryTimer?.cancel();
+    final end = sub?.endsAt;
+    if (_blocked || end == null) return;
+    final wait = end.difference(DateTime.now()) + const Duration(seconds: 1);
+    // Au-delà de quelques semaines, le retour dans l'app suffit à revérifier
+    if (wait > Duration.zero && wait < const Duration(days: 20)) {
+      _expiryTimer = Timer(wait, () {
+        if (mounted) setState(() => _applySubscription(_subscription));
+      });
+    }
+  }
+
+  /// Relit l'abonnement sans recharger la boutique. Hors ligne, on garde le dernier
+  /// statut connu : une coupure réseau ne bloque pas l'espace.
+  Future<void> _checkSubscription({bool manual = false}) async {
+    if (_business == null || _loading || _checkingSubscription) return;
+    setState(() => _checkingSubscription = true);
+    try {
+      final sub = await _repository.subscription();
+      if (!mounted) return;
+      final wasBlocked = _blocked;
+      setState(() => _applySubscription(sub));
+      if (manual && _blocked) _toast('Abonnement toujours inactif.');
+      if (wasBlocked && !_blocked) _toast('Abonnement actif. Bon retour !');
+    } on AuthException {
+      await widget.session.signOut();
+    } catch (_) {
+      if (manual) _toast('Vérification impossible. Vérifiez votre connexion.');
+    } finally {
+      if (mounted) setState(() => _checkingSubscription = false);
+    }
   }
 
   Future<void> _loadBusinesses() async {
@@ -168,12 +243,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
     );
   }
 
-  Future<void> _openShopSettings() async {
-    final business = _business;
-    if (business == null) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ShopSettingsScreen(repository: _repository, business: business)),
-    );
+  /// Nom ou logo modifié dans « Ma boutique »
+  void _onBusinessChanged(PartnerBusiness updated) {
+    setState(() {
+      _business = updated;
+      _businesses = [for (final b in _businesses) b.id == updated.id ? updated : b];
+    });
   }
 
   Future<void> _openAccountDeletion() async {
@@ -183,18 +258,21 @@ class _ProductsHomeState extends State<_ProductsHome> {
   }
 
   Future<void> _selectBusiness(PartnerBusiness business) async {
+    final changed = business.id != _business?.id;
     setState(() {
       _business = business;
       _loading = true;
       _error = null;
       _ordersTodo = 0;
-      if (!_tabs.contains(_tab)) _tab = _Tab.products;
+      // Autre boutique : on ouvre sur son activité principale
+      if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
     });
     try {
       await _repository.activate(business.id);
       final results = await Future.wait([
         _repository.products(business.id),
         _repository.categories(business.id),
+        _repository.subscription(),
       ]);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastBusinessKey, business.id);
@@ -202,7 +280,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
       setState(() {
         _products = results[0] as List<PartnerProduct>;
         _categories = results[1] as List<PartnerCategory>;
+        _applySubscription(results[2] as PartnerSubscription?);
       });
+    } on AuthException {
+      await widget.session.signOut();
     } catch (_) {
       if (mounted) setState(() => _error = 'Impossible de charger les produits. Vérifiez votre connexion.');
     } finally {
@@ -319,7 +400,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
               )
             : Text(business?.name ?? 'Espace partenaire'),
         actions: [
-          if (business != null && !_loading && _error == null)
+          if (_ready)
             IconButton(
               tooltip: 'Scanner un client',
               icon: const Icon(Icons.qr_code_scanner_rounded),
@@ -330,22 +411,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
               'logout' => _signOut(),
               'delete' => _openAccountDeletion(),
               'contact' => showContactSheet(context),
-              'shop' => _openShopSettings(),
               _ => _chooseBusiness(),
             },
             itemBuilder: (_) => [
-              if (business != null && !_loading && _error == null) ...[
-                const PopupMenuItem(
-                  value: 'shop',
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.storefront_outlined),
-                    title: Text('Ma boutique en ligne'),
-                    subtitle: Text('Lien, QR code, annuaire'),
-                  ),
-                ),
-                const PopupMenuDivider(),
-              ],
               if (_businesses.length > 1) const PopupMenuItem(value: 'switch', child: Text('Changer de boutique')),
               const PopupMenuItem(value: 'contact', child: Text('Nous contacter')),
               const PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
@@ -369,7 +437,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   /// Boutique chargée : onglets disponibles
   bool get _ready =>
-      _business != null && !_loading && _error == null && !_hasNoBusiness && _businesses.isNotEmpty;
+      _business != null &&
+      !_loading &&
+      _error == null &&
+      !_hasNoBusiness &&
+      _businesses.isNotEmpty &&
+      !_blocked;
 
   Widget _buildNavigationBar() {
     final tabs = _tabs;
@@ -402,6 +475,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 selectedIcon: Icon(Icons.handyman_rounded),
                 label: 'Atelier',
               ),
+            _Tab.catalog => const NavigationDestination(
+                icon: Icon(Icons.design_services_outlined),
+                selectedIcon: Icon(Icons.design_services_rounded),
+                label: 'Prestations',
+              ),
+            _Tab.shop => const NavigationDestination(
+                icon: Icon(Icons.storefront_outlined),
+                selectedIcon: Icon(Icons.storefront_rounded),
+                label: 'Ma boutique',
+              ),
           },
       ],
     );
@@ -411,7 +494,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
     final tabs = _tabs;
     // IndexedStack : chaque onglet garde sa liste et sa position ; les commandes se
     // chargent dès l'ouverture pour la pastille « à traiter »
-    return IndexedStack(
+    final stack = IndexedStack(
       index: tabs.indexOf(_tab).clamp(0, tabs.length - 1),
       children: [
         for (final tab in tabs)
@@ -430,7 +513,34 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 repository: _repository,
                 business: business,
               ),
+            _Tab.catalog => PartnerServiceCatalogTab(
+                key: ValueKey('catalog-${business.id}'),
+                repository: _repository,
+                business: business,
+              ),
+            _Tab.shop => ShopSettingsTab(
+                key: ValueKey('shop-${business.id}'),
+                repository: _repository,
+                business: business,
+                onBusinessChanged: _onBusinessChanged,
+                onContact: () => showContactSheet(context),
+                onSignOut: _signOut,
+                onDeleteAccount: _openAccountDeletion,
+                onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,
+              ),
           },
+      ],
+    );
+    final days = _subscription?.daysRemaining();
+    if (days == null || days > 3) return stack;
+    return Column(
+      children: [
+        _SubscriptionEndingBanner(
+          days: days,
+          trial: _subscriptionStatus == SubscriptionStatus.trial,
+          isOwner: business.role == 'owner',
+        ),
+        Expanded(child: stack),
       ],
     );
   }
@@ -453,6 +563,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
     }
     if (_businesses.isEmpty) {
       return _NoAccess(email: widget.session.user?.email, onSignOut: widget.session.signOut);
+    }
+    if (_blocked && _business != null) {
+      return _SubscriptionExpired(
+        business: _business!,
+        subscription: _subscription,
+        checking: _checkingSubscription,
+        onCheck: () => _checkSubscription(manual: true),
+        onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,
+      );
     }
 
     final theme = Theme.of(context);
@@ -585,6 +704,139 @@ class _ProductRow extends StatelessWidget {
               ),
             ),
             Icon(Icons.chevron_right_rounded, color: scheme.outline),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// iOS : pas de lien vers un paiement hors App Store (règle 3.1.1) — on dit seulement
+/// où renouveler. Android (APK hors Play Store) : lien direct vers /billing.
+bool get _canLinkToBilling => defaultTargetPlatform != TargetPlatform.iOS;
+
+Future<void> _openBilling() =>
+    launchUrl(Uri.parse('${AppConfig.siteUrl}/billing'), mode: LaunchMode.externalApplication);
+
+/// Fin de l'essai ou de l'abonnement dans 3 jours ou moins.
+class _SubscriptionEndingBanner extends StatelessWidget {
+  const _SubscriptionEndingBanner({required this.days, required this.trial, required this.isOwner});
+
+  final int days;
+  final bool trial;
+  final bool isOwner;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final what = trial ? 'Votre essai gratuit' : 'Votre abonnement';
+    final when = switch (days) {
+      <= 0 => 'se termine aujourd’hui',
+      1 => 'se termine demain',
+      _ => 'se termine dans $days jours',
+    };
+    final canRenew = isOwner && _canLinkToBilling;
+    return Material(
+      color: scheme.tertiaryContainer,
+      child: InkWell(
+        onTap: canRenew ? _openBilling : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              Icon(Icons.schedule_rounded, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '$what $when.${isOwner ? '' : ' Prévenez le propriétaire.'}',
+                  style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (canRenew) ...[
+                const SizedBox(width: 8),
+                Text(
+                  'Renouveler',
+                  style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Abonnement expiré ou absent : même blocage que le dashboard web.
+class _SubscriptionExpired extends StatelessWidget {
+  const _SubscriptionExpired({
+    required this.business,
+    required this.subscription,
+    required this.checking,
+    required this.onCheck,
+    required this.onSwitchBusiness,
+  });
+
+  final PartnerBusiness business;
+  final PartnerSubscription? subscription;
+  final bool checking;
+  final VoidCallback onCheck;
+  final VoidCallback? onSwitchBusiness;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isOwner = business.role == 'owner';
+    final sub = subscription;
+    final end = sub?.endsAt?.toLocal();
+    final title = sub == null
+        ? 'Aucun abonnement actif'
+        : sub.status == 'trial'
+            ? 'Votre essai gratuit est terminé'
+            : 'Votre abonnement a expiré';
+    String two(int v) => v.toString().padLeft(2, '0');
+    final since = end == null ? '' : ' le ${two(end.day)}/${two(end.month)}/${end.year}';
+    final ended = 'L’abonnement ELM de « ${business.name} » a pris fin$since.';
+    final next = !isOwner
+        ? 'Demandez au propriétaire de le renouveler pour continuer à gérer la boutique.'
+        : _canLinkToBilling
+            ? 'Renouvelez-le pour continuer à gérer vos produits, commandes et ordres de travail.'
+            : 'Renouvelez-le depuis votre espace ELM sur ordinateur, puis revenez ici.';
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_clock_outlined, size: 44, color: theme.colorScheme.error),
+            const SizedBox(height: 12),
+            Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 6),
+            Text(
+              '$ended $next',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            if (isOwner && _canLinkToBilling) ...[
+              FilledButton.icon(
+                onPressed: _openBilling,
+                icon: const Icon(Icons.open_in_new_rounded),
+                label: const Text('Renouveler l’abonnement'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton.icon(
+              onPressed: checking ? null : onCheck,
+              icon: checking
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.refresh_rounded),
+              label: const Text('J’ai renouvelé, vérifier'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(onPressed: () => showContactSheet(context), child: const Text('Nous contacter')),
+            if (onSwitchBusiness != null)
+              TextButton(onPressed: onSwitchBusiness, child: const Text('Changer de boutique')),
           ],
         ),
       ),

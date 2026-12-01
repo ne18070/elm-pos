@@ -35,6 +35,25 @@ export async function findPublicBusinessByRef<T extends { name: string }>(
   return blocked ? null : row;
 }
 
+/**
+ * Comme findPublicBusinessByRef, avec des colonnes récentes en plus (`optional`) :
+ * tant que leur migration n'est pas appliquée (« column … does not exist »), la page
+ * est relue sans elles au lieu de tomber en erreur. Ex. businesses.description (181).
+ */
+export async function findPublicBusinessWithOptional<T extends { name: string }>(
+  businessRef: string,
+  select: string,
+  optional: string[],
+): Promise<T | null> {
+  if (optional.length === 0) return findPublicBusinessByRef<T>(businessRef, select);
+  try {
+    return await findPublicBusinessByRef<T>(businessRef, `${select}, ${optional.join(', ')}`);
+  } catch (err) {
+    if (!(err instanceof Error) || !/column .* does not exist/i.test(err.message)) throw err;
+    return findPublicBusinessByRef<T>(businessRef, select);
+  }
+}
+
 async function findBusinessRow<T extends { name: string }>(
   businessRef: string,
   select: string,

@@ -14,6 +14,7 @@ import {
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
 import { formatCurrency } from '@/lib/utils';
+import { BusinessDescription } from '@/components/shared/BusinessDescription';
 import { boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
 
 // ------ Types -----------------------------------------------------------------------
@@ -616,6 +617,14 @@ export default function BoutiquePage() {
 
       {/* ---- Produits ---------------------------------------------------------- */}
       <main className="max-w-4xl mx-auto px-4 py-4">
+
+        {/* Présentation de la boutique — masquée pendant une recherche pour garder les résultats en vue */}
+        {!search && !activeCategory && (
+          <BusinessDescription
+            text={info.description}
+            className="mb-4 rounded-2xl border border-surface-border bg-surface-card px-4 py-3"
+          />
+        )}
 
         {/* Compteur */}
         {(search || activeCategory || activeFilterCount > 0) && (

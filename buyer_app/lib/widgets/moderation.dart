@@ -318,11 +318,15 @@ class ModerationMenuButton extends StatelessWidget {
     required this.store,
     required this.subject,
     required this.onBlocked,
+    this.iconColor,
   });
 
   final BoutiqueRepository repository;
   final LocalStore store;
   final ModerationSubject subject;
+
+  /// Couleur de l'icône ⋮ (blanc sur la photo d'une carte de l'annuaire)
+  final Color? iconColor;
 
   /// Appelé une fois la boutique bloquée (signalement avec blocage, ou blocage direct).
   final VoidCallback onBlocked;
@@ -331,6 +335,7 @@ class ModerationMenuButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<ReportOutcome>(
       tooltip: 'Signaler ou bloquer',
+      iconColor: iconColor,
       icon: const Icon(Icons.more_vert),
       onSelected: (action) async {
         final blocked = action == ReportOutcome.blocked

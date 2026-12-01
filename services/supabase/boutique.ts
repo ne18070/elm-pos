@@ -1,5 +1,5 @@
 import { supabase } from './client';
-import { findPublicBusinessByRef } from './public-business-ref';
+import { findPublicBusinessWithOptional } from './public-business-ref';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
@@ -12,6 +12,8 @@ export interface BoutiqueInfo {
   currency: string;
   phone: string | null;
   address: string | null;
+  /** Présentation saisie par le partenaire (migration 181) — absente avant */
+  description?: string | null;
 }
 
 export interface BoutiqueCategory {
@@ -88,9 +90,10 @@ export interface BoutiqueOrderDetail {
 // ─── Fonctions publiques ──────────────────────────────────────────────────────
 
 export async function getBoutiqueInfo(businessId: string): Promise<BoutiqueInfo | null> {
-  return findPublicBusinessByRef<BoutiqueInfo>(
+  return findPublicBusinessWithOptional<BoutiqueInfo>(
     businessId,
     'id, name, logo_url, currency, phone, address',
+    ['description'],
   );
 }
 

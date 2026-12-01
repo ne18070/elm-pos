@@ -119,3 +119,150 @@ class SectionTitle extends StatelessWidget {
     );
   }
 }
+
+/// Catégorie affichée dans l'en-tête d'une vitrine : un tap filtre la liste.
+class ShopActivity {
+  const ShopActivity({required this.id, required this.label});
+
+  final String id;
+  final String label;
+}
+
+/// En-tête d'une vitrine (produits ou prestations) : logo, nom, ce que fait
+/// l'établissement (ses catégories principales, cliquables), puis adresse et nombre d'articles.
+class ShopIdentity extends StatelessWidget {
+  const ShopIdentity({
+    super.key,
+    required this.name,
+    required this.logoUrl,
+    required this.activity,
+    required this.details,
+    this.description,
+    this.selectedId,
+    this.onSelected,
+  });
+
+  final String name;
+  final String? logoUrl;
+
+  /// Catégories principales — rien n'est affiché si la liste est vide
+  final List<ShopActivity> activity;
+
+  /// Lignes secondaires : adresse, « 12 produits »…
+  final List<String> details;
+
+  /// Présentation de l'établissement, sous l'identité
+  final String? description;
+
+  /// Catégorie filtrée en ce moment ; un nouveau tap sur elle retire le filtre (null)
+  final String? selectedId;
+  final ValueChanged<String?>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            BoutiqueLogo(url: logoUrl, size: 64),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name, style: theme.textTheme.headlineSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  if (details.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(details.join('\n'), style: theme.textTheme.bodySmall),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+        if ((description ?? '').isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _ExpandableText(description!),
+        ],
+        if (activity.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final a in activity)
+                ActionChip(
+                  avatar: Icon(
+                    a.id == selectedId ? Icons.check_rounded : Icons.sell_outlined,
+                    size: 16,
+                    color: a.id == selectedId ? scheme.onPrimary : scheme.primary,
+                  ),
+                  label: Text(a.label),
+                  labelStyle: theme.textTheme.labelLarge?.copyWith(
+                    color: a.id == selectedId ? scheme.onPrimary : scheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  backgroundColor: a.id == selectedId ? scheme.primary : scheme.primaryContainer.withValues(alpha: 0.35),
+                  side: BorderSide(color: a.id == selectedId ? scheme.primary : scheme.primary.withValues(alpha: 0.3)),
+                  tooltip: a.id == selectedId ? 'Voir tout' : 'Voir « ${a.label} »',
+                  onPressed: onSelected == null ? null : () => onSelected!(a.id == selectedId ? null : a.id),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+
+/// Texte long replié sur 3 lignes, « Voir plus » pour tout lire.
+class _ExpandableText extends StatefulWidget {
+  const _ExpandableText(this.text);
+
+  final String text;
+
+  @override
+  State<_ExpandableText> createState() => _ExpandableTextState();
+}
+
+class _ExpandableTextState extends State<_ExpandableText> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyMedium?.copyWith(height: 1.4);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(text: widget.text, style: style),
+          maxLines: 3,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout(maxWidth: constraints.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.text,
+              style: style,
+              maxLines: _expanded ? null : 3,
+              overflow: _expanded ? TextOverflow.visible : TextOverflow.ellipsis,
+            ),
+            if (overflows)
+              TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(0, 36)),
+                onPressed: () => setState(() => _expanded = !_expanded),
+                child: Text(_expanded ? 'Voir moins' : 'Voir plus'),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

@@ -401,10 +401,28 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  static const _gridPadding = EdgeInsets.fromLTRB(16, 12, 16, 0);
+
+  /// 2 colonnes sur téléphone, plus sur tablette. Hauteur fixe qui suit la taille
+  /// de texte choisie par l'utilisateur : la photo garde sa place, le texte aussi.
+  SliverGridDelegate get _gridDelegate => SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 240,
+        mainAxisSpacing: 14,
+        crossAxisSpacing: 12,
+        mainAxisExtent: _DirectoryTile.coverHeight + MediaQuery.textScalerOf(context).scale(112),
+      );
+
   List<Widget> _buildDirectory() {
     if (_loading) {
       return [
-        SliverList.builder(itemCount: 6, itemBuilder: (_, __) => const _DirectoryTileSkeleton()),
+        SliverPadding(
+          padding: _gridPadding,
+          sliver: SliverGrid.builder(
+            gridDelegate: _gridDelegate,
+            itemCount: 6,
+            itemBuilder: (_, __) => const _DirectoryTileSkeleton(),
+          ),
+        ),
       ];
     }
     if (_error != null) {
@@ -439,7 +457,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Text(
                   _query.isEmpty
                       ? 'Revenez bientôt, ou ouvrez le lien reçu d’une boutique.'
-                      : 'Essayez le nom de la boutique ou un quartier.',
+                      : 'Essayez un nom, une activité (coiffure, pièces auto…) ou un quartier.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
@@ -450,21 +468,25 @@ class _HomeScreenState extends State<HomeScreen> {
       ];
     }
     return [
-      SliverList.separated(
-        itemCount: entries.length,
-        separatorBuilder: (_, __) => const Divider(indent: 84),
-        itemBuilder: (context, index) => _DirectoryTile(
-          entry: entries[index],
-          onTap: () => _openEntry(entries[index]),
-          menu: ModerationMenuButton(
-            repository: widget.repository,
-            store: widget.store,
-            subject: ModerationSubject(
-              businessId: entries[index].id,
-              businessName: entries[index].name,
-              logoUrl: entries[index].logoUrl,
+      SliverPadding(
+        padding: _gridPadding,
+        sliver: SliverGrid.builder(
+          gridDelegate: _gridDelegate,
+          itemCount: entries.length,
+          itemBuilder: (context, index) => _DirectoryTile(
+            entry: entries[index],
+            onTap: () => _openEntry(entries[index]),
+            menu: ModerationMenuButton(
+              repository: widget.repository,
+              store: widget.store,
+              subject: ModerationSubject(
+                businessId: entries[index].id,
+                businessName: entries[index].name,
+                logoUrl: entries[index].logoUrl,
+              ),
+              onBlocked: _loadBlocked,
+              iconColor: Colors.white,
             ),
-            onBlocked: _loadBlocked,
           ),
         ),
       ),
@@ -552,15 +574,7 @@ class _HomeHeader extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Text(
-              'Trouvez une boutique,\ncommandez en quelques secondes.',
-              style: theme.textTheme.headlineSmall?.copyWith(color: onBand),
-            ),
-          ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextField(
@@ -668,8 +682,12 @@ class _KindTabsDelegate extends SliverPersistentHeaderDelegate {
       old.selected != selected || old.background != background;
 }
 
+/// Carte de l'annuaire : photo d'un produit, logo, nom, et surtout ce que fait
+/// l'établissement (ses catégories) — le client sait où il entre avant d'ouvrir.
 class _DirectoryTile extends StatelessWidget {
   const _DirectoryTile({required this.entry, required this.onTap, required this.menu});
+
+  static const coverHeight = 112.0;
 
   final DirectoryEntry entry;
   final VoidCallback onTap;
@@ -683,48 +701,105 @@ class _DirectoryTile extends StatelessWidget {
         _ => 'Produits',
       };
 
+  IconData get _offerIcon => entry.hasServices && !entry.hasProducts
+      ? Icons.handyman_outlined
+      : Icons.shopping_bag_outlined;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 0, 12),
-        child: Row(
+    final scheme = theme.colorScheme;
+    final cover = entry.coverUrl;
+    final hasCover = cover != null && cover.isNotEmpty;
+    // Sans catégorie connue (migration 180 pas encore appliquée), on dit au moins
+    // s'il s'agit de produits ou de services
+    final what = entry.highlights.isNotEmpty ? entry.highlights.join(' · ') : _offer;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            BoutiqueLogo(url: entry.logoUrl, size: 54),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            SizedBox(
+              height: coverHeight,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Text(
-                    entry.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  if ((entry.address ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      entry.address!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
+                  if (hasCover)
+                    ProductImage(url: cover)
+                  else
+                    ColoredBox(
+                      color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                      child: Center(child: BoutiqueLogo(url: entry.logoUrl, size: 64)),
                     ),
-                  ],
-                  const SizedBox(height: 4),
-                  Text(
-                    _offer,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+                  if (hasCover)
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: BoutiqueLogo(url: entry.logoUrl, size: 36),
+                    ),
+                  // Signaler / bloquer, lisible sur n'importe quelle photo
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: Material(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      shape: const CircleBorder(),
+                      child: menu,
                     ),
                   ),
                 ],
               ),
             ),
-            menu,
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      what,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurface,
+                        height: 1.3,
+                      ),
+                    ),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Icon(_offerIcon, size: 14, color: scheme.primary),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            (entry.address ?? '').isNotEmpty ? entry.address! : _offer,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -737,31 +812,35 @@ class _DirectoryTileSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.surfaceContainerHighest;
+    final scheme = Theme.of(context).colorScheme;
+    final color = scheme.surfaceContainerHighest;
     Widget bar(double width, double height) => Container(
           width: width,
           height: height,
           decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
         );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Row(
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
-          ),
-          const SizedBox(width: 14),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              bar(160, 14),
-              const SizedBox(height: 8),
-              bar(110, 10),
-              const SizedBox(height: 8),
-              bar(70, 10),
-            ],
+          Container(height: _DirectoryTile.coverHeight, color: color),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(110, 13),
+                const SizedBox(height: 8),
+                bar(130, 10),
+                const SizedBox(height: 6),
+                bar(80, 10),
+              ],
+            ),
           ),
         ],
       ),

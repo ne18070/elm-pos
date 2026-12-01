@@ -1,4 +1,4 @@
-import { findPublicBusinessByRef } from './public-business-ref';
+import { findPublicBusinessWithOptional } from './public-business-ref';
 
 export interface PublicBusinessInfo {
   id: string;
@@ -7,11 +7,14 @@ export interface PublicBusinessInfo {
   currency: string;
   phone: string | null;
   address: string | null;
+  /** Présentation saisie par le partenaire (migration 181) — absente avant */
+  description?: string | null;
 }
 
 export async function getPublicBusinessInfo(businessRef: string): Promise<PublicBusinessInfo | null> {
-  return findPublicBusinessByRef<PublicBusinessInfo>(
+  return findPublicBusinessWithOptional<PublicBusinessInfo>(
     businessRef,
-    'id, name, logo_url, currency, phone, address'
+    'id, name, logo_url, currency, phone, address',
+    ['description'],
   );
 }

@@ -1,7 +1,7 @@
 /// Fiche ouverte : vitrine produits (/boutique) ou catalogue de prestations (/services).
 enum VisitKind { boutique, service }
 
-/// Ligne de l'annuaire — RPC list_directory_businesses (migration 156).
+/// Ligne de l'annuaire — RPC list_directory_businesses (migrations 156, 180).
 class DirectoryEntry {
   const DirectoryEntry({
     required this.id,
@@ -10,6 +10,8 @@ class DirectoryEntry {
     required this.hasServices,
     this.logoUrl,
     this.address,
+    this.highlights = const [],
+    this.coverUrl,
   });
 
   factory DirectoryEntry.fromJson(Map<String, dynamic> json) => DirectoryEntry(
@@ -19,6 +21,12 @@ class DirectoryEntry {
         address: json['address'] as String?,
         hasProducts: json['has_products'] == true,
         hasServices: json['has_services'] == true,
+        highlights: (json['highlights'] as List?)
+                ?.map((e) => '$e'.trim())
+                .where((e) => e.isNotEmpty)
+                .toList() ??
+            const [],
+        coverUrl: json['cover_url'] as String?,
       );
 
   final String id;
@@ -27,6 +35,13 @@ class DirectoryEntry {
   final String? address;
   final bool hasProducts;
   final bool hasServices;
+
+  /// Ce que vend / propose l'établissement : ses catégories principales, à défaut
+  /// quelques produits ou prestations (migration 180 — vide avant)
+  final List<String> highlights;
+
+  /// Photo d'un produit en ligne, vignette de la carte
+  final String? coverUrl;
 }
 
 /// Filtre de l'annuaire (valeur envoyée en p_kind).

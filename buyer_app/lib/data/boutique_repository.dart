@@ -13,11 +13,26 @@ class BoutiqueRepository {
 
   final SupabaseClient _db;
 
-  static const _infoColumns = 'id, name, logo_url, currency, phone, address';
+  static const _baseInfoColumns = 'id, name, logo_url, currency, phone, address';
+
+  /// description arrive avec la migration 181 : tant qu'elle n'est pas appliquée,
+  /// la colonne manque (42703) et on relit sans elle plutôt que casser la vitrine.
+  static bool _hasDescription = true;
+  static String get _infoColumns => _hasDescription ? '$_baseInfoColumns, description' : _baseInfoColumns;
 
   /// Résout un identifiant, un public_slug ou un slug de nom
   /// (même ordre que findPublicBusinessByRef côté web).
   Future<BoutiqueInfo?> findBoutique(String rawRef) async {
+    try {
+      return await _findBoutique(rawRef);
+    } on PostgrestException catch (e) {
+      if (e.code != '42703' || !_hasDescription) rethrow;
+      _hasDescription = false;
+      return _findBoutique(rawRef);
+    }
+  }
+
+  Future<BoutiqueInfo?> _findBoutique(String rawRef) async {
     final ref = rawRef.trim().replaceAll(RegExp(r'^/+|/+$'), '');
     if (ref.isEmpty) return null;
 
