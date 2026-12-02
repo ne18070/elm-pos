@@ -3,7 +3,7 @@
 import { useNotificationStore } from '@/store/notifications';
 import { useState, useEffect } from 'react';
 import {
-  Store, Utensils, Car, Gavel, Hotel, LayoutGrid,
+  Store, Utensils, Car, Gavel, Hotel, LayoutGrid, Wrench,
   ChevronRight, CheckCircle2, Loader2, GraduationCap, UsersRound
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -24,6 +24,14 @@ const SECTORS = [
     label: 'Restaurant / Café',
     desc:  'Tables, menu du jour, caisse',
     icon:  Utensils,
+    color: 'text-status-warning',
+    bg:    'bg-badge-warning',
+  },
+  {
+    id:    'services',
+    label: 'Services / Atelier',
+    desc:  'Garage, salon, réparation : prestations, rendez-vous',
+    icon:  Wrench,
     color: 'text-status-warning',
     bg:    'bg-badge-warning',
   },

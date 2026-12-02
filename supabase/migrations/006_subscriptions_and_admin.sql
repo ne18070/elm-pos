@@ -1,7 +1,7 @@
 -- File: 020_demo_account.sql
 -- ============================================================
 -- ELM APP — Compte démo complet
--- email    : demo@elm-pos.app
+-- email    : whyme822+demo@gmail.com
 -- password : passer123
 -- ============================================================
 -- À exécuter dans Supabase Dashboard → SQL Editor
@@ -42,7 +42,7 @@ BEGIN
 
 -- ─── 0. Reset : supprimer les données démo existantes ────────────────────────
 
-SELECT id INTO v_reset_user FROM auth.users WHERE email = 'demo@elm-pos.app';
+SELECT id INTO v_reset_user FROM auth.users WHERE email = 'whyme822+demo@gmail.com';
 
 IF v_reset_user IS NOT NULL THEN
   SELECT id INTO v_reset_biz FROM businesses WHERE owner_id = v_reset_user LIMIT 1;
@@ -82,7 +82,7 @@ INSERT INTO auth.users (
   v_user_id,
   '00000000-0000-0000-0000-000000000000',
   'authenticated', 'authenticated',
-  'demo@elm-pos.app',
+  'whyme822+demo@gmail.com',
   extensions.crypt('passer123', extensions.gen_salt('bf')),
   NOW(),
   '{"provider":"email","providers":["email"]}',
@@ -99,7 +99,7 @@ INSERT INTO businesses (
 ) VALUES (
   v_business_id,
   'Boutique Démo', 'retail',
-  'Avenue Bourguiba, Dakar', '+221 77 000 00 00', 'demo@elm-pos.app',
+  'Avenue Bourguiba, Dakar', '+221 77 000 00 00', 'whyme822+demo@gmail.com',
   'XOF', 0, 'Merci de votre visite ! — ELM APP',
   v_user_id,
   '["pièce","kg","litre","sachet","carton","boîte"]'::jsonb
@@ -250,7 +250,7 @@ INSERT INTO stock_entries (
   (v_business_id, p_pain,      5, NULL, NULL, NULL, 'Boulangerie Amie',  300, 'Livraison du matin',          v_user_id, NOW() - INTERVAL '6 hours');
 
 RAISE NOTICE '✅ Compte démo créé avec succès';
-RAISE NOTICE '   Email    : demo@elm-pos.app';
+RAISE NOTICE '   Email    : whyme822+demo@gmail.com';
 RAISE NOTICE '   Password : passer123';
 RAISE NOTICE '   Business : Boutique Démo (XOF)';
 RAISE NOTICE '   Produits : 15 articles — 5 catégories';

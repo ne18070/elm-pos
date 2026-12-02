@@ -56,11 +56,11 @@ class PartnerRepository {
         .toList();
   }
 
-  /// Crée la boutique du compte inscrit depuis l'app — mêmes RPC que l'onboarding web
-  /// (secteur « boutique »), sans données de démonstration : la boutique part vide,
-  /// rien de fictif n'apparaît dans l'annuaire public.
-  Future<void> createBoutique(String name) async {
-    final businessId = await _db.rpc('create_business_v2', params: {'p_name': name.trim(), 'p_sector': 'boutique'});
+  /// Crée l'établissement du compte inscrit depuis l'app — mêmes RPC que l'onboarding web
+  /// (secteur « boutique » ou « services », migration 187), sans données de démonstration :
+  /// l'établissement part vide, rien de fictif n'apparaît dans l'annuaire public.
+  Future<void> createBusiness(String name, {required String sector}) async {
+    final businessId = await _db.rpc('create_business_v2', params: {'p_name': name.trim(), 'p_sector': sector});
     await _db.rpc('activate_trial_v2', params: {'p_biz_id': businessId});
     // Finalise l'onboarding : déclenche l'email de bienvenue, comme sur le web
     await _db.from('businesses').update({'onboarding_done': true}).eq('id', '$businessId');

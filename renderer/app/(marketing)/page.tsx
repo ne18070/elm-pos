@@ -22,6 +22,7 @@ import {
   GraduationCap,
   Smartphone,
   Download,
+  Wrench,
 } from "lucide-react";
 import { useAuthStore } from "@/store/auth";
 import { usePermissionsStore } from "@/store/permissions";
@@ -60,6 +61,7 @@ const SHOT_HEIGHT: Record<string, number> = {
   "/screenshots/02-pos-main.webp": 763,
   "/screenshots/20-contrats-location.webp": 751,
   "/screenshots/33-gestion-scolaire.webp": 760,
+  "/screenshots/34-atelier.webp": 1000,
 };
 const shotSize = (src: string) => ({
   width: 1600,
@@ -95,6 +97,18 @@ const SECTOR_CHOICES = [
     ],
     shot: "/screenshots/06-menu-du-jour.webp",
     alt: "Menu du jour du restaurant",
+  },
+  {
+    id: "services",
+    label: "Atelier & services",
+    icon: Wrench,
+    points: [
+      "Suivi des réparations, de l’attente au paiement",
+      "Le client suit sa réparation sans appeler",
+      "Prestations et demandes de rendez-vous en ligne",
+    ],
+    shot: "/screenshots/34-atelier.webp",
+    alt: "Suivi des ordres de travail de l'atelier",
   },
   {
     id: "hotel",
@@ -204,8 +218,8 @@ function Hero() {
           </h1>
 
           <p className="text-lg text-content-secondary leading-relaxed max-w-xl mb-10">
-            Caisse, stocks, comptabilité, RH & paie, location, hôtellerie,
-            juridique et gestion scolaire. La solution tout-en-un conçue pour
+            Caisse, stocks, comptabilité, RH & paie, ateliers, location,
+            hôtellerie, juridique et gestion scolaire. La solution tout-en-un conçue pour
             les sénégalaises.
           </p>
 

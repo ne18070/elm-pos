@@ -4,7 +4,7 @@ import path from 'path';
 
 const CONFIG = {
   baseUrl: 'https://www.elm-app.click', // Utilisation de votre URL de prod car elle semble plus stable
-  email: 'demo@elm-pos.app',
+  email: 'whyme822+demo@gmail.com',
   password: 'passer123',
   outputDir: 'docs/screenshots',
   routes: [

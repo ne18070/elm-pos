@@ -12,6 +12,89 @@ import 'partner_session.dart';
 /// devait d'abord être confirmé (pas de session pour créer la boutique tout de suite).
 const pendingBusinessNameKey = 'partner_pending_business_name';
 
+/// Activité choisie à l'inscription, reprise avec le nom (même cas).
+const pendingBusinessKindKey = 'partner_pending_business_kind';
+
+/// Activité de l'établissement créé depuis l'app (secteur de create_business_v2).
+enum BusinessKind {
+  boutique('boutique', 'Boutique', 'Je vends des produits', Icons.storefront_outlined),
+  services('services', 'Services', 'Atelier, garage, salon, réparation…', Icons.handyman_outlined);
+
+  const BusinessKind(this.sector, this.label, this.hint, this.icon);
+
+  final String sector;
+  final String label;
+  final String hint;
+  final IconData icon;
+
+  static BusinessKind fromSector(String? sector) =>
+      BusinessKind.values.firstWhere((k) => k.sector == sector, orElse: () => BusinessKind.boutique);
+}
+
+/// Choix « Boutique / Services » : deux grandes cartes, une seule sélectionnée.
+class BusinessKindPicker extends StatelessWidget {
+  const BusinessKindPicker({super.key, required this.value, required this.onChanged});
+
+  final BusinessKind value;
+  final ValueChanged<BusinessKind> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Votre activité', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (final kind in BusinessKind.values) ...[
+              if (kind != BusinessKind.values.first) const SizedBox(width: 12),
+              Expanded(
+                child: Semantics(
+                  selected: kind == value,
+                  button: true,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => onChanged(kind),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      constraints: const BoxConstraints(minHeight: 96),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: kind == value ? scheme.primaryContainer : null,
+                        border: Border.all(
+                          color: kind == value ? scheme.primary : scheme.outlineVariant,
+                          width: kind == value ? 2 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(kind.icon, color: kind == value ? scheme.primary : scheme.onSurfaceVariant),
+                          const SizedBox(height: 6),
+                          Text(kind.label, style: theme.textTheme.titleSmall),
+                          const SizedBox(height: 2),
+                          Text(
+                            kind.hint,
+                            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// Inscription d'une nouvelle boutique : compte + boutique en essai gratuit.
 class PartnerSignupScreen extends StatefulWidget {
   const PartnerSignupScreen({super.key, required this.session});
@@ -27,6 +110,7 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
   final _businessName = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
+  BusinessKind _kind = BusinessKind.boutique;
   bool _obscure = true;
   bool _busy = false;
   String? _error;
@@ -57,15 +141,17 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
       }
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(pendingBusinessNameKey, name);
+      await prefs.setString(pendingBusinessKindKey, _kind.sector);
 
       final signedIn = await widget.session.signUp(email, _password.text);
       if (!signedIn) {
         if (mounted) setState(() => _awaitingConfirmation = email);
         return;
       }
-      await PartnerRepository(widget.session.client).createBoutique(name);
+      await PartnerRepository(widget.session.client).createBusiness(name, sector: _kind.sector);
       await prefs.remove(pendingBusinessNameKey);
-      // La session est ouverte : PartnerScreen affiche la gestion des produits
+      await prefs.remove(pendingBusinessKindKey);
+      // La session est ouverte : PartnerScreen affiche l'espace de l'établissement
       if (mounted) Navigator.of(context).pop();
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = _authMessage(e));
@@ -106,7 +192,7 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
               const SizedBox(height: 8),
               Text(
                 'Nous avons envoyé un lien à $_awaitingConfirmation. Ouvrez-le, puis revenez ici et '
-                'connectez-vous : votre boutique « ${_businessName.text.trim()} » sera créée à ce moment-là.',
+                'connectez-vous : ${_kind == BusinessKind.services ? 'votre établissement' : 'votre boutique'} « ${_businessName.text.trim()} » sera créé${_kind == BusinessKind.services ? '' : 'e'} à ce moment-là.',
                 style: muted,
               ),
               const SizedBox(height: 28),
@@ -132,18 +218,21 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
               Text('Vendez en ligne avec ELM', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                'Créez votre boutique, ajoutez vos produits : les clients de l’app commandent '
-                'en retrait ou en livraison. Le même compte sert sur elm-app.click et à la caisse.',
+                'Boutique : ajoutez vos produits, les clients de l’app commandent en retrait ou en '
+                'livraison. Services : publiez vos prestations, suivez vos réparations et recevez '
+                'des demandes de rendez-vous. Le même compte sert sur elm-app.click.',
                 style: muted,
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 24),
+              BusinessKindPicker(value: _kind, onChanged: (k) => setState(() => _kind = k)),
+              const SizedBox(height: 20),
               TextFormField(
                 controller: _businessName,
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Nom de la boutique',
-                  hintText: 'Ex : Boutique Ndèye Mode',
+                decoration: InputDecoration(
+                  labelText: _kind == BusinessKind.services ? 'Nom de l’établissement' : 'Nom de la boutique',
+                  hintText: _kind == BusinessKind.services ? 'Ex : Garage Diop Auto' : 'Ex : Boutique Ndèye Mode',
                 ),
                 validator: (v) {
                   final name = (v ?? '').trim();

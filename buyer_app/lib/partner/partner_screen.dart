@@ -17,7 +17,8 @@ import 'partner_login_screen.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_session.dart';
-import 'partner_signup_screen.dart' show pendingBusinessNameKey;
+import 'partner_signup_screen.dart'
+    show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
 import 'product_form_screen.dart';
 import 'scan_client_screen.dart';
 import 'appointments_tab.dart';
@@ -89,6 +90,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// on propose de la créer, avec le nom saisi à l'inscription
   bool _hasNoBusiness = false;
   String _pendingName = '';
+  BusinessKind _pendingKind = BusinessKind.boutique;
   bool _creating = false;
   String? _createError;
   PartnerBusiness? _business;
@@ -217,6 +219,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _businesses = manageable;
         _hasNoBusiness = all.isEmpty;
         _pendingName = prefs.getString(pendingBusinessNameKey) ?? '';
+        _pendingKind = BusinessKind.fromSector(prefs.getString(pendingBusinessKindKey));
       });
       if (manageable.isEmpty) {
         setState(() => _loading = false);
@@ -244,15 +247,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
     }
   }
 
-  Future<void> _createBoutique(String name) async {
+  Future<void> _createBoutique(String name, BusinessKind kind) async {
     setState(() {
       _creating = true;
       _createError = null;
     });
     try {
-      await _repository.createBoutique(name);
+      await _repository.createBusiness(name, sector: kind.sector);
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(pendingBusinessNameKey);
+      await prefs.remove(pendingBusinessKindKey);
       if (!mounted) return;
       setState(() => _creating = false);
       await _loadBusinesses();
@@ -602,6 +606,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
     if (_hasNoBusiness) {
       return _CreateBoutique(
         initialName: _pendingName,
+        initialKind: _pendingKind,
         busy: _creating,
         error: _createError,
         onCreate: _createBoutique,
@@ -933,15 +938,17 @@ class _NoAccess extends StatelessWidget {
 class _CreateBoutique extends StatefulWidget {
   const _CreateBoutique({
     required this.initialName,
+    required this.initialKind,
     required this.busy,
     required this.error,
     required this.onCreate,
   });
 
   final String initialName;
+  final BusinessKind initialKind;
   final bool busy;
   final String? error;
-  final ValueChanged<String> onCreate;
+  final void Function(String name, BusinessKind kind) onCreate;
 
   @override
   State<_CreateBoutique> createState() => _CreateBoutiqueState();
@@ -950,6 +957,7 @@ class _CreateBoutique extends StatefulWidget {
 class _CreateBoutiqueState extends State<_CreateBoutique> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.initialName);
+  late BusinessKind _kind = widget.initialKind;
 
   @override
   void dispose() {
@@ -968,16 +976,21 @@ class _CreateBoutiqueState extends State<_CreateBoutique> {
           Text('Créez votre boutique', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 8),
           Text(
-            'Votre compte est prêt. Donnez le nom que les clients verront dans l’app, '
-            'puis ajoutez vos produits.',
+            'Votre compte est prêt. Choisissez votre activité et le nom que les clients '
+            'verront dans l’app.',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 24),
+          BusinessKindPicker(value: _kind, onChanged: (k) => setState(() => _kind = k)),
+          const SizedBox(height: 20),
           TextFormField(
             controller: _name,
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: 'Nom de la boutique', hintText: 'Ex : Boutique Ndèye Mode'),
+            decoration: InputDecoration(
+              labelText: _kind == BusinessKind.services ? 'Nom de l’établissement' : 'Nom de la boutique',
+              hintText: _kind == BusinessKind.services ? 'Ex : Garage Diop Auto' : 'Ex : Boutique Ndèye Mode',
+            ),
             validator: (v) =>
                 (v ?? '').trim().length < 2 ? 'Donnez le nom affiché aux clients (2 caractères minimum).' : null,
           ),
@@ -990,7 +1003,7 @@ class _CreateBoutiqueState extends State<_CreateBoutique> {
             onPressed: widget.busy
                 ? null
                 : () {
-                    if (_formKey.currentState!.validate()) widget.onCreate(_name.text.trim());
+                    if (_formKey.currentState!.validate()) widget.onCreate(_name.text.trim(), _kind);
                   },
             child: widget.busy
                 ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))

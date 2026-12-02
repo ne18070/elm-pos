@@ -6,7 +6,8 @@ import 'partner_session.dart';
 import 'partner_signup_screen.dart';
 
 /// Connexion à l'espace partenaire avec le compte de la boutique (le même que sur le web).
-/// Aucune inscription ici : les comptes se créent sur elm-app.click.
+/// « Créer ma boutique » ouvre l'inscription (PartnerSignupScreen) : compte + boutique
+/// ou établissement de services, en essai gratuit.
 class PartnerLoginScreen extends StatefulWidget {
   const PartnerLoginScreen({super.key, required this.session});
 
