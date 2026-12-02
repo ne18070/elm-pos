@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
+import '../models/my_order.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -83,6 +84,31 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         deliveryAddress: isDelivery ? _address.text.trim() : null,
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         items: widget.cart.toOrderItems(),
+      );
+      // Retrouvable ensuite dans « Mon espace », statut relu par son jeton
+      await widget.store.saveMyOrder(
+        MyOrder(
+          token: token,
+          businessId: widget.info.id,
+          businessName: widget.info.name,
+          logoUrl: widget.info.logoUrl,
+          currency: widget.info.currency,
+          createdAt: DateTime.now(),
+          total: widget.cart.total,
+          status: 'pending',
+          source: 'boutique',
+          deliveryType: _delivery.apiValue,
+          deliveryStatus: 'pending',
+          items: [
+            for (final line in widget.cart.toOrderItems())
+              MyOrderItem(
+                name: '${line['name'] ?? ''}',
+                quantity: (line['quantity'] as num?)?.toInt() ?? 1,
+                total: ((line['price'] as num?) ?? 0).toDouble() * ((line['quantity'] as num?) ?? 1),
+              ),
+          ],
+          placedInApp: true,
+        ),
       );
       await widget.store.saveCustomerDetails(
         CustomerDetails(

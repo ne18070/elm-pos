@@ -1,0 +1,218 @@
+// Commandes du client dans « Mon espace » : celles passées dans l'app (gardées sur
+// le téléphone) et celles des boutiques liées avec son numéro (RPC
+// client_app_purchases, migration 182), fusionnées en une liste.
+
+double _toDouble(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+
+int _toInt(Object? value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+
+class MyOrderItem {
+  const MyOrderItem({required this.name, required this.quantity, required this.total});
+
+  factory MyOrderItem.fromJson(Map<String, dynamic> json) => MyOrderItem(
+        name: '${json['name'] ?? ''}',
+        quantity: _toInt(json['quantity']),
+        total: _toDouble(json['total']),
+      );
+
+  final String name;
+  final int quantity;
+  final double total;
+
+  Map<String, Object?> toJson() => {'name': name, 'quantity': quantity, 'total': total};
+}
+
+/// Où en est la commande, du point de vue du client.
+enum MyOrderStage { toPay, toHandOver, done, cancelled, unknown }
+
+class MyOrder {
+  const MyOrder({
+    required this.businessName,
+    required this.createdAt,
+    this.id,
+    this.token,
+    this.businessId,
+    this.logoUrl,
+    this.currency = 'XOF',
+    this.total,
+    this.status,
+    this.source,
+    this.deliveryType,
+    this.deliveryStatus,
+    this.items = const [],
+    this.itemCount = 0,
+    this.placedInApp = false,
+  });
+
+  /// Ligne de client_app_purchases
+  factory MyOrder.fromServer(Map<String, dynamic> json) => MyOrder(
+        id: json['id'] as String?,
+        token: json['tracking_token'] as String?,
+        businessId: json['business_id'] as String?,
+        businessName: '${json['business_name'] ?? ''}',
+        logoUrl: json['logo_url'] as String?,
+        currency: (json['currency'] as String?) ?? 'XOF',
+        createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal() ?? DateTime.now(),
+        total: _toDouble(json['total']),
+        status: json['status'] as String?,
+        source: json['source'] as String?,
+        deliveryType: json['delivery_type'] as String?,
+        deliveryStatus: json['delivery_status'] as String?,
+        items: ((json['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => MyOrderItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        itemCount: _toInt(json['item_count']),
+      );
+
+  /// Entrée gardée sur le téléphone (commande passée dans l'app)
+  factory MyOrder.fromJson(Map<String, dynamic> json) => MyOrder(
+        id: json['id'] as String?,
+        token: json['token'] as String?,
+        businessId: json['business_id'] as String?,
+        businessName: '${json['business_name'] ?? ''}',
+        logoUrl: json['logo_url'] as String?,
+        currency: (json['currency'] as String?) ?? 'XOF',
+        createdAt: DateTime.tryParse('${json['created_at']}') ?? DateTime.now(),
+        total: json['total'] == null ? null : _toDouble(json['total']),
+        status: json['status'] as String?,
+        source: (json['source'] as String?) ?? 'boutique',
+        deliveryType: json['delivery_type'] as String?,
+        deliveryStatus: json['delivery_status'] as String?,
+        items: ((json['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => MyOrderItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        itemCount: _toInt(json['item_count']),
+        placedInApp: true,
+      );
+
+  final String? id;
+
+  /// Jeton public (orders.payment_token) : détail à jour via get_boutique_order.
+  /// Commandes en ligne seulement ; null pour un achat en caisse.
+  final String? token;
+  final String? businessId;
+  final String businessName;
+  final String? logoUrl;
+  final String currency;
+  final DateTime createdAt;
+  final double? total;
+  final String? status;
+  final String? source;
+  final String? deliveryType;
+  final String? deliveryStatus;
+  final List<MyOrderItem> items;
+  final int itemCount;
+
+  /// Passée depuis ce téléphone (sinon : remontée par une boutique liée)
+  final bool placedInApp;
+
+  /// Identifiant stable pour fusionner et masquer
+  String get key => token ?? id ?? '${businessName}_${createdAt.toIso8601String()}';
+
+  bool get isOnline => source == 'boutique';
+  bool get isDelivery => deliveryType == 'delivery';
+
+  MyOrderStage get stage {
+    switch (status) {
+      case 'cancelled':
+      case 'refunded':
+        return MyOrderStage.cancelled;
+      case 'pending':
+        return MyOrderStage.toPay;
+      case 'paid':
+        // Achat en caisse : réglé = terminé. En ligne : reste à remettre.
+        if (!isOnline || deliveryStatus == 'delivered') return MyOrderStage.done;
+        return MyOrderStage.toHandOver;
+      default:
+        return MyOrderStage.unknown;
+    }
+  }
+
+  bool get isOpen => stage == MyOrderStage.toPay || stage == MyOrderStage.toHandOver;
+
+  String get stageLabel => switch (stage) {
+        MyOrderStage.toPay => isOnline ? 'En attente de paiement' : 'À régler',
+        MyOrderStage.toHandOver => isDelivery ? 'Payée · en livraison' : 'Payée · à retirer',
+        MyOrderStage.done => !isOnline
+            ? 'Payée'
+            : isDelivery
+                ? 'Livrée'
+                : 'Retirée',
+        MyOrderStage.cancelled => status == 'refunded' ? 'Remboursée' : 'Annulée',
+        MyOrderStage.unknown => 'Envoyée',
+      };
+
+  /// « Achat en boutique », « Commande en ligne · livraison »…
+  String get kindLabel {
+    if (!isOnline) return 'Achat en boutique';
+    return isDelivery ? 'Commande en ligne · livraison' : 'Commande en ligne · retrait';
+  }
+
+  /// « Thiouraye, Encens ×2 + 3 autres »
+  String get itemsSummary {
+    if (items.isEmpty) return itemCount > 0 ? '$itemCount article${itemCount > 1 ? 's' : ''}' : '';
+    final shown = items.take(2).map((i) => i.quantity > 1 ? '${i.name} ×${i.quantity}' : i.name).join(', ');
+    final rest = items.length - 2;
+    return rest > 0 ? '$shown + $rest autre${rest > 1 ? 's' : ''}' : shown;
+  }
+
+  /// Complète une commande locale avec la version serveur (ou le détail lu par jeton)
+  MyOrder mergedWith(MyOrder other) => MyOrder(
+        id: other.id ?? id,
+        token: token ?? other.token,
+        businessId: other.businessId ?? businessId,
+        businessName: other.businessName.isNotEmpty ? other.businessName : businessName,
+        logoUrl: other.logoUrl ?? logoUrl,
+        currency: other.currency,
+        createdAt: placedInApp ? createdAt : other.createdAt,
+        total: other.total ?? total,
+        status: other.status ?? status,
+        source: other.source ?? source,
+        deliveryType: other.deliveryType ?? deliveryType,
+        deliveryStatus: other.deliveryStatus ?? deliveryStatus,
+        items: other.items.isNotEmpty ? other.items : items,
+        itemCount: other.itemCount > 0 ? other.itemCount : itemCount,
+        placedInApp: placedInApp || other.placedInApp,
+      );
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'token': token,
+        'business_id': businessId,
+        'business_name': businessName,
+        'logo_url': logoUrl,
+        'currency': currency,
+        'created_at': createdAt.toIso8601String(),
+        'total': total,
+        'status': status,
+        'source': source,
+        'delivery_type': deliveryType,
+        'delivery_status': deliveryStatus,
+        'items': items.map((i) => i.toJson()).toList(),
+        'item_count': itemCount,
+      };
+}
+
+/// Une seule liste : commandes du téléphone complétées par le serveur (même jeton
+/// ou même id), puis celles des boutiques liées. En cours d'abord, puis récentes.
+List<MyOrder> mergeMyOrders(List<MyOrder> local, List<MyOrder> server, {Set<String> hidden = const {}}) {
+  final byToken = {for (final o in server) if (o.token != null) o.token!: o};
+  final byId = {for (final o in server) if (o.id != null) o.id!: o};
+  final used = <MyOrder>{};
+  final merged = <MyOrder>[];
+  for (final o in local) {
+    final match = (o.token != null ? byToken[o.token] : null) ?? (o.id != null ? byId[o.id] : null);
+    if (match != null) used.add(match);
+    merged.add(match == null ? o : o.mergedWith(match));
+  }
+  merged.addAll(server.where((o) => !used.contains(o)));
+  final visible = merged.where((o) => !hidden.contains(o.key)).toList()
+    ..sort((a, b) {
+      if (a.isOpen != b.isOpen) return a.isOpen ? -1 : 1;
+      return b.createdAt.compareTo(a.createdAt);
+    });
+  return visible;
+}

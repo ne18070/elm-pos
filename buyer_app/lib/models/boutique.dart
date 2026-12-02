@@ -187,6 +187,7 @@ class BoutiqueOrderDetail {
     this.customerPhone,
     this.deliveryAddress,
     this.deliveryType,
+    this.deliveryStatus,
     this.notes,
   });
 
@@ -204,6 +205,7 @@ class BoutiqueOrderDetail {
         customerPhone: json['customer_phone'] as String?,
         deliveryAddress: json['delivery_address'] as String?,
         deliveryType: json['delivery_type'] as String?,
+        deliveryStatus: json['delivery_status'] as String?,
         notes: json['notes'] as String?,
       );
 
@@ -215,6 +217,7 @@ class BoutiqueOrderDetail {
   final String? customerPhone;
   final String? deliveryAddress;
   final String? deliveryType;
+  final String? deliveryStatus;
   final String? notes;
 
   bool get isDelivery => deliveryType == DeliveryType.delivery.apiValue;

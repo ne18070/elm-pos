@@ -4,18 +4,25 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../services/push_service.dart';
 import '../widgets/common.dart';
+import 'boutique_screen.dart';
+import 'service_screen.dart';
 
 /// « Mon code client » : le client crée son compte (nom + numéro, sans OTP) puis
 /// montre ce QR au comptoir. La boutique le scanne depuis son espace partenaire et
-/// lie l'app : ses ordres de travail arrivent alors par notification, sans lien.
+/// lie l'app : ses commandes, achats et ordres de travail arrivent alors dans
+/// « Mon espace », sans lien.
 class ClientAccountScreen extends StatefulWidget {
-  const ClientAccountScreen({super.key, required this.store});
+  const ClientAccountScreen({super.key, required this.store, this.repository});
 
   final LocalStore store;
+
+  /// Pour ouvrir une boutique liée ; sans lui, les boutiques ne sont pas cliquables
+  final BoutiqueRepository? repository;
 
   @override
   State<ClientAccountScreen> createState() => _ClientAccountScreenState();
@@ -157,7 +164,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
       if (announce && added.isNotEmpty) {
         // Code à usage unique : il a servi, on en prépare un autre
         _refreshCode();
-        _toast('App liée à ${added.first.businessName}. Vos ordres de travail arrivent dans « Mes suivis ».');
+        _toast('App liée à ${added.first.businessName}. Vos achats et services arrivent dans « Mon espace ».');
       }
     } catch (_) {
       // Réseau : on réessaie au prochain passage
@@ -209,7 +216,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
       builder: (context) => AlertDialog(
         title: Text('Délier ${link.businessName} ?'),
         content: const Text(
-          'Vous ne recevrez plus ses ordres de travail dans l’app. '
+          'Vous ne recevrez plus ses achats ni l’avancement de vos services dans l’app. '
           'La boutique pourra vous lier à nouveau en scannant votre code.',
         ),
         actions: [
@@ -234,7 +241,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
         title: const Text('Supprimer mon compte client ?'),
         content: const Text(
           'Votre nom, votre numéro et vos boutiques liées sont effacés. Vous ne recevrez plus '
-          'vos ordres de travail dans l’app. Les suivis ouverts par lien restent dans « Mes suivis ».',
+          'vos achats et services dans l’app. Les suivis ouverts par lien restent dans « Mon espace ».',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annuler')),
@@ -272,6 +279,42 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
       _editing = true;
       _saveError = null;
     });
+  }
+
+  /// Boutique liée : ses produits ou ses prestations, au choix
+  Future<void> _openLinked(ClientLink link) async {
+    final repository = widget.repository!;
+    final kind = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(link.businessName, style: const TextStyle(fontWeight: FontWeight.w700))),
+            ListTile(
+              leading: const Icon(Icons.shopping_bag_outlined),
+              title: const Text('Voir les produits'),
+              onTap: () => Navigator.of(context).pop('boutique'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.build_outlined),
+              title: const Text('Demander un service'),
+              onTap: () => Navigator.of(context).pop('service'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (kind == null || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => kind == 'service'
+            ? ServiceScreen(businessId: link.businessId!, repository: repository, store: widget.store)
+            : BoutiqueScreen(boutiqueId: link.businessId!, repository: repository, store: widget.store),
+      ),
+    );
   }
 
   @override
@@ -333,8 +376,8 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
           ),
           const SizedBox(height: 6),
           Text(
-            'La boutique le scanne une fois : vous recevez ensuite l’avancement de vos ordres de travail '
-            'ici, par notification.',
+            'La boutique le scanne une fois : vos achats, commandes, réparations et services chez elle '
+            'arrivent ensuite dans « Mon espace », avec leur avancement.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
           ),
@@ -416,7 +459,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
                   Expanded(
                     child: Text(
                       'ELM ne vous enverra jamais de lien pour payer ou vous connecter. '
-                      'Vos ordres de travail arrivent uniquement dans cette app.',
+                      'Vos commandes et services arrivent uniquement dans cette app.',
                       style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSecondaryContainer),
                     ),
                   ),
@@ -448,7 +491,8 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
                   contentPadding: const EdgeInsets.only(left: 12, right: 4),
                   leading: BoutiqueLogo(url: link.logoUrl, size: 40),
                   title: Text(link.businessName),
-                  subtitle: const Text('Ordres de travail reçus par notification'),
+                  subtitle: const Text('Achats, commandes et services'),
+                  onTap: widget.repository == null || link.businessId == null ? null : () => _openLinked(link),
                   trailing: IconButton(
                     tooltip: 'Délier',
                     icon: const Icon(Icons.link_off_rounded),
@@ -517,7 +561,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
         children: [
           Text(
-            widget.isNew ? 'Suivez vos ordres de travail sans lien' : 'Vos coordonnées',
+            widget.isNew ? 'Suivez vos achats et services sans lien' : 'Vos coordonnées',
             style: theme.textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),
@@ -525,7 +569,7 @@ class _ProfileFormState extends State<_ProfileForm> {
             widget.isNew
                 ? 'Indiquez le numéro que vous donnez à la boutique. Au comptoir, elle scanne votre code '
                     'et vérifie qu’il correspond à vos ordres : vous êtes ensuite prévenu ici à chaque étape.'
-                : 'Le numéro doit être celui donné à la boutique pour vos ordres de travail.',
+                : 'Le numéro doit être celui que vous donnez à la boutique (achats, réparations, services).',
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 24),

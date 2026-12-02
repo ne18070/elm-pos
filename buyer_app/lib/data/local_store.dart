@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/boutique.dart';
 import '../models/directory.dart';
+import '../models/my_order.dart';
 
 class RecentBoutique {
   const RecentBoutique({
@@ -146,6 +147,9 @@ class LocalStore {
   static const _blockedKey = 'blocked_businesses';
   static const _termsKey = 'terms_accepted_version';
   static const _deviceIdKey = 'device_id';
+  static const _myOrdersKey = 'my_orders';
+  static const _myOrdersMax = 50;
+  static const _hiddenOrdersKey = 'hidden_orders';
 
   Future<int> acceptedTermsVersion() async {
     final prefs = await SharedPreferences.getInstance();
@@ -267,6 +271,48 @@ class LocalStore {
   Future<void> saveCustomerDetails(CustomerDetails details) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_customerKey, jsonEncode(details.toJson()));
+  }
+
+  /// Commandes passées depuis ce téléphone (plus récentes d'abord).
+  Future<List<MyOrder>> myOrders() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_myOrdersKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .whereType<Map>()
+          .map((e) => MyOrder.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } on FormatException {
+      return [];
+    }
+  }
+
+  /// Ajoute une commande passée dans l'app, ou met à jour celle de même clé
+  /// (statut relu par jeton) sans la déplacer.
+  Future<void> saveMyOrder(MyOrder order) async {
+    final current = await myOrders();
+    final index = current.indexWhere((o) => o.key == order.key);
+    final next = index < 0 ? [order, ...current] : ([...current]..[index] = order);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _myOrdersKey,
+      jsonEncode(next.take(_myOrdersMax).map((o) => o.toJson()).toList()),
+    );
+  }
+
+  /// Commandes retirées de « Mon espace » par le client (clé MyOrder.key)
+  Future<Set<String>> hiddenOrders() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_hiddenOrdersKey) ?? const []).toSet();
+  }
+
+  Future<void> hideOrder(String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final hidden = prefs.getStringList(_hiddenOrdersKey) ?? <String>[];
+    if (hidden.contains(key)) return;
+    // Les plus anciennes sortent : la liste du serveur est plafonnée de toute façon
+    await prefs.setStringList(_hiddenOrdersKey, [key, ...hidden].take(200).toList());
   }
 
   Future<List<TrackedRequest>> trackedRequests() async {

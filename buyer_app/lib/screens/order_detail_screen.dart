@@ -1,0 +1,210 @@
+import 'package:flutter/material.dart';
+
+import '../data/boutique_repository.dart';
+import '../data/local_store.dart';
+import '../models/my_order.dart';
+import '../utils/format.dart';
+import '../widgets/common.dart';
+
+/// Détail d'une commande de « Mon espace ». Une commande en ligne (jeton) est relue
+/// à l'ouverture (get_boutique_order) pour afficher son statut à jour.
+class OrderDetailScreen extends StatefulWidget {
+  const OrderDetailScreen({super.key, required this.order, required this.repository, required this.store});
+
+  final MyOrder order;
+  final BoutiqueRepository repository;
+  final LocalStore store;
+
+  @override
+  State<OrderDetailScreen> createState() => _OrderDetailScreenState();
+}
+
+class _OrderDetailScreenState extends State<OrderDetailScreen> {
+  late MyOrder _order = widget.order;
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final token = _order.token;
+    if (token == null) return;
+    setState(() => _refreshing = true);
+    try {
+      final detail = await widget.repository.order(token);
+      if (detail == null || !mounted) return;
+      final fresh = _order.mergedWith(
+        MyOrder(
+          id: detail.id,
+          token: token,
+          businessName: _order.businessName,
+          currency: _order.currency,
+          createdAt: _order.createdAt,
+          total: detail.total,
+          status: detail.status,
+          source: 'boutique',
+          deliveryType: detail.deliveryType,
+          deliveryStatus: detail.deliveryStatus,
+          items: [
+            for (final i in detail.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total),
+          ],
+        ),
+      );
+      setState(() => _order = fresh);
+      if (fresh.placedInApp) await widget.store.saveMyOrder(fresh);
+    } catch (_) {
+      // Hors ligne : le dernier état connu reste affiché
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final order = _order;
+    return Scaffold(
+      appBar: AppBar(title: Text(order.isOnline ? 'Ma commande' : 'Mon achat')),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            Row(
+              children: [
+                BoutiqueLogo(url: order.logoUrl, size: 48),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(order.businessName, style: theme.textTheme.titleMedium),
+                      Text(
+                        '${order.kindLabel} · ${formatDateTime(order.createdAt)}',
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            OrderStageCard(order: order, refreshing: _refreshing),
+            const SizedBox(height: 20),
+            const SectionTitle('Articles'),
+            if (order.items.isEmpty)
+              Text(
+                order.itemCount > 0 ? '${order.itemCount} article(s)' : 'Détail indisponible.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              )
+            else
+              for (final item in order.items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.quantity > 1 ? '${item.name} ×${item.quantity}' : item.name,
+                          style: theme.textTheme.bodyLarge,
+                        ),
+                      ),
+                      if (item.total > 0) Text(formatCurrency(item.total, order.currency)),
+                    ],
+                  ),
+                ),
+            if (order.itemCount > order.items.fold<int>(0, (n, i) => n + i.quantity) && order.items.isNotEmpty)
+              Text('…', style: theme.textTheme.bodyMedium),
+            const Divider(height: 28),
+            if (order.total != null)
+              Row(
+                children: [
+                  Expanded(child: Text('Total', style: theme.textTheme.titleMedium)),
+                  Text(
+                    formatCurrency(order.total!, order.currency),
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Étape de la commande, lisible d'un coup d'œil.
+class OrderStageCard extends StatelessWidget {
+  const OrderStageCard({super.key, required this.order, this.refreshing = false});
+
+  final MyOrder order;
+  final bool refreshing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final (IconData icon, Color bg, Color fg, String hint) = switch (order.stage) {
+      MyOrderStage.toPay => (
+          Icons.schedule_rounded,
+          scheme.tertiaryContainer,
+          scheme.onTertiaryContainer,
+          order.isOnline
+              ? 'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
+              : 'Montant restant à régler en boutique.',
+        ),
+      MyOrderStage.toHandOver => (
+          order.isDelivery ? Icons.local_shipping_outlined : Icons.storefront_outlined,
+          scheme.primaryContainer,
+          scheme.onPrimaryContainer,
+          order.isDelivery ? 'Paiement reçu, votre commande est en route.' : 'Paiement reçu, passez la récupérer.',
+        ),
+      MyOrderStage.done => (
+          Icons.check_circle_outline_rounded,
+          scheme.secondaryContainer,
+          scheme.onSecondaryContainer,
+          'Terminée. Merci pour votre achat !',
+        ),
+      MyOrderStage.cancelled => (
+          Icons.cancel_outlined,
+          scheme.errorContainer,
+          scheme.onErrorContainer,
+          'Cette commande n’aboutira pas. Contactez la boutique pour toute question.',
+        ),
+      MyOrderStage.unknown => (
+          Icons.send_outlined,
+          scheme.surfaceContainerHighest,
+          scheme.onSurface,
+          'Commande envoyée à la boutique.',
+        ),
+    };
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: fg, size: 28),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(order.stageLabel, style: theme.textTheme.titleMedium?.copyWith(color: fg, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(hint, style: theme.textTheme.bodyMedium?.copyWith(color: fg)),
+              ],
+            ),
+          ),
+          if (refreshing)
+            SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),
+        ],
+      ),
+    );
+  }
+}

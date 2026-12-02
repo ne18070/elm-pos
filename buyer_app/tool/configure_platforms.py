@@ -84,6 +84,13 @@ def configure_android() -> None:
             'signingConfigs.getByName("release") else signingConfigs.getByName("debug")',
             1,
         )
+    # ota_update (mise à jour dans l'app) : core library desugaring requis
+    if 'isCoreLibraryDesugaringEnabled' not in src:
+        src, n = re.subn(r'(compileOptions \{\n)', r'\1        isCoreLibraryDesugaringEnabled = true\n', src, count=1)
+        if n != 1:
+            fail('bloc compileOptions introuvable dans build.gradle.kts')
+    if 'coreLibraryDesugaring(' not in src:
+        src += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
     gradle.write_text(src, encoding='utf-8')
 
     manifest = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
@@ -121,8 +128,43 @@ def configure_android() -> None:
         if '</activity>' not in xml:
             fail('</activity> introuvable dans AndroidManifest.xml')
         xml = xml.replace('</activity>', '\n'.join(lines) + '\n        </activity>', 1)
+    # Mise à jour dans l'app (ota_update) : l'APK téléchargé est remis à l'installateur
+    # Android via ce FileProvider ; l'utilisateur confirme l'installation (aucune
+    # installation silencieuse possible hors Play Store).
+    if 'android.permission.REQUEST_INSTALL_PACKAGES' not in xml:
+        xml = re.sub(
+            r'(<manifest[^>]*>)',
+            r'\1\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+            xml,
+            count=1,
+        )
+    if 'OtaUpdateFileProvider' not in xml:
+        provider = (
+            '    <provider\n'
+            '            android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"\n'
+            '            android:authorities="${applicationId}.ota_update_provider"\n'
+            '            android:exported="false"\n'
+            '            android:grantUriPermissions="true">\n'
+            '            <meta-data\n'
+            '                android:name="android.support.FILE_PROVIDER_PATHS"\n'
+            '                android:resource="@xml/filepaths" />\n'
+            '        </provider>\n'
+        )
+        if '</application>' not in xml:
+            fail('</application> introuvable dans AndroidManifest.xml')
+        xml = xml.replace('</application>', provider + '    </application>', 1)
     manifest.write_text(xml, encoding='utf-8')
-    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, app links')
+    filepaths = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'xml' / 'filepaths.xml'
+    filepaths.parent.mkdir(parents=True, exist_ok=True)
+    filepaths.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <files-path name="internal_apk_storage" path="ota_update/"/>\n'
+        '</paths>\n',
+        encoding='utf-8',
+    )
+    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, app links, '
+          'in-app update (ota_update)')
 
 
 def configure_ios() -> None:
@@ -189,9 +231,47 @@ def configure_ios() -> None:
           f'associated domains={LINK_HOSTS}, push={IOS_PUSH_ENABLED}')
 
 
+# Permissions d'installation déclarées par ota_update : interdites dans une app
+# distribuée par Google Play (elle ne se met à jour que par Play — règle « Device and
+# Network Abuse » ; REQUEST_INSTALL_PACKAGES est une permission restreinte).
+PLAY_REMOVED_PERMISSIONS = (
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+    'android.permission.INSTALL_PACKAGES',
+    'android.permission.WRITE_EXTERNAL_STORAGE',
+)
+
+
+def configure_android_play() -> None:
+    """Build Google Play (AAB) : à lancer APRÈS configure_android, juste avant
+    `flutter build appbundle`. Retire l'installateur de l'APK du site (FileProvider,
+    permissions d'installation, y compris celles fusionnées depuis ota_update).
+    L'app sait qu'elle vient de Play (--dart-define=ELM_DISTRIBUTION=play) et passe
+    alors par les mises à jour Play (in_app_update)."""
+    manifest = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
+    xml = manifest.read_text(encoding='utf-8')
+    if 'xmlns:tools=' not in xml:
+        xml, n = re.subn(r'<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', xml, count=1)
+        if n != 1:
+            fail('balise <manifest> introuvable dans AndroidManifest.xml')
+    xml = re.sub(
+        r'\n\s*<uses-permission android:name="android\.permission\.REQUEST_INSTALL_PACKAGES"/>', '', xml
+    )
+    xml = re.sub(r'\n\s*<provider\s+android:name="sk\.fourq\.otaupdate\.OtaUpdateFileProvider".*?</provider>',
+                 '', xml, flags=re.S)
+    for permission in PLAY_REMOVED_PERMISSIONS:
+        line = f'<uses-permission android:name="{permission}" tools:node="remove"/>'
+        if line not in xml:
+            xml = re.sub(r'(<manifest[^>]*>)', r'\1\n    ' + line, xml, count=1)
+    manifest.write_text(xml, encoding='utf-8')
+    print('android-play: permissions d\'installation retirees, FileProvider ota_update retire'
+          .encode('ascii', 'replace').decode())
+
+
 if __name__ == '__main__':
     targets = sys.argv[1:] or ['android', 'ios']
     if 'android' in targets:
         configure_android()
+    if 'android-play' in targets:
+        configure_android_play()
     if 'ios' in targets:
         configure_ios()

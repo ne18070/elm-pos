@@ -72,14 +72,21 @@ class _HomeScreenState extends State<HomeScreen> {
     _linkSubscription = AppLinks().uriLinkStream.listen(_handleIncomingLink);
     // Toucher d'une notification de suivi → écran de suivi
     PushService.instance.onOpenLink = _handleIncomingLink;
-    // Android (APK hors Play Store) : nouvelle version publiée ?
+    // Android (APK hors Play Store) : nouvelle version publiée ? Au lancement, puis à
+    // chaque retour dans l'app (une app rarement fermée voit aussi les mises à jour)
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) UpdateService.checkForUpdate(context);
+    });
+    _updateLifecycle = AppLifecycleListener(onResume: () {
       if (mounted) UpdateService.checkForUpdate(context);
     });
   }
 
+  AppLifecycleListener? _updateLifecycle;
+
   @override
   void dispose() {
+    _updateLifecycle?.dispose();
     _linkSubscription?.cancel();
     _debounce?.cancel();
     _searchController.dispose();
@@ -192,7 +199,9 @@ class _HomeScreenState extends State<HomeScreen> {
         showContactSheet(context);
       case 'client':
         Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => ClientAccountScreen(store: widget.store)),
+          MaterialPageRoute<void>(
+            builder: (_) => ClientAccountScreen(store: widget.store, repository: widget.repository),
+          ),
         );
       case 'partner':
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PartnerScreen()));
@@ -547,7 +556,7 @@ class _HomeHeader extends StatelessWidget {
               ),
               const Spacer(),
               IconButton(
-                tooltip: 'Mes suivis',
+                tooltip: 'Mon espace : commandes et services',
                 color: onBand,
                 icon: const Icon(Icons.receipt_long_outlined),
                 onPressed: onOpenTracking,

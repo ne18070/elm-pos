@@ -3,7 +3,10 @@ name: Mobile Boutique — Android (APK)
 # Compile « ELM Boutique » (app Flutter buyer_app/, com.elmapp.mobile) en APK signé et le
 # publie HORS Play Store : bucket Supabase public « app-releases » (migration 159).
 # Lien à partager : https://www.elm-app.click/telecharger (lit android/latest.json).
-# L'app compare sa version à latest.json au démarrage et propose la mise à jour.
+# L'app compare sa version à latest.json (démarrage + retour dans l'app), télécharge
+# l'APK de son architecture (vérifié par SHA-256) et ouvre l'installateur Android.
+# Mise à jour obligatoire : input min_version (ou variable/secret ANDROID_MIN_VERSION) —
+# les versions plus anciennes ne peuvent plus fermer la fenêtre de mise à jour.
 #
 # Déclenchement :
 #   git tag mobile-v1.2.0 && git push origin mobile-v1.2.0   → Android + iOS (mobile-ios.yml)
@@ -55,6 +58,10 @@ on:
       play_rollout:
         description: 'Déploiement progressif (inProgress) : % des utilisateurs, de 1 à 99'
         default: '10'
+      min_version:
+        description: 'Mise à jour obligatoire en dessous de cette version (ex: 1.4.0) — vide : facultative'
+        required: false
+        default: ''
 
 concurrency:
   group: mobile-android
@@ -254,6 +261,7 @@ jobs:
           SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           VERSION: ${{ steps.version.outputs.name }}
           BUILD: ${{ steps.version.outputs.code }}
+          MIN_VERSION: ${{ inputs.min_version || vars.ANDROID_MIN_VERSION || secrets.ANDROID_MIN_VERSION || '' }}
         run: |
           OUT=build/app/outputs/flutter-apk
           BASE="${SUPABASE_URL%/}/storage/v1/object/app-releases/android"
@@ -284,18 +292,25 @@ jobs:
               application/vnd.android.package-archive "max-age=31536000"
           done
           python3 - "$OUT" <<'PYEOF'
-          import json, os, sys
+          import hashlib, json, os, sys
           from datetime import datetime, timezone
           out, version, build = sys.argv[1], os.environ['VERSION'], os.environ['BUILD']
           apks = {}
           for abi in ('arm64-v8a', 'armeabi-v7a', 'x86_64'):
+              path = f'{out}/app-{abi}-release.apk'
+              with open(path, 'rb') as f:
+                  digest = hashlib.sha256(f.read()).hexdigest()
               apks[abi] = {
                   'file': f'elm-boutique-{version}-{build}-{abi}.apk',
-                  'size_bytes': os.path.getsize(f'{out}/app-{abi}-release.apk'),
+                  'size_bytes': os.path.getsize(path),
+                  # Vérifié par l'app avant l'installation (ota_update, sha256checksum)
+                  'sha256': digest,
               }
           json.dump({
               'version': version,
               'build': int(build),
+              # Versions plus anciennes : mise à jour obligatoire (vide = facultative)
+              'min_version': os.environ.get('MIN_VERSION', '').strip() or None,
               # Par défaut : 64 bits (quasi tous les téléphones depuis 2017)
               'apk': apks['arm64-v8a']['file'],
               'size_bytes': apks['arm64-v8a']['size_bytes'],
@@ -315,13 +330,18 @@ jobs:
           retention-days: 30
 
       # ── Optionnel : Google Play ────────────────────────────────────────────
+      # Version Play : sans l'installateur de l'APK du site (Play interdit qu'une app se
+      # mette à jour autrement que par Play, et refuse REQUEST_INSTALL_PACKAGES pour ça).
+      # ELM_DISTRIBUTION=play : l'app utilise les mises à jour Play (in_app_update).
       - name: Build signed AAB (Google Play)
         if: env.PLAY_TRACK != 'aucune'
         run: |
+          python3 tool/configure_platforms.py android-play
           flutter build appbundle --release \
             --build-name=${{ steps.version.outputs.name }} \
             --build-number=${{ steps.version.outputs.code }} \
-            --dart-define-from-file="$RUNNER_TEMP/dart-defines.env"
+            --dart-define-from-file="$RUNNER_TEMP/dart-defines.env" \
+            --dart-define=ELM_DISTRIBUTION=play
 
       - name: Upload to Google Play
         if: env.PLAY_TRACK != 'aucune'

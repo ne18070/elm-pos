@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/my_order.dart';
 import 'local_store.dart';
 
 /// Compte client de cette installation (migration 178), sans mot de passe ni OTP.
@@ -177,6 +178,22 @@ class ClientAccount extends ChangeNotifier {
     return overview;
   }
 
+  /// Commandes des boutiques liées passées avec le numéro du compte (achats en
+  /// caisse, commandes en ligne) — migration 182. Sans compte : liste vide ; RPC
+  /// absente (migration pas encore appliquée) : liste vide aussi.
+  Future<List<MyOrder>> purchases() async {
+    await load();
+    if (_profile == null) return const [];
+    try {
+      final data = await _call('client_app_purchases');
+      final rows = data is Map ? (data['orders'] as List? ?? const []) : const [];
+      return rows.whereType<Map>().map((e) => MyOrder.fromServer(Map<String, dynamic>.from(e))).toList();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return const [];
+      rethrow;
+    }
+  }
+
   /// Ordre retiré de « Mes suivis » : plus synchronisé ni notifié sur ce téléphone.
   /// Sans compte, rien à faire côté serveur.
   Future<void> forgetOrder(String trackingToken) async {
@@ -271,16 +288,19 @@ class ClientLink {
     required this.businessName,
     required this.createdAt,
     this.logoUrl,
+    this.businessId,
   });
 
   factory ClientLink.fromJson(Map<String, dynamic> json) => ClientLink(
         id: '${json['id']}',
+        businessId: json['business_id'] as String?,
         businessName: '${json['business_name'] ?? ''}',
         logoUrl: json['logo_url'] as String?,
         createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal() ?? DateTime.now(),
       );
 
   final String id;
+  final String? businessId;
   final String businessName;
   final String? logoUrl;
   final DateTime createdAt;
@@ -321,7 +341,7 @@ class ClientOrder {
   /// suivi sous un autre jeton
   final Set<String> knownTokens;
 
-  String get reference => 'OT-${orderNumber.toString().padLeft(4, '0')}';
+  String get reference => 'N° ${orderNumber.toString().padLeft(4, '0')}';
 
   String get label {
     final s = subject?.trim() ?? '';

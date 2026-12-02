@@ -22,6 +22,12 @@ class AppConfig {
 
   static bool get isConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
+  /// Canal de distribution Android : « play » pour l'AAB envoyé sur Google Play
+  /// (--dart-define=ELM_DISTRIBUTION=play), « apk » pour l'APK du site. Décide du
+  /// mécanisme de mise à jour (UpdateService).
+  static const distribution = String.fromEnvironment('ELM_DISTRIBUTION', defaultValue: 'apk');
+  static bool get isPlayBuild => distribution == 'play';
+
   /// APK Android publié hors Play Store (bucket app-releases, migration 159)
   static String get androidReleaseManifestUrl =>
       '$supabaseUrl/storage/v1/object/public/app-releases/android/latest.json';

@@ -36,6 +36,6 @@ void main() {
       'tracking_token': 'abc',
       'created_at': '2026-11-19T10:00:00Z',
     });
-    expect(order.label, 'OT-0042 · iPhone 12');
+    expect(order.label, 'N° 0042 · iPhone 12');
   });
 }
