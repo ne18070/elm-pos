@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import '../models/appointment.dart';
 import 'partner_models.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
@@ -376,6 +377,41 @@ class PartnerRepository {
     }
     _log(businessId, visible ? 'service_catalog.activated' : 'service_catalog.deactivated', item.id,
         {'name': item.name}, entityType: 'service_catalog');
+  }
+
+  // ── Alertes de la boutique (migration 186) ──────────────────────────────
+
+  /// Ce téléphone reçoit les alertes de [businessId] (nouvelle demande de rendez-vous)
+  Future<void> registerPartnerPushDevice(String businessId, String fcmToken, String platform) => _db.rpc(
+        'register_partner_push_device',
+        params: {'p_business_id': businessId, 'p_fcm_token': fcmToken, 'p_platform': platform},
+      );
+
+  // ── Rendez-vous (migration 185) ──────────────────────────────────────────
+
+  /// Demandes en cours et rendez-vous des 60 derniers jours (lecture RLS : membres)
+  Future<List<Appointment>> appointments(String businessId) async {
+    final since = apiDate(DateTime.now().subtract(const Duration(days: 60)));
+    final rows = await _db
+        .from('appointments')
+        .select('id, token, business_id, service_name, client_name, client_phone, requested_date, '
+            'requested_slot, requested_time, client_note, status, scheduled_at, shop_message, created_at')
+        .eq('business_id', businessId)
+        .or('status.in.(requested,proposed,confirmed),created_at.gte.$since')
+        .order('created_at', ascending: false)
+        .limit(200);
+    return rows.map(Appointment.fromJson).toList();
+  }
+
+  /// Réponse de la boutique (respond_appointment) : confirm, propose, decline, done, no_show.
+  /// Le client est prévenu (trigger → /api/client-push/appointment-notify).
+  Future<void> respondAppointment(String id, String action, {DateTime? scheduledAt, String? message}) async {
+    await _db.rpc('respond_appointment', params: {
+      'p_appointment_id': id,
+      'p_action': action,
+      'p_scheduled_at': scheduledAt?.toUtc().toIso8601String(),
+      'p_message': message,
+    });
   }
 
   // ── Ordres de travail (module Prestations) ─────────────────────────────────

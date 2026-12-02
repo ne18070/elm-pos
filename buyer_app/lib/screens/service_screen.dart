@@ -10,6 +10,7 @@ import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/moderation.dart';
+import 'appointment_screens.dart';
 import 'service_request_screen.dart';
 
 /// Catalogue de prestations d'une entreprise — équivalent de /services/[businessId] sur le web.
@@ -93,6 +94,21 @@ class _ServiceScreenState extends State<ServiceScreen> {
 
   List<ServiceItem> get _filtered =>
       _categoryId == null ? _catalog : _catalog.where((i) => i.categoryId == _categoryId).toList();
+
+  Future<void> _openAppointment() async {
+    final info = _info;
+    if (info == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentRequestScreen(
+          info: info,
+          catalog: _catalog,
+          repository: widget.repository,
+          store: widget.store,
+        ),
+      ),
+    );
+  }
 
   ModerationSubject get _subject =>
       ModerationSubject(businessId: _info!.id, businessName: _info!.name, logoUrl: _info!.logoUrl);
@@ -232,6 +248,14 @@ class _ServiceScreenState extends State<ServiceScreen> {
                 if ((_info!.address ?? '').isNotEmpty) _info!.address!,
                 _catalog.length == 1 ? '1 prestation' : '${_catalog.length} prestations',
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: OutlinedButton.icon(
+              onPressed: _openAppointment,
+              icon: const Icon(Icons.event_available_outlined),
+              label: const Text('Prendre rendez-vous'),
             ),
           ),
           if (categories.isNotEmpty)

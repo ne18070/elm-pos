@@ -8,19 +8,37 @@ double _toDouble(Object? value) =>
 int _toInt(Object? value) => value is num ? value.toInt() : int.tryParse('$value') ?? 0;
 
 class MyOrderItem {
-  const MyOrderItem({required this.name, required this.quantity, required this.total});
+  const MyOrderItem({
+    required this.name,
+    required this.quantity,
+    required this.total,
+    this.productId,
+    this.variantId,
+  });
 
   factory MyOrderItem.fromJson(Map<String, dynamic> json) => MyOrderItem(
         name: '${json['name'] ?? ''}',
         quantity: _toInt(json['quantity']),
         total: _toDouble(json['total']),
+        productId: json['product_id'] as String?,
+        variantId: json['variant_id'] as String?,
       );
 
   final String name;
   final int quantity;
   final double total;
 
-  Map<String, Object?> toJson() => {'name': name, 'quantity': quantity, 'total': total};
+  /// Pour « Commander à nouveau » (même produit, même variante)
+  final String? productId;
+  final String? variantId;
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'quantity': quantity,
+        'total': total,
+        'product_id': productId,
+        'variant_id': variantId,
+      };
 }
 
 /// Où en est la commande, du point de vue du client.
@@ -113,6 +131,11 @@ class MyOrder {
   String get key => token ?? id ?? '${businessName}_${createdAt.toIso8601String()}';
 
   bool get isOnline => source == 'boutique';
+
+  static bool _hasProductIds(List<MyOrderItem> list) => list.any((i) => i.productId != null);
+
+  /// « Commander à nouveau » : commande en ligne d'une boutique connue, articles identifiés
+  bool get canReorder => businessId != null && items.any((i) => i.productId != null || i.name.isNotEmpty);
   bool get isDelivery => deliveryType == 'delivery';
 
   MyOrderStage get stage {
@@ -173,7 +196,8 @@ class MyOrder {
         source: other.source ?? source,
         deliveryType: other.deliveryType ?? deliveryType,
         deliveryStatus: other.deliveryStatus ?? deliveryStatus,
-        items: other.items.isNotEmpty ? other.items : items,
+        // Le détail relu par jeton n'a pas les identifiants produit : on garde ceux connus
+        items: other.items.isEmpty || (_hasProductIds(items) && !_hasProductIds(other.items)) ? items : other.items,
         itemCount: other.itemCount > 0 ? other.itemCount : itemCount,
         placedInApp: placedInApp || other.placedInApp,
       );

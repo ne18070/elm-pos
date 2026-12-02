@@ -6,8 +6,9 @@
  * Android, fichiers servis sous /.well-known/), sinon la page web, qui propose l'app
  * (AppDownloadBanner).
  *
- * Android est distribué hors Play Store : APK publié par la CI dans le bucket Supabase
- * public « app-releases » (migration 159), téléchargeable depuis la page /telecharger.
+ * Android : fiche Google Play (canal principal, mises à jour par Play), et APK publié
+ * par la CI dans le bucket Supabase public « app-releases » (migration 159) pour les
+ * téléphones sans Google Play — les deux depuis la page /telecharger.
  */
 export const MOBILE_APP_BUNDLE_ID = 'com.elmapp.mobile';
 
@@ -26,6 +27,27 @@ export const MOBILE_APP_PATHS = ['/boutique/*', '/services/*', '/track/*'];
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.elm-app.click').replace(/\/$/, '');
 export const ANDROID_DOWNLOAD_URL = process.env.NEXT_PUBLIC_ANDROID_DOWNLOAD_URL || `${SITE_URL}/telecharger`;
 export const APP_STORE_URL = process.env.NEXT_PUBLIC_IOS_APP_STORE_URL || 'https://apps.apple.com/app/elm-boutique/id6822231983';
+
+/**
+ * Google Play. L'app est en TEST FERMÉ : la fiche publique n'est visible que des
+ * testeurs inscrits, donc le bouton mène au lien d'inscription au test (la personne
+ * devient testeur puis installe depuis Play). À la sortie publique, remplacer par
+ * PLAY_LISTING_URL (ou définir NEXT_PUBLIC_ANDROID_PLAY_URL).
+ */
+export const PLAY_LISTING_URL = `https://play.google.com/store/apps/details?id=${MOBILE_APP_BUNDLE_ID}`;
+const PLAY_CLOSED_TEST_URL =
+  'https://play.google.com/apps/test/RQ7qHUPXQ4s/ahAO29uNSjCRs3eBeeNttq6SiaY4bH4ztBFUQUW-N5fmP2uslqfgRTp_8tdjg6I4bzO6OoMKEW1dvCnLUWNvETmD9B';
+export const PLAY_STORE_URL = process.env.NEXT_PUBLIC_ANDROID_PLAY_URL || PLAY_CLOSED_TEST_URL;
+
+/** Lien de test fermé (page « Devenir testeur ») plutôt que fiche publique */
+export const PLAY_IS_CLOSED_TEST = PLAY_STORE_URL.includes('/apps/test');
+
+/**
+ * Où envoyer un utilisateur Android qui veut installer l'app (bandeau des pages
+ * boutique, landing, repli de « Ouvrir dans l'app ») : en test fermé, /telecharger
+ * (explique « Devenir testeur », APK en secours) ; une fois publique, la fiche Play.
+ */
+export const ANDROID_INSTALL_URL = PLAY_IS_CLOSED_TEST ? ANDROID_DOWNLOAD_URL : PLAY_STORE_URL;
 
 /** APK Android et son manifeste latest.json, déposés par .github/workflows/mobile-android.yml */
 export const ANDROID_RELEASES_URL = `${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '')}/storage/v1/object/public/app-releases/android`;
@@ -52,6 +74,6 @@ export const APP_STORE_ID = APP_STORE_URL.match(/id(\d+)/)?.[1] ?? '';
  */
 export function androidIntentUrl(pageUrl: string): string {
   const url = new URL(pageUrl);
-  const fallback = encodeURIComponent(ANDROID_DOWNLOAD_URL);
+  const fallback = encodeURIComponent(ANDROID_INSTALL_URL);
   return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=${MOBILE_APP_BUNDLE_ID};S.browser_fallback_url=${fallback};end`;
 }

@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
+import '../models/appointment.dart';
+import '../models/loyalty.dart';
 import '../models/my_order.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import 'appointment_screens.dart';
 import 'client_account_screen.dart';
 import 'order_detail_screen.dart';
 import 'tracking_screen.dart';
@@ -20,21 +25,44 @@ class MyTrackingScreen extends StatefulWidget {
     required this.repository,
     required this.store,
     this.initialTab = MySpaceTab.orders,
+    this.openOrderRef,
+    this.openAppointmentToken,
   });
 
   final BoutiqueRepository repository;
   final LocalStore store;
   final MySpaceTab initialTab;
 
+  /// Notification d'une commande : jeton ou id, ouvert dès qu'il est connu
+  final String? openOrderRef;
+
+  /// Notification d'un rendez-vous : son jeton
+  final String? openAppointmentToken;
+
   @override
   State<MyTrackingScreen> createState() => _MyTrackingScreenState();
 }
 
-enum MySpaceTab { orders, services }
+enum MySpaceTab { orders, services, loyalty }
 
 class _MyTrackingScreenState extends State<MyTrackingScreen> {
   List<MyOrder>? _orders;
   List<TrackedRequest>? _requests;
+  List<LoyaltyCard>? _cards;
+  List<Appointment> _appointments = const [];
+  late String? _pendingOrderRef = widget.openOrderRef;
+
+  /// Ouvre la commande de la notification dès qu'elle apparaît dans la liste
+  void _openPendingOrder() {
+    final ref = _pendingOrderRef;
+    if (ref == null) return;
+    final match = _orders?.where((o) => o.token == ref || o.id == ref).firstOrNull;
+    if (match == null) return;
+    _pendingOrderRef = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _openOrder(match);
+    });
+  }
 
   @override
   void initState() {
@@ -46,18 +74,29 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     final local = await widget.store.myOrders();
     final hidden = await widget.store.hiddenOrders();
     final requests = await widget.store.trackedRequests();
+    final appointments = await widget.store.myAppointments();
     if (!mounted) return;
     setState(() {
       _orders = mergeMyOrders(local, const [], hidden: hidden);
       _requests = requests;
+      _appointments = appointments;
     });
+    _openPendingOrder();
+    _openPendingAppointment();
+    unawaited(_refreshAppointments(appointments));
     await Future.wait([_syncAccount(local, hidden), _refreshLocalStatuses(local)]);
+    _openPendingOrder();
   }
 
   /// Boutiques liées au compte client : ordres de travail (rejoignent la liste des
   /// suivis) et commandes passées avec le numéro du compte.
   Future<void> _syncAccount(List<MyOrder> local, Set<String> hidden) async {
-    if (!ClientAccount.instance.hasAccount) return;
+    if (!ClientAccount.instance.hasAccount) {
+      if (mounted) setState(() => _cards = const []);
+      return;
+    }
+    // Fidélité à part : une erreur ici ne doit pas masquer les commandes
+    unawaited(_loadLoyalty());
     try {
       final results = await Future.wait([
         ClientAccount.instance.overview(),
@@ -73,6 +112,67 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
       });
     } catch (_) {
       // Hors ligne : les listes du téléphone restent affichées
+    }
+  }
+
+  late String? _pendingAppointment = widget.openAppointmentToken;
+
+  void _openPendingAppointment() {
+    final token = _pendingAppointment;
+    if (token == null) return;
+    _pendingAppointment = null;
+    final known = _appointments.where((a) => a.token == token).firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final appointment = known ?? await widget.repository.appointment(token).catchError((_) => null);
+      if (appointment != null && mounted) await _openAppointment(appointment);
+    });
+  }
+
+  /// État à jour des rendez-vous en cours (réponse de la boutique)
+  Future<void> _refreshAppointments(List<Appointment> appointments) async {
+    var changed = false;
+    for (final a in appointments.where((a) => a.isOpen).take(10)) {
+      try {
+        final fresh = await widget.repository.appointment(a.token);
+        if (fresh == null) continue;
+        await widget.store.saveAppointment(fresh);
+        changed = true;
+      } catch (_) {
+        break;
+      }
+    }
+    if (!changed || !mounted) return;
+    final list = await widget.store.myAppointments();
+    if (mounted) setState(() => _appointments = list);
+  }
+
+  Future<void> _openAppointment(Appointment appointment) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentDetailScreen(
+          appointment: appointment,
+          repository: widget.repository,
+          store: widget.store,
+        ),
+      ),
+    );
+    final list = await widget.store.myAppointments();
+    if (mounted) setState(() => _appointments = list);
+  }
+
+  Future<void> _forgetAppointment(Appointment appointment) async {
+    await widget.store.forgetAppointment(appointment.token);
+    final list = await widget.store.myAppointments();
+    if (mounted) setState(() => _appointments = list);
+  }
+
+  Future<void> _loadLoyalty() async {
+    try {
+      final cards = await ClientAccount.instance.loyalty();
+      if (mounted) setState(() => _cards = cards);
+    } catch (_) {
+      if (mounted) setState(() => _cards ??= const []);
     }
   }
 
@@ -169,7 +269,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     final hasAccount = ClientAccount.instance.hasAccount;
     final openOrders = _orders?.where((o) => o.isOpen).length ?? 0;
     return DefaultTabController(
-      length: 2,
+      length: 3,
       initialIndex: widget.initialTab.index,
       child: Scaffold(
         appBar: AppBar(
@@ -196,6 +296,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
                 ),
               ),
               const Tab(text: 'Services'),
+              const Tab(text: 'Fidélité'),
             ],
           ),
         ),
@@ -203,6 +304,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           children: [
             _buildOrders(hasAccount),
             _buildRequests(hasAccount),
+            _buildLoyalty(hasAccount),
           ],
         ),
       ),
@@ -248,6 +350,37 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
+          if (_appointments.isNotEmpty) ...[
+            const SectionTitle('Rendez-vous'),
+            for (final a in _appointments)
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                  leading: Icon(
+                    a.status == 'confirmed' ? Icons.event_available_rounded : Icons.event_note_outlined,
+                    color: a.needsClientAnswer ? Theme.of(context).colorScheme.tertiary : null,
+                  ),
+                  title: Text(
+                    a.scheduledAt != null && (a.status == 'confirmed' || a.status == 'proposed')
+                        ? formatWhenLong(a.scheduledAt!)
+                        : '${formatDayLong(a.requestedDate)}, ${a.requestedSlotLabel}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text('${a.businessName} · ${a.statusLabel}'),
+                  onTap: () => _openAppointment(a),
+                  trailing: a.isOpen
+                      ? const Icon(Icons.chevron_right_rounded)
+                      : IconButton(
+                          tooltip: 'Retirer',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => _forgetAppointment(a),
+                        ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            if (requests.isNotEmpty) const SectionTitle('Réparations et demandes'),
+          ],
           if (!hasAccount)
             _ClientCodeBanner(
               title: 'Suivez vos réparations et services',
@@ -255,7 +388,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
                   'sans avoir à appeler.',
               onOpen: _openClientAccount,
             ),
-          if (requests.isEmpty)
+          if (requests.isEmpty && _appointments.isEmpty)
             const _EmptyState(
               icon: Icons.assignment_outlined,
               text: 'Vos réparations, entretiens et demandes de service apparaîtront ici, '
@@ -278,6 +411,176 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
                   ),
                 ),
               ),
+        ],
+      ),
+    );
+  }
+}
+
+extension on _MyTrackingScreenState {
+  Widget _buildLoyalty(bool hasAccount) {
+    final cards = _cards;
+    if (hasAccount && cards == null) return const Center(child: CircularProgressIndicator());
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (!hasAccount)
+            _ClientCodeBanner(
+              title: 'Cumulez des points chez vos boutiques',
+              body: 'Créez votre code client et montrez-le au comptoir : vos points de fidélité '
+                  's’affichent ici, avec ce qu’il vous manque pour en profiter.',
+              onOpen: _openClientAccount,
+            ),
+          if (hasAccount && cards!.isEmpty)
+            const _EmptyState(
+              icon: Icons.loyalty_outlined,
+              text: 'Aucune carte de fidélité pour l’instant. Les boutiques liées qui proposent un '
+                  'programme de points apparaîtront ici. Donnez votre numéro à la caisse pour cumuler.',
+            )
+          else if (cards != null)
+            for (final card in cards) _LoyaltyCardView(card: card),
+          if (hasAccount && cards != null && cards.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Les points se cumulent quand la boutique enregistre votre numéro à la caisse, '
+                'et s’utilisent en boutique.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoyaltyCardView extends StatelessWidget {
+  const _LoyaltyCardView({required this.card});
+
+  final LoyaltyCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final expiry = card.nextExpiry;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: scheme.primaryContainer,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              children: [
+                BoutiqueLogo(url: card.logoUrl, size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    card.businessName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${card.balance} pts',
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      '= ${formatCurrency(card.value, card.currency)}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (card.canRedeem)
+                  Row(
+                    children: [
+                      Icon(Icons.redeem_rounded, color: scheme.primary, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Utilisables dès votre prochain passage : demandez-le à la caisse.',
+                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  Text(
+                    'Encore ${card.missingPoints} pts pour en profiter '
+                    '(environ ${formatCurrency(card.spendToRedeem, card.currency)} d’achats)',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(value: card.progress, minHeight: 8),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Text(
+                  '1 point par ${formatCurrency(card.earnPer.toDouble(), card.currency)} dépensés · '
+                  '1 point = ${formatCurrency(card.pointValue.toDouble(), card.currency)}',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                if (expiry != null && card.balance > 0)
+                  Text(
+                    'Une partie de vos points expire le ${two(expiry.day)}/${two(expiry.month)}/${expiry.year}',
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                if (card.recent.isNotEmpty) ...[
+                  const Divider(height: 24),
+                  for (final move in card.recent.take(3))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${move.label} · ${formatDateTime(move.createdAt).split(' à ').first}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                          Text(
+                            '${move.points > 0 ? '+' : ''}${move.points}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: move.points >= 0 ? scheme.primary : scheme.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

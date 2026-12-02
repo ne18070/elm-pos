@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
@@ -150,6 +151,7 @@ class LocalStore {
   static const _myOrdersKey = 'my_orders';
   static const _myOrdersMax = 50;
   static const _hiddenOrdersKey = 'hidden_orders';
+  static const _appointmentsKey = 'my_appointments';
 
   Future<int> acceptedTermsVersion() async {
     final prefs = await SharedPreferences.getInstance();
@@ -298,6 +300,39 @@ class LocalStore {
     await prefs.setString(
       _myOrdersKey,
       jsonEncode(next.take(_myOrdersMax).map((o) => o.toJson()).toList()),
+    );
+  }
+
+  /// Rendez-vous demandés depuis ce téléphone (dernier état connu)
+  Future<List<Appointment>> myAppointments() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_appointmentsKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .whereType<Map>()
+          .map((e) => Appointment.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } on FormatException {
+      return [];
+    }
+  }
+
+  /// Ajoute ou met à jour (même jeton) ; 30 au plus, les plus récents
+  Future<void> saveAppointment(Appointment appointment) async {
+    final current = await myAppointments();
+    final index = current.indexWhere((a) => a.token == appointment.token);
+    final next = index < 0 ? [appointment, ...current] : ([...current]..[index] = appointment);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_appointmentsKey, jsonEncode(next.take(30).map((a) => a.toJson()).toList()));
+  }
+
+  Future<void> forgetAppointment(String token) async {
+    final current = await myAppointments();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _appointmentsKey,
+      jsonEncode(current.where((a) => a.token != token).map((a) => a.toJson()).toList()),
     );
   }
 

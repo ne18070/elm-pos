@@ -257,6 +257,32 @@ class _HomeScreenState extends State<HomeScreen> {
     // Lien de suivi (/track/<jeton>) : WhatsApp, QR code ou notification.
     // Une seule opération de navigation (pas de popUntil puis push qui s'animent
     // en même temps) : l'écran de suivi remplace tout ce qui était ouvert.
+    // Alerte boutique (/partenaire/rendez-vous) : espace partenaire, Atelier › Rendez-vous
+    if (uri.path.startsWith('/partenaire')) {
+      await Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => PartnerScreen(openAppointmentsFor: uri.queryParameters['business']),
+        ),
+        (route) => route.isFirst,
+      );
+      return;
+    }
+    // Notification d'une commande (/mon-espace/commandes) : « Mon espace › Commandes »
+    if (uri.path.startsWith('/mon-espace')) {
+      await Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => MyTrackingScreen(
+            repository: widget.repository,
+            store: widget.store,
+            initialTab: uri.path.contains('services') ? MySpaceTab.services : MySpaceTab.orders,
+            openOrderRef: uri.queryParameters['commande'],
+            openAppointmentToken: uri.queryParameters['rdv'],
+          ),
+        ),
+        (route) => route.isFirst,
+      );
+      return;
+    }
     final trackingToken = parseTrackingToken(key);
     if (trackingToken != null) {
       await Navigator.of(context).pushAndRemoveUntil(

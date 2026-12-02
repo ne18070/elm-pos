@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -5,6 +7,7 @@ import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -102,6 +105,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           items: [
             for (final line in widget.cart.toOrderItems())
               MyOrderItem(
+                productId: line['product_id'] as String?,
+                variantId: line['variant_id'] as String?,
                 name: '${line['name'] ?? ''}',
                 quantity: (line['quantity'] as num?)?.toInt() ?? 1,
                 total: ((line['price'] as num?) ?? 0).toDouble() * ((line['quantity'] as num?) ?? 1),
@@ -117,6 +122,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           address: _address.text.trim().isEmpty ? null : _address.text.trim(),
         ),
       );
+      // Prévenu à chaque étape (paiement, préparation, remise) : permission demandée ici
+      unawaited(PushService.instance.subscribeOrder(token));
       if (!mounted) return;
       setState(() => _ordered = true);
       Navigator.of(context).pushReplacement(

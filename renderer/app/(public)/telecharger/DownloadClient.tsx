@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Download, Loader2, ShieldCheck, Smartphone, RefreshCw } from 'lucide-react';
-import { APP_STORE_URL, ANDROID_RELEASES_URL, type AndroidAbi, type AndroidRelease } from '@/lib/mobile-app';
+import { Download, Loader2, ShieldCheck, Smartphone, RefreshCw, ChevronDown } from 'lucide-react';
+import { APP_STORE_URL, ANDROID_RELEASES_URL, PLAY_STORE_URL, PLAY_IS_CLOSED_TEST, type AndroidAbi, type AndroidRelease } from '@/lib/mobile-app';
 import { getPublicSiteUrl } from '@/lib/public-links';
+import { GooglePlayIcon } from '@/components/shared/GooglePlayIcon';
 
 type Device = 'android' | 'ios' | 'desktop';
 
@@ -75,13 +76,40 @@ export default function DownloadClient() {
           </p>
         </header>
 
-        {/* Android : APK */}
+        {/* Android : Google Play d'abord (mises à jour automatiques), APK en secours */}
         {device !== 'ios' && (
           <section className="bg-surface-card border border-surface-border rounded-2xl p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Smartphone className="w-5 h-5 text-content-brand" />
               <h2 className="font-semibold">Android</h2>
             </div>
+
+            <a
+              href={PLAY_STORE_URL}
+              className="flex items-center justify-center gap-2 w-full h-12 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-colors"
+            >
+              <GooglePlayIcon className="w-5 h-5" />
+              Télécharger sur Google Play
+            </a>
+            {PLAY_IS_CLOSED_TEST && (
+              <p className="text-xs text-content-muted text-center">
+                L&apos;app est en phase de test : touchez <strong>Devenir testeur</strong>, puis
+                <strong> télécharger sur Google Play</strong>.
+              </p>
+            )}
+            <div className="flex gap-3 p-3 rounded-xl bg-badge-info text-sm">
+              <RefreshCw className="w-4 h-4 text-status-info shrink-0 mt-0.5" />
+              <p className="text-content-secondary">
+                Installée depuis Google Play, l&apos;app se met à jour toute seule.
+              </p>
+            </div>
+
+            <details className="group rounded-xl border border-surface-border">
+              <summary className="flex items-center justify-between gap-2 min-h-[44px] px-3 cursor-pointer list-none text-sm text-content-secondary">
+                <span>Pas de Google Play ? Installer le fichier APK</span>
+                <ChevronDown className="w-4 h-4 shrink-0 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="px-3 pb-4 pt-1 space-y-4">
 
             {status === 'loading' && (
               <div className="h-12 flex items-center justify-center">
@@ -91,8 +119,8 @@ export default function DownloadClient() {
 
             {status === 'unavailable' && (
               <p className="text-sm text-content-secondary">
-                L&apos;application Android sera disponible ici très bientôt. En attendant, vous pouvez
-                commander depuis le lien de votre boutique.
+                Le fichier APK n&apos;est pas disponible pour le moment. Installez l&apos;app depuis
+                Google Play, ou commandez depuis le lien de votre boutique.
               </p>
             )}
 
@@ -100,17 +128,17 @@ export default function DownloadClient() {
               <>
                 <a
                   href={apkUrl(apk.file)}
-                  className="flex items-center justify-center gap-2 w-full h-12 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold transition-colors"
+                  className="flex items-center justify-center gap-2 w-full h-12 rounded-xl border border-surface-border bg-surface-input hover:bg-surface-hover text-content-primary font-semibold transition-colors"
                 >
                   <Download className="w-5 h-5" />
-                  Télécharger l&apos;app ({formatSize(apk.size_bytes)})
+                  Télécharger l&apos;APK ({formatSize(apk.size_bytes)})
                 </a>
                 <p className="text-xs text-content-muted text-center">
                   Version {release.version} · publiée le {formatDate(release.published_at)}
                 </p>
 
                 <ol className="space-y-2 text-sm text-content-secondary list-decimal list-inside">
-                  <li>Touchez <strong>Télécharger l&apos;app</strong>, puis ouvrez le fichier téléchargé.</li>
+                  <li>Touchez <strong>Télécharger l&apos;APK</strong>, puis ouvrez le fichier téléchargé.</li>
                   <li>
                     Si Android le demande, autorisez votre navigateur à{' '}
                     <strong>installer des applications inconnues</strong>, puis revenez en arrière.
@@ -127,14 +155,15 @@ export default function DownloadClient() {
                   </p>
                 )}
 
-                <div className="flex gap-3 p-3 rounded-xl bg-badge-info text-sm">
-                  <RefreshCw className="w-4 h-4 text-status-info shrink-0 mt-0.5" />
-                  <p className="text-content-secondary">
-                    L&apos;app vous prévient elle-même quand une nouvelle version est disponible.
-                  </p>
-                </div>
+                <p className="text-xs text-content-muted">
+                  Installée par APK, l&apos;app vous propose elle-même chaque nouvelle version. Une app
+                  installée par APK ne peut pas ensuite être mise à jour par Google Play (et inversement) :
+                  désinstallez-la d&apos;abord pour changer.
+                </p>
               </>
             )}
+              </div>
+            </details>
           </section>
         )}
 
@@ -184,3 +213,4 @@ export default function DownloadClient() {
     </div>
   );
 }
+

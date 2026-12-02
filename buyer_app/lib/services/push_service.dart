@@ -10,6 +10,7 @@ import '../config.dart';
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
+import '../models/my_order.dart';
 
 /// Notifications push (Firebase Cloud Messaging) des demandes suivies.
 ///
@@ -117,6 +118,40 @@ class PushService {
     }
   }
 
+  /// Abonne ce téléphone aux étapes d'une commande passée dans l'app (permission
+  /// demandée ici, juste après la commande). RPC absente (migration 183 pas encore
+  /// appliquée) ou hors ligne : sans conséquence, la commande reste dans « Mon espace ».
+  Future<bool> subscribeOrder(String orderToken) async {
+    if (!_ready) return false;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      if (!_isAuthorized(settings.authorizationStatus)) return false;
+      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      if (token == null) return false;
+      await _repository.registerOrderPushDevice(orderToken, token, _platform);
+      return true;
+    } catch (error) {
+      debugPrint('Abonnement aux notifications de la commande impossible : $error');
+      return false;
+    }
+  }
+
+  /// Abonne ce téléphone aux réponses de la boutique à une demande de rendez-vous.
+  Future<bool> subscribeAppointment(String token) async {
+    if (!_ready) return false;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      if (!_isAuthorized(settings.authorizationStatus)) return false;
+      final fcm = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      if (fcm == null) return false;
+      await _repository.registerAppointmentPushDevice(token, fcm, _platform);
+      return true;
+    } catch (error) {
+      debugPrint('Abonnement aux notifications du rendez-vous impossible : $error');
+      return false;
+    }
+  }
+
   /// Suivi retiré de « Mes suivis » : plus de notification pour lui sur ce téléphone.
   Future<void> unsubscribe(String trackingToken) async {
     if (!_ready) return;
@@ -143,6 +178,10 @@ class PushService {
   }
 
   String get platform => _platform;
+
+  /// Jeton FCM déjà obtenu sur ce téléphone, sans demander la permission
+  /// (désinscription de l'espace partenaire à la déconnexion)
+  String? get cachedToken => _deviceToken;
 
   // ignore: unused_field — gardé en vie pour recevoir les retours au premier plan
   AppLifecycleListener? _lifecycle;
@@ -179,6 +218,24 @@ class PushService {
         await _repository.registerPushDevice(request.token, token, _platform);
       } catch (_) {
         // Lien expiré : rien à faire, le suivi reste consultable s'il est encore valide
+      }
+    }
+    for (final appointment in await _store.myAppointments()) {
+      if (!appointment.isOpen) continue;
+      try {
+        await _repository.registerAppointmentPushDevice(appointment.token, token, _platform);
+      } catch (_) {
+        // Migration 185 absente ou rendez-vous disparu
+      }
+    }
+    // Commandes passées dans l'app encore en cours : même chose (nouveau jeton FCM)
+    for (final order in await _store.myOrders()) {
+      final orderToken = order.token;
+      if (orderToken == null || !(order.isOpen || order.stage == MyOrderStage.unknown)) continue;
+      try {
+        await _repository.registerOrderPushDevice(orderToken, token, _platform);
+      } catch (_) {
+        // Migration 183 absente ou commande disparue : rien à faire
       }
     }
   }

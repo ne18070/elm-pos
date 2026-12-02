@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import '../services/push_service.dart';
 
 /// Session de l'espace partenaire, sur un client Supabase DISTINCT de la vitrine.
 ///
@@ -98,6 +99,15 @@ class PartnerSession extends ChangeNotifier {
 
   /// Déconnexion de ce téléphone seulement (le web et la caisse restent connectés).
   Future<void> signOut() async {
+    // Tant que la session est valide : ce téléphone ne reçoit plus les alertes du compte
+    final fcmToken = PushService.instance.cachedToken;
+    if (fcmToken != null && client.auth.currentSession != null) {
+      try {
+        await client.rpc('unregister_partner_push_device', params: {'p_fcm_token': fcmToken});
+      } catch (_) {
+        // Migration 186 absente ou hors ligne : le serveur nettoiera au premier envoi raté
+      }
+    }
     try {
       await client.auth.signOut(scope: SignOutScope.local);
     } finally {

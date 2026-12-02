@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   alternates: { canonical: 'https://www.elm-app.click/telecharger' },
 };
 
-// Lien à partager pour installer l'app Android (APK hors Play Store)
+// Lien à partager pour installer l'app Android : fiche Google Play, APK en secours
 const DownloadClient = dynamic(() => import('./DownloadClient'), { ssr: false });
 
 export default function Page() {

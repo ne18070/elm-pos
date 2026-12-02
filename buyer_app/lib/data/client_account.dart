@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/loyalty.dart';
 import '../models/my_order.dart';
 import 'local_store.dart';
 
@@ -188,6 +189,21 @@ class ClientAccount extends ChangeNotifier {
       final data = await _call('client_app_purchases');
       final rows = data is Map ? (data['orders'] as List? ?? const []) : const [];
       return rows.whereType<Map>().map((e) => MyOrder.fromServer(Map<String, dynamic>.from(e))).toList();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return const [];
+      rethrow;
+    }
+  }
+
+  /// Cartes de fidélité des boutiques liées (migration 184), par numéro du compte.
+  /// Sans compte ou RPC absente : liste vide.
+  Future<List<LoyaltyCard>> loyalty() async {
+    await load();
+    if (_profile == null) return const [];
+    try {
+      final data = await _call('client_app_loyalty');
+      final rows = data is Map ? (data['cards'] as List? ?? const []) : const [];
+      return rows.whereType<Map>().map((e) => LoyaltyCard.fromJson(Map<String, dynamic>.from(e))).toList();
     } on PostgrestException catch (e) {
       if (e.code == 'PGRST202' || e.code == '42883') return const [];
       rethrow;

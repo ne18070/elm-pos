@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/service.dart';
@@ -188,6 +189,63 @@ class BoutiqueRepository {
           'p_fcm_token': fcmToken,
           'p_platform': platform,
         },
+      );
+
+  /// Abonne ce téléphone aux étapes d'une commande passée dans l'app (migration 183) :
+  /// paiement, préparation, remise / livraison, annulation.
+  Future<void> registerOrderPushDevice(String orderToken, String fcmToken, String platform) => _db.rpc(
+        'register_order_push_device',
+        params: {
+          'p_order_token': orderToken,
+          'p_fcm_token': fcmToken,
+          'p_platform': platform,
+        },
+      );
+
+  // ── Rendez-vous (migration 185) ──────────────────────────────────────────
+
+  Future<Appointment> requestAppointment({
+    required String businessId,
+    required String clientName,
+    required String clientPhone,
+    required DateTime date,
+    required AppointmentSlot slot,
+    String? time,
+    String? serviceItemId,
+    String? note,
+  }) async {
+    final data = await _db.rpc('request_appointment', params: {
+      'p_business_id': businessId,
+      'p_client_name': clientName.trim(),
+      'p_client_phone': clientPhone.trim(),
+      'p_requested_date': apiDate(date),
+      'p_requested_slot': slot.apiValue,
+      'p_requested_time': slot == AppointmentSlot.exact ? time : null,
+      'p_service_item_id': serviceItemId,
+      'p_client_note': (note ?? '').trim().isEmpty ? null : note!.trim(),
+    });
+    return Appointment.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<Appointment?> appointment(String token) async {
+    final data = await _db.rpc('get_appointment', params: {'p_token': token});
+    return data is Map ? Appointment.fromJson(Map<String, dynamic>.from(data)) : null;
+  }
+
+  /// [action] : accept (proposition de la boutique) ou cancel. Pour accept,
+  /// [expectedScheduledAt] = l'horaire affiché : refusé si la boutique l'a changé.
+  Future<Appointment> respondAppointment(String token, String action, {DateTime? expectedScheduledAt}) async {
+    final data = await _db.rpc('client_respond_appointment', params: {
+      'p_token': token,
+      'p_action': action,
+      if (expectedScheduledAt != null) 'p_expected_scheduled_at': expectedScheduledAt.toUtc().toIso8601String(),
+    });
+    return Appointment.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
+  Future<void> registerAppointmentPushDevice(String token, String fcmToken, String platform) => _db.rpc(
+        'register_appointment_push_device',
+        params: {'p_token': token, 'p_fcm_token': fcmToken, 'p_platform': platform},
       );
 
   /// Désabonne ce téléphone d'un suivi (retiré de « Mes suivis »).

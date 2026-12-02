@@ -5,6 +5,7 @@ import '../data/local_store.dart';
 import '../models/my_order.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import 'boutique_screen.dart';
 
 /// Détail d'une commande de « Mon espace ». Une commande en ligne (jeton) est relue
 /// à l'ouverture (get_boutique_order) pour afficher son statut à jour.
@@ -62,6 +63,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     }
   }
 
+  /// Mêmes articles dans le panier de la boutique ; elle dit ce qui n'est plus disponible
+  Future<void> _reorder() async {
+    final order = _order;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BoutiqueScreen(
+          boutiqueId: order.businessId!,
+          repository: widget.repository,
+          store: widget.store,
+          reorder: order.items,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -69,6 +85,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final order = _order;
     return Scaffold(
       appBar: AppBar(title: Text(order.isOnline ? 'Ma commande' : 'Mon achat')),
+      bottomNavigationBar: order.canReorder
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: _reorder,
+                  icon: const Icon(Icons.replay_rounded),
+                  label: const Text('Commander à nouveau'),
+                ),
+              ),
+            )
+          : null,
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(

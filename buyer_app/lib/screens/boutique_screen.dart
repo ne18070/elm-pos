@@ -4,6 +4,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
+import '../models/my_order.dart';
+import '../state/reorder.dart';
 import '../state/cart.dart';
 import '../theme.dart';
 import '../utils/format.dart';
@@ -28,11 +30,16 @@ class BoutiqueScreen extends StatefulWidget {
     required this.boutiqueId,
     required this.repository,
     required this.store,
+    this.reorder,
   });
 
   final String boutiqueId;
   final BoutiqueRepository repository;
   final LocalStore store;
+
+  /// « Commander à nouveau » : articles à remettre dans le panier une fois le
+  /// catalogue chargé (prix et stock actuels)
+  final List<MyOrderItem>? reorder;
 
   @override
   State<BoutiqueScreen> createState() => _BoutiqueScreenState();
@@ -88,6 +95,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         _info = info;
         _products = products;
       });
+      _applyReorder();
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Impossible de charger la boutique. Vérifiez votre connexion.');
@@ -95,6 +103,47 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  bool _reorderApplied = false;
+
+  /// Remet les articles d'une ancienne commande dans le panier : même produit (et
+  /// même variante), sinon même nom ; au prix et dans la limite du stock actuels.
+  void _applyReorder() {
+    final items = widget.reorder;
+    if (items == null || items.isEmpty || _reorderApplied) return;
+    _reorderApplied = true;
+    var added = 0;
+    final missing = <String>[];
+    for (final item in items) {
+      final result = matchReorderItem(item, _products);
+      if (result == null) {
+        missing.add(item.name);
+        continue;
+      }
+      var placed = 0;
+      for (var i = 0; i < (item.quantity < 1 ? 1 : item.quantity); i++) {
+        if (!_cart.add(result.product, result.variant)) break;
+        placed++;
+      }
+      if (placed == 0) {
+        missing.add(item.name);
+      } else {
+        added += placed;
+      }
+    }
+    final message = added == 0
+        ? 'Ces articles ne sont plus disponibles dans cette boutique.'
+        : missing.isEmpty
+            ? '$added article${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} au panier'
+            : '$added article${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} · '
+                'plus disponible : ${missing.take(2).join(', ')}${missing.length > 2 ? '…' : ''}';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    });
   }
 
   List<BoutiqueCategory> get _categories {
@@ -770,3 +819,4 @@ class _CatalogSkeleton extends StatelessWidget {
     );
   }
 }
+

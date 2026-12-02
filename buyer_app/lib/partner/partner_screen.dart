@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
@@ -19,14 +20,17 @@ import 'partner_session.dart';
 import 'partner_signup_screen.dart' show pendingBusinessNameKey;
 import 'product_form_screen.dart';
 import 'scan_client_screen.dart';
+import 'appointments_tab.dart';
 import 'service_catalog_tab.dart';
-import 'service_orders_tab.dart';
 import 'shop_settings_screen.dart';
 
 /// Point d'entrée de l'espace partenaire : connexion, puis produits, commandes en
 /// ligne et ordres de travail de la boutique choisie.
 class PartnerScreen extends StatefulWidget {
-  const PartnerScreen({super.key});
+  const PartnerScreen({super.key, this.openAppointmentsFor});
+
+  /// Alerte « nouvelle demande de rendez-vous » : boutique à ouvrir sur Atelier › Rendez-vous
+  final String? openAppointmentsFor;
 
   @override
   State<PartnerScreen> createState() => _PartnerScreenState();
@@ -51,6 +55,7 @@ class _PartnerScreenState extends State<PartnerScreen> {
                   // Nouvelle instance à chaque compte : rien ne reste du précédent
                   key: ValueKey(_session.user?.id),
                   session: _session,
+                  openAppointmentsFor: widget.openAppointmentsFor,
                 )
               : PartnerLoginScreen(session: _session),
         );
@@ -64,9 +69,10 @@ enum _Visibility { online, hidden }
 enum _Tab { products, orders, workshop, catalog, shop }
 
 class _ProductsHome extends StatefulWidget {
-  const _ProductsHome({super.key, required this.session});
+  const _ProductsHome({super.key, required this.session, this.openAppointmentsFor});
 
   final PartnerSession session;
+  final String? openAppointmentsFor;
 
   @override
   State<_ProductsHome> createState() => _ProductsHomeState();
@@ -96,6 +102,25 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   /// Commandes en ligne à encaisser ou à remettre (pastille de l'onglet)
   int _ordersTodo = 0;
+
+  /// Demandes de rendez-vous sans réponse (pastille de l'onglet Atelier)
+  int _appointmentsTodo = 0;
+
+  /// Atelier ouvert sur « Rendez-vous » (alerte touchée)
+  bool _openAppointments = false;
+
+  /// Ce téléphone reçoit les alertes de la boutique choisie (nouvelle demande de
+  /// rendez-vous). Permission demandée ici : l'espace partenaire est le bon moment.
+  Future<void> _registerAlerts(PartnerBusiness business) async {
+    if (!business.hasServices) return;
+    try {
+      final token = await PushService.instance.deviceToken();
+      if (token == null) return;
+      await _repository.registerPartnerPushDevice(business.id, token, PushService.instance.platform);
+    } catch (_) {
+      // Migration 186 absente ou hors ligne : alertes indisponibles, l'espace fonctionne
+    }
+  }
 
   /// Abonnement du propriétaire de la boutique active (get_my_subscription) :
   /// expiré ou absent, l'espace est bloqué comme le dashboard web (→ /billing)
@@ -197,9 +222,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
         setState(() => _loading = false);
         return;
       }
-      final lastId = prefs.getString(_lastBusinessKey);
+      final lastId = widget.openAppointmentsFor ?? prefs.getString(_lastBusinessKey);
       final initial = manageable.firstWhere((b) => b.id == lastId, orElse: () => manageable.first);
       await _selectBusiness(initial);
+      // Ouvert par une alerte de rendez-vous : directement l'onglet Atelier
+      if (mounted && widget.openAppointmentsFor == initial.id && _tabs.contains(_Tab.workshop)) {
+        setState(() {
+          _tab = _Tab.workshop;
+          _openAppointments = true;
+        });
+      }
     } on AuthException {
       await widget.session.signOut();
     } catch (_) {
@@ -264,6 +296,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _loading = true;
       _error = null;
       _ordersTodo = 0;
+      _appointmentsTodo = 0;
       // Autre boutique : on ouvre sur son activité principale
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
     });
@@ -276,6 +309,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       ]);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastBusinessKey, business.id);
+      unawaited(_registerAlerts(business));
       if (!mounted) return;
       setState(() {
         _products = results[0] as List<PartnerProduct>;
@@ -470,9 +504,17 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 ),
                 label: 'Commandes',
               ),
-            _Tab.workshop => const NavigationDestination(
-                icon: Icon(Icons.handyman_outlined),
-                selectedIcon: Icon(Icons.handyman_rounded),
+            _Tab.workshop => NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: _appointmentsTodo > 0,
+                  label: Text('$_appointmentsTodo'),
+                  child: const Icon(Icons.handyman_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: _appointmentsTodo > 0,
+                  label: Text('$_appointmentsTodo'),
+                  child: const Icon(Icons.handyman_rounded),
+                ),
                 label: 'Atelier',
               ),
             _Tab.catalog => const NavigationDestination(
@@ -508,10 +550,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
                   if (mounted && count != _ordersTodo) setState(() => _ordersTodo = count);
                 },
               ),
-            _Tab.workshop => PartnerServiceOrdersTab(
+            _Tab.workshop => PartnerWorkshopTab(
                 key: ValueKey('workshop-${business.id}'),
                 repository: _repository,
                 business: business,
+                initialAppointments: _openAppointments,
+                onPendingCount: (count) {
+                  if (mounted && count != _appointmentsTodo) setState(() => _appointmentsTodo = count);
+                },
               ),
             _Tab.catalog => PartnerServiceCatalogTab(
                 key: ValueKey('catalog-${business.id}'),

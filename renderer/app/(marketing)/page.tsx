@@ -29,7 +29,8 @@ import { getPlans, type Plan } from "@services/supabase/subscriptions";
 import { displayCurrency } from "@/lib/utils";
 import { getDefaultRoute } from "@/lib/getDefaultRoute";
 import { useUrlTab } from "@/hooks/useUrlTab";
-import { APP_STORE_URL, ANDROID_DOWNLOAD_URL } from "@/lib/mobile-app";
+import { APP_STORE_URL, ANDROID_DOWNLOAD_URL, ANDROID_INSTALL_URL, PLAY_IS_CLOSED_TEST } from "@/lib/mobile-app";
+import { GooglePlayIcon } from "@/components/shared/GooglePlayIcon";
 import {
   MetierIllustration,
   type MetierId,
@@ -1080,29 +1081,44 @@ function AppDownload() {
             gestes et suivi en temps réel. Disponible sur iPhone et Android.
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row md:justify-end gap-3">
-          <a
-            href={APP_STORE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center justify-center gap-3 bg-brand-600 hover:bg-brand-500 text-content-primary font-semibold px-6 h-14 rounded-xl text-sm transition-colors"
-          >
-            <Smartphone className="w-5 h-5" />
-            <span className="text-left leading-tight">
-              <span className="block text-[10px] font-normal opacity-80">Télécharger sur</span>
-              l&apos;App Store
-            </span>
-          </a>
+        <div className="flex flex-col md:items-end gap-3">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <a
+              href={APP_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center justify-center gap-3 bg-brand-600 hover:bg-brand-500 text-content-primary font-semibold px-6 h-14 rounded-xl text-sm transition-colors"
+            >
+              <Smartphone className="w-5 h-5" />
+              <span className="text-left leading-tight">
+                <span className="block text-[10px] font-normal opacity-80">Télécharger sur</span>
+                l&apos;App Store
+              </span>
+            </a>
+            {/* Test fermé : /telecharger explique « Devenir testeur » avant d'envoyer sur Play.
+                Fiche publique : directement Google Play. */}
+            <a
+              href={ANDROID_INSTALL_URL}
+              {...(PLAY_IS_CLOSED_TEST ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+              className="flex items-center justify-center gap-3 bg-brand-600 hover:bg-brand-500 text-content-primary font-semibold px-6 h-14 rounded-xl text-sm transition-colors"
+            >
+              <GooglePlayIcon className="w-5 h-5" />
+              <span className="text-left leading-tight">
+                <span className="block text-[10px] font-normal opacity-80">Disponible sur</span>
+                Google Play
+              </span>
+            </a>
+          </div>
+          {/* Téléphones sans Google Play : APK depuis /telecharger (déjà la cible du bouton en test fermé) */}
+          {!PLAY_IS_CLOSED_TEST && (
           <a
             href={ANDROID_DOWNLOAD_URL}
-            className="flex items-center justify-center gap-3 border border-surface-border hover:border-brand-500 text-content-primary font-semibold px-6 h-14 rounded-xl text-sm transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[44px] text-xs text-content-muted hover:text-content-brand transition-colors"
           >
-            <Download className="w-5 h-5" />
-            <span className="text-left leading-tight">
-              <span className="block text-[10px] font-normal text-content-muted">Télécharger pour</span>
-              Android
-            </span>
+            <Download className="w-3.5 h-3.5" />
+            Pas de Google Play ? Télécharger le fichier APK
           </a>
+          )}
         </div>
       </div>
     </section>

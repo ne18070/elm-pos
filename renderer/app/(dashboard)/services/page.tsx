@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Wrench, Plus, Link2, Check, Package2, History, AlertCircle, Settings2, MessageCircle, Printer } from 'lucide-react';
+import { Wrench, Plus, Link2, Check, Package2, History, AlertCircle, Settings2, MessageCircle, Printer, CalendarClock } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
@@ -28,6 +28,7 @@ import { ServiceOrdersTab } from './components/ServiceOrdersTab';
 import { CatalogTab } from './components/CatalogTab';
 import { SubjectsTab } from './components/SubjectsTab';
 import { CampaignsTab } from './components/CampaignsTab';
+import { AppointmentsTab } from './components/AppointmentsTab';
 import { NewServiceOrderModal } from './components/NewServiceOrderModal';
 import { OrderDetailPanel } from './components/OrderDetailPanel';
 
@@ -36,7 +37,7 @@ import { useServiceCatalog } from './hooks/useServiceCatalog';
 import { getPublicSiteUrl } from '@/lib/public-links';
 import { OnboardingChecklist } from '@/components/shared/OnboardingChecklist';
 
-type PageTab = 'orders' | 'catalog' | 'subjects' | 'campagnes';
+type PageTab = 'orders' | 'rendezvous' | 'catalog' | 'subjects' | 'campagnes';
 
 const VALID_STATUSES = new Set(['attente', 'en_cours', 'termine', 'paye', 'annule']);
 
@@ -55,7 +56,7 @@ export default function ServicesPage() {
   const currency = business?.currency ?? 'XOF';
   const businessId = business?.id ?? '';
 
-  const [tab, setTab] = useUrlTab<PageTab>('orders', ['orders', 'catalog', 'subjects', 'campagnes']);
+  const [tab, setTab] = useUrlTab<PageTab>('orders', ['orders', 'rendezvous', 'catalog', 'subjects', 'campagnes']);
   const [showNewOT, setShowNewOT] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<ServiceOrder | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -285,6 +286,7 @@ export default function ServicesPage() {
       <div className="flex items-center gap-1 overflow-x-auto px-4 py-1 bg-surface-card border-b border-surface-border shrink-0 md:px-4">
         {([
           { key: 'orders',    icon: Wrench,          label: 'Ordres de travail', short: 'OT',         desc: 'Créer & suivre les bons de prestation' },
+          { key: 'rendezvous', icon: CalendarClock,  label: 'Rendez-vous',        short: 'RDV',        desc: 'Demandes des clients depuis l’app' },
           { key: 'catalog',  icon: Package2,         label: 'Catalogue',          short: 'Catalogue',  desc: 'Prestations types & tarifs' },
           { key: 'subjects', icon: History,          label: 'Historique',         short: 'Historique', desc: 'Par véhicule, appareil ou client' },
           { key: 'campagnes',icon: MessageCircle,    label: 'Campagnes WA',       short: 'WhatsApp',   desc: 'Composer & envoyer des messages clients' },
@@ -327,6 +329,8 @@ export default function ServicesPage() {
             onStatusChange={() => setRefreshTrigger(prev => prev + 1)}
           />
         )}
+
+        {tab === 'rendezvous' && <AppointmentsTab businessId={businessId} />}
 
         {tab === 'catalog' && (
           <CatalogTab

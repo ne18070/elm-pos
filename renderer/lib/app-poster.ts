@@ -46,14 +46,12 @@ export function defaultPosterText(audience: PosterAudience, businessName: string
       };
 }
 
+/**
+ * Android : /telecharger plutôt que la fiche Play — une affiche imprimée doit garder
+ * un lien stable ; la page envoie sur Google Play (test fermé ou fiche publique) et
+ * garde l'APK en secours.
+ */
 export const posterInstallUrls = { android: ANDROID_DOWNLOAD_URL, ios: APP_STORE_URL };
-
-/** Android distribué par Google Play (NEXT_PUBLIC_ANDROID_DOWNLOAD_URL) plutôt que par APK */
-const ANDROID_ON_PLAY = /(^|\.)play\.google\.com$/i.test(safeHost(ANDROID_DOWNLOAD_URL));
-
-function safeHost(url: string) {
-  try { return new URL(url).hostname; } catch { return ''; }
-}
 
 /** QR en PNG haute définition (impression) : la carte fournit déjà la marge blanche */
 function qrUrl(data: string) {
@@ -84,8 +82,6 @@ function initials(name: string) {
 
 const PHONE_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>`;
 const SHIELD_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>`;
-
-const INFO_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5h.01"/></svg>`;
 
 export function buildAppPosterHtml(o: AppPosterOptions): string {
   const f = FORMAT[o.format];
@@ -160,10 +156,6 @@ export function buildAppPosterHtml(o: AppPosterOptions): string {
   .qr { display: block; width: 100%; aspect-ratio: 1; margin: .9em 0 .8em; image-rendering: pixelated; }
   .qr-hint { font-size: 1.1em; color: #4b5563; }
 
-  .android-note { display: flex; gap: .8em; align-items: flex-start; margin: 1.4em 3em 0; padding: .9em 1.2em; border-radius: 1em;
-                  border: 1.5px dashed ${accent}; font-size: 1em; line-height: 1.4; color: #374151; }
-  .android-note svg { width: 1.6em; height: 1.6em; color: ${accent}; flex-shrink: 0; margin-top: .1em; }
-  .android-note strong { color: #111827; }
   .main { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; padding: 1.6em 3em 0; }
   .steps { display: flex; gap: 1.6em; }
   .step { flex: 1; display: flex; gap: .8em; align-items: flex-start; }
@@ -197,13 +189,6 @@ export function buildAppPosterHtml(o: AppPosterOptions): string {
       ${qrCard('Android', 'Ouvrez l’appareil photo et visez le code', posterInstallUrls.android)}
       ${qrCard('iPhone', 'Ouvrez l’appareil photo et visez le code', posterInstallUrls.ios)}
     </div>
-
-    <!-- Installation hors Play Store : mode d'emploi des avertissements Android -->
-    ${ANDROID_ON_PLAY ? '' : `<div class="android-note">${INFO_ICON}<span>
-      <strong>Android :</strong> l’app n’est pas encore sur Google Play, elle s’installe depuis le site officiel elm-app.click.
-      Votre téléphone affichera des avertissements (« application inconnue », Play Protect) : c’est normal.
-      Touchez <strong>Paramètres → Autoriser cette source</strong>, puis <strong>Installer</strong> (ou « Installer quand même »).
-    </span></div>`}
 
     <div class="main">
     <div class="steps">

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { ANDROID_DOWNLOAD_URL, APP_STORE_URL, androidIntentUrl } from '@/lib/mobile-app';
+import { ANDROID_INSTALL_URL, APP_STORE_URL, androidIntentUrl } from '@/lib/mobile-app';
+import { GooglePlayIcon } from './GooglePlayIcon';
 import { isCapacitor, isElectron } from '@/lib/platform';
 
 const DISMISS_KEY = 'elm-app-banner-dismissed';
@@ -22,7 +23,8 @@ function detectMobileOs(): MobileOs | null {
  * suivi) ouvertes dans le navigateur d'un téléphone. À placer AVANT le contenu : il défile
  * avec la page et ne masque pas les barres fixées en bas (panier, demande).
  *
- * Android : lien direct vers /telecharger (APK). iOS : App Store, une fois l'URL renseignée.
+ * Android : bouton Google Play (via /telecharger tant que l'app est en test fermé, puis
+ * directement la fiche Play). iOS : App Store.
  * Masquable pour la session.
  */
 export function AppDownloadBanner() {
@@ -34,7 +36,7 @@ export function AppDownloadBanner() {
       if (sessionStorage.getItem(DISMISS_KEY)) return;
     } catch { /* stockage indisponible : on affiche quand même */ }
     const detected = detectMobileOs();
-    if (detected === 'android' && ANDROID_DOWNLOAD_URL) setOs('android');
+    if (detected === 'android' && ANDROID_INSTALL_URL) setOs('android');
     if (detected === 'ios' && APP_STORE_URL) setOs('ios');
   }, []);
 
@@ -45,7 +47,7 @@ export function AppDownloadBanner() {
     setOs(null);
   }
 
-  const installUrl = os === 'android' ? ANDROID_DOWNLOAD_URL : APP_STORE_URL;
+  const installUrl = os === 'android' ? ANDROID_INSTALL_URL : APP_STORE_URL;
 
   return (
     <div
@@ -63,7 +65,7 @@ export function AppDownloadBanner() {
             Commandez et suivez plus vite
           </p>
           {os === 'android' && (
-            // Déjà installée : ouvre cette page dans l'app (sinon retombe sur /telecharger)
+            // Déjà installée : ouvre cette page dans l'app (sinon retombe sur l'installation)
             <a
               href={androidIntentUrl(window.location.href)}
               className="text-xs text-content-brand underline"
@@ -74,9 +76,11 @@ export function AppDownloadBanner() {
         </div>
         <a
           href={installUrl}
-          className="h-10 px-4 inline-flex items-center rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-colors shrink-0"
+          aria-label={os === 'android' ? 'Installer depuis Google Play' : 'Télécharger sur l’App Store'}
+          className="h-10 px-3 inline-flex items-center gap-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition-colors shrink-0"
         >
-          {os === 'android' ? 'Installer' : 'Télécharger'}
+          {os === 'android' && <GooglePlayIcon className="w-4 h-4" />}
+          {os === 'android' ? 'Google Play' : 'Télécharger'}
         </a>
         <button
           type="button"
