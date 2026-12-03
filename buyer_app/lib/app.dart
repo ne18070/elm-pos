@@ -24,6 +24,14 @@ class ElmBoutiqueApp extends StatelessWidget {
       scaffoldMessengerKey: scaffoldMessengerKey,
       theme: buildElmTheme(Brightness.light),
       darkTheme: buildElmTheme(Brightness.dark),
+      // Sur Android/iOS, Flutter ne referme pas le clavier quand on touche hors
+      // du champ : un appui sur une zone vide (non réclamée par un bouton, une
+      // liste…) retire le focus, donc ferme le clavier, sur tous les écrans.
+      builder: (context, child) => GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: child,
+      ),
       home: _TermsGate(repository: repository, store: store),
     );
   }
