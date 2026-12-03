@@ -37,20 +37,22 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
   final _searchController = TextEditingController();
-  final _scroll = ScrollController();
+
+  /// Onglets Tout / Boutiques / Services : une page par onglet (TabBarView), qui suit
+  /// le doigt au balayage
+  late final TabController _tabs = TabController(length: DirectoryKind.values.length, vsync: this)
+    ..addListener(() {
+      if (_tabs.index != _activeTab) setState(() => _activeTab = _tabs.index);
+    });
+
+  /// Onglet affiché : seul lui relance sa recherche quand [_query] change, les autres
+  /// le font quand on y revient (une requête par recherche, pas une par onglet ouvert)
+  int _activeTab = 0;
   Timer? _debounce;
 
   String _query = '';
-  DirectoryKind _kind = DirectoryKind.all;
-  List<DirectoryEntry> _entries = [];
-  bool _loading = true;
-  bool _loadingMore = false;
-  bool _hasMore = true;
-  String? _error;
-  // Ignore les réponses d'une recherche dépassée (frappe rapide)
-  int _requestId = 0;
 
   List<RecentBoutique> _recents = [];
 
@@ -64,10 +66,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_onScroll);
     _loadRecents();
     _loadBlocked();
-    _reload();
     sendPendingBlockReports(widget.repository, widget.store);
     _linkSubscription = AppLinks().uriLinkStream.listen(_handleIncomingLink);
     // Toucher d'une notification de suivi → écran de suivi
@@ -90,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _linkSubscription?.cancel();
     _debounce?.cancel();
     _searchController.dispose();
-    _scroll.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -104,73 +104,16 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _blockedIds = {for (final b in blocked) b.id});
   }
 
-  List<DirectoryEntry> get _visibleEntries =>
-      _entries.where((e) => !_blockedIds.contains(e.id)).toList();
-
   List<RecentBoutique> get _visibleRecents =>
       _recents.where((r) => !_blockedIds.contains(r.id)).toList();
 
-  Future<void> _reload() async {
-    final id = ++_requestId;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final page = await widget.repository.directory(search: _query, kind: _kind);
-      if (id != _requestId || !mounted) return;
-      setState(() {
-        _entries = page;
-        _hasMore = page.length == BoutiqueRepository.directoryPageSize;
-      });
-    } catch (_) {
-      if (id == _requestId && mounted) {
-        setState(() => _error = 'Impossible de charger les boutiques. Vérifiez votre connexion.');
-      }
-    } finally {
-      if (id == _requestId && mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _loadMore() async {
-    final id = _requestId;
-    setState(() => _loadingMore = true);
-    try {
-      final page = await widget.repository.directory(
-        search: _query,
-        kind: _kind,
-        offset: _entries.length,
-      );
-      if (id != _requestId || !mounted) return;
-      setState(() {
-        _entries = [..._entries, ...page];
-        _hasMore = page.length == BoutiqueRepository.directoryPageSize;
-      });
-    } catch (_) {
-      // Silencieux : un nouveau défilement relancera le chargement
-    } finally {
-      if (mounted) setState(() => _loadingMore = false);
-    }
-  }
-
-  void _onScroll() {
-    if (_loading || _loadingMore || !_hasMore || _error != null) return;
-    if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 400) _loadMore();
-  }
-
+  /// L'onglet affiché relance sa recherche quand [_query] change (didUpdateWidget)
   void _onSearchChanged(String value) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
-      if (value.trim() == _query) return;
-      _query = value.trim();
-      _reload();
+      if (value.trim() == _query || !mounted) return;
+      setState(() => _query = value.trim());
     });
-  }
-
-  void _setKind(DirectoryKind kind) {
-    if (kind == _kind) return;
-    setState(() => _kind = kind);
-    _reload();
   }
 
   Future<void> _open(String businessId, VisitKind kind) async {
@@ -374,63 +317,224 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final topInset = MediaQuery.paddingOf(context).top;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Icônes de la barre d'état en clair sur le bandeau marine
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: RefreshIndicator(
-          onRefresh: () async {
-            await _loadRecents();
-            await _reload();
-          },
-          child: CustomScrollView(
-            controller: _scroll,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              // Bande marine sous la barre d'état, toujours visible au défilement
-              SliverAppBar(
-                pinned: true,
-                toolbarHeight: 0,
-                backgroundColor: _bandColor(theme),
-                systemOverlayStyle: SystemUiOverlayStyle.light,
-                shape: const Border(),
+        body: Column(
+          children: [
+            // Bande marine sous la barre d'état, toujours visible au défilement
+            Container(height: topInset, color: _bandColor(theme)),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: NestedScrollView(
+                  headerSliverBuilder: (context, _) => [
+                    SliverToBoxAdapter(
+                      child: _HomeHeader(
+                        searchController: _searchController,
+                        onSearchChanged: _onSearchChanged,
+                        onOpenTracking: _openMyTracking,
+                        onOpenLink: _openLinkSheet,
+                        onMenu: _onMenu,
+                      ),
+                    ),
+                    // Onglets épinglés : l'absorbeur indique aux pages la hauteur masquée
+                    SliverOverlapAbsorber(
+                      handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                      sliver: SliverPersistentHeader(
+                        pinned: true,
+                        delegate: _KindTabsDelegate(controller: _tabs, background: theme.colorScheme.surface),
+                      ),
+                    ),
+                  ],
+                  body: TabBarView(
+                    controller: _tabs,
+                    children: [
+                      for (final kind in DirectoryKind.values)
+                        _DirectoryPage(
+                          key: PageStorageKey<DirectoryKind>(kind),
+                          kind: kind,
+                          active: kind.index == _activeTab,
+                          query: _query,
+                          repository: widget.repository,
+                          store: widget.store,
+                          blockedIds: _blockedIds,
+                          recents: _query.isEmpty ? _visibleRecents : const [],
+                          onRefreshRecents: _loadRecents,
+                          onOpenRecent: (visit) => _open(visit.id, visit.kind),
+                          onForgetRecent: _forget,
+                          onOpenEntry: _openEntry,
+                          onBlocked: _loadBlocked,
+                        ),
+                    ],
+                  ),
+                ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Une page de l'annuaire (un onglet) : chargement, pagination et position de défilement
+/// propres, gardés en mémoire quand on passe à un autre onglet.
+class _DirectoryPage extends StatefulWidget {
+  const _DirectoryPage({
+    super.key,
+    required this.kind,
+    required this.active,
+    required this.query,
+    required this.repository,
+    required this.store,
+    required this.blockedIds,
+    required this.recents,
+    required this.onRefreshRecents,
+    required this.onOpenRecent,
+    required this.onForgetRecent,
+    required this.onOpenEntry,
+    required this.onBlocked,
+  });
+
+  final DirectoryKind kind;
+
+  /// Onglet affiché : une recherche changée ailleurs est relancée quand il le devient
+  final bool active;
+  final String query;
+  final BoutiqueRepository repository;
+  final LocalStore store;
+  final Set<String> blockedIds;
+  final List<RecentBoutique> recents;
+  final Future<void> Function() onRefreshRecents;
+  final ValueChanged<RecentBoutique> onOpenRecent;
+  final ValueChanged<RecentBoutique> onForgetRecent;
+  final ValueChanged<DirectoryEntry> onOpenEntry;
+  final Future<void> Function() onBlocked;
+
+  @override
+  State<_DirectoryPage> createState() => _DirectoryPageState();
+}
+
+class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveClientMixin {
+  List<DirectoryEntry> _entries = [];
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  String? _error;
+  // Ignore les réponses d'une recherche dépassée (frappe rapide)
+  int _requestId = 0;
+
+  /// Recherche des résultats affichés (ou en cours de chargement)
+  String? _loadedQuery;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DirectoryPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Onglet affiché dont la recherche a changé (frappe ici, ou faite sur un autre onglet)
+    if (widget.active && widget.query != _loadedQuery) _reload();
+  }
+
+  List<DirectoryEntry> get _visibleEntries =>
+      _entries.where((e) => !widget.blockedIds.contains(e.id)).toList();
+
+  Future<void> _reload() async {
+    final id = ++_requestId;
+    _loadedQuery = widget.query;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final page = await widget.repository.directory(search: widget.query, kind: widget.kind);
+      if (id != _requestId || !mounted) return;
+      setState(() {
+        _entries = page;
+        _hasMore = page.length == BoutiqueRepository.directoryPageSize;
+      });
+    } catch (_) {
+      if (id == _requestId && mounted) {
+        setState(() => _error = 'Impossible de charger les boutiques. Vérifiez votre connexion.');
+      }
+    } finally {
+      if (id == _requestId && mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final id = _requestId;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.repository.directory(
+        search: widget.query,
+        kind: widget.kind,
+        offset: _entries.length,
+      );
+      if (id != _requestId || !mounted) return;
+      setState(() {
+        _entries = [..._entries, ...page];
+        _hasMore = page.length == BoutiqueRepository.directoryPageSize;
+      });
+    } catch (_) {
+      // Silencieux : un nouveau défilement relancera le chargement
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  /// Pagination : près du bas de la liste de cet onglet
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
+    if (_loading || _loadingMore || !_hasMore || _error != null) return false;
+    if (notification.metrics.extentAfter < 400) _loadMore();
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: RefreshIndicator(
+        onRefresh: () async {
+          await widget.onRefreshRecents();
+          await _reload();
+        },
+        child: CustomScrollView(
+          key: PageStorageKey<String>('directory-${widget.kind.name}'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverOverlapInjector(handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context)),
+            if (widget.recents.isNotEmpty)
               SliverToBoxAdapter(
-                child: _HomeHeader(
-                  searchController: _searchController,
-                  onSearchChanged: _onSearchChanged,
-                  onOpenTracking: _openMyTracking,
-                  onOpenLink: _openLinkSheet,
-                  onMenu: _onMenu,
+                child: _RecentStrip(
+                  recents: widget.recents,
+                  onOpen: widget.onOpenRecent,
+                  onForget: widget.onForgetRecent,
                 ),
               ),
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _KindTabsDelegate(
-                  selected: _kind,
-                  onSelected: _setKind,
-                  background: theme.colorScheme.surface,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: SectionTitle(
+                  widget.query.isEmpty ? 'Toutes les boutiques' : 'Résultats pour « ${widget.query} »',
                 ),
               ),
-              if (_query.isEmpty && _visibleRecents.isNotEmpty)
-                SliverToBoxAdapter(
-                  child: _RecentStrip(
-                    recents: _visibleRecents,
-                    onOpen: (visit) => _open(visit.id, visit.kind),
-                    onForget: _forget,
-                  ),
-                ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                sliver: SliverToBoxAdapter(
-                  child: SectionTitle(
-                    _query.isEmpty ? 'Toutes les boutiques' : 'Résultats pour « $_query »',
-                  ),
-                ),
-              ),
-              ..._buildDirectory(),
-            ],
-          ),
+            ),
+            ..._buildDirectory(),
+          ],
         ),
       ),
     );
@@ -482,15 +586,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 Icon(Icons.search_off_rounded, size: 40, color: theme.colorScheme.outline),
                 const SizedBox(height: 12),
                 Text(
-                  _query.isEmpty
+                  widget.query.isEmpty
                       ? 'Aucune boutique en ligne pour le moment.'
-                      : 'Rien ne correspond à « $_query ».',
+                      : 'Rien ne correspond à « ${widget.query} ».',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  _query.isEmpty
+                  widget.query.isEmpty
                       ? 'Revenez bientôt, ou ouvrez le lien reçu d’une boutique.'
                       : 'Essayez un nom, une activité (coiffure, pièces auto…) ou un quartier.',
                   textAlign: TextAlign.center,
@@ -510,7 +614,7 @@ class _HomeScreenState extends State<HomeScreen> {
           itemCount: entries.length,
           itemBuilder: (context, index) => _DirectoryTile(
             entry: entries[index],
-            onTap: () => _openEntry(entries[index]),
+            onTap: () => widget.onOpenEntry(entries[index]),
             menu: ModerationMenuButton(
               repository: widget.repository,
               store: widget.store,
@@ -519,7 +623,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 businessName: entries[index].name,
                 logoUrl: entries[index].logoUrl,
               ),
-              onBlocked: _loadBlocked,
+              onBlocked: widget.onBlocked,
               iconColor: Colors.white,
             ),
           ),
@@ -650,16 +754,12 @@ class _HomeHeader extends StatelessWidget {
   }
 }
 
-/// Onglets Tout / Boutiques / Services, épinglés sous la bande de statut.
+/// Onglets Tout / Boutiques / Services, épinglés sous la bande de statut. Vrai TabBar :
+/// l'indicateur suit le doigt pendant le balayage du TabBarView.
 class _KindTabsDelegate extends SliverPersistentHeaderDelegate {
-  _KindTabsDelegate({
-    required this.selected,
-    required this.onSelected,
-    required this.background,
-  });
+  _KindTabsDelegate({required this.controller, required this.background});
 
-  final DirectoryKind selected;
-  final ValueChanged<DirectoryKind> onSelected;
+  final TabController controller;
   final Color background;
 
   static const _barHeight = 52.0;
@@ -674,51 +774,34 @@ class _KindTabsDelegate extends SliverPersistentHeaderDelegate {
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Container(
+    final labelStyle = theme.textTheme.labelLarge?.copyWith(fontSize: 15);
+    return Material(
       color: background,
-      alignment: Alignment.bottomLeft,
-      child: Container(
-        height: _barHeight,
-        decoration: BoxDecoration(border: Border(bottom: BorderSide(color: scheme.outlineVariant))),
+      child: TabBar(
+        controller: controller,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            for (final kind in DirectoryKind.values)
-              InkWell(
-                onTap: () => onSelected(kind),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(
-                        color: kind == selected ? scheme.primary : Colors.transparent,
-                        width: 3,
-                      ),
-                    ),
-                  ),
-                  child: Text(
-                    kind.label,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontSize: 15,
-                      color: kind == selected ? scheme.onSurface : scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+        indicatorSize: TabBarIndicatorSize.tab,
+        indicatorColor: scheme.primary,
+        indicatorWeight: 3,
+        dividerColor: scheme.outlineVariant,
+        labelColor: scheme.onSurface,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        labelStyle: labelStyle,
+        unselectedLabelStyle: labelStyle,
+        tabs: [
+          for (final kind in DirectoryKind.values) Tab(height: _barHeight - 3, text: kind.label),
+        ],
       ),
     );
   }
 
   @override
-  bool shouldRebuild(_KindTabsDelegate old) =>
-      old.selected != selected || old.background != background;
+  bool shouldRebuild(_KindTabsDelegate old) => old.controller != controller || old.background != background;
 }
 
-/// Carte de l'annuaire : photo d'un produit, logo, nom, et surtout ce que fait
-/// l'établissement (ses catégories) — le client sait où il entre avant d'ouvrir.
 class _DirectoryTile extends StatelessWidget {
   const _DirectoryTile({required this.entry, required this.onTap, required this.menu});
 

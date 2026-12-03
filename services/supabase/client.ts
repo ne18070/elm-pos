@@ -36,6 +36,27 @@ function _serialLock(name: string, _acquireTimeout: number, fn: () => Promise<an
   return next;
 }
 
+// Établissement affiché par CET appareil / onglet, envoyé dans l'en-tête
+// x-business-id de chaque requête PostgREST. La RLS (get_user_business_id /
+// get_user_role, migration 189) le retient si l'utilisateur en est membre : une
+// bascule faite ailleurs (app partenaire, autre onglet, caisse) ne vide plus les
+// listes ni ne fait refuser les écritures d'ici. Tenu à jour par le store auth.
+let requestBusinessId: string | null = null;
+
+export function setRequestBusinessId(id: string | null): void {
+  requestBusinessId = id;
+}
+
+const businessFetch: typeof fetch = (input, init) => {
+  const id = requestBusinessId;
+  const isRequest = typeof Request !== 'undefined' && input instanceof Request;
+  const url = typeof input === 'string' ? input : isRequest ? (input as Request).url : String(input);
+  if (!id || !url.includes('/rest/v1/')) return fetch(input, init);
+  const headers = new Headers(init?.headers ?? (isRequest ? (input as Request).headers : undefined));
+  headers.set('x-business-id', id);
+  return fetch(input, { ...init, headers });
+};
+
 export const supabase = createClient<Database>(
   supabaseUrl,
   supabaseAnonKey,
@@ -46,6 +67,9 @@ export const supabase = createClient<Database>(
       detectSessionInUrl: true,
       storage: typeof window !== 'undefined' ? window.localStorage : undefined,
       lock: _serialLock,
+    },
+    global: {
+      fetch: businessFetch,
     },
     realtime: {
       params: {

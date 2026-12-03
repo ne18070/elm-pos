@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
 import '../models/appointment.dart';
+import 'business_header_client.dart';
 import 'partner_models.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
@@ -75,16 +76,36 @@ class PartnerRepository {
   /// Rend [businessId] actif pour la RLS (switch_business), seulement s'il ne l'est pas
   /// déjà : le changement s'applique aussi au web et à la caisse de ce compte.
   Future<void> activate(String businessId) async {
+    // Requêtes de l'app sur CETTE boutique, quoi que basculent le web ou la caisse
+    BusinessHeaderClient.instance.businessId = businessId;
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw const AuthException('Session expirée');
     final row = await _db.from('users').select('business_id').eq('id', uid).maybeSingle();
-    if (row?['business_id'] == businessId) return;
-    await _db.rpc('switch_business', params: {'p_business_id': businessId});
+    if (row?['business_id'] != businessId) {
+      try {
+        await _db.rpc('switch_business', params: {'p_business_id': businessId});
+      } on PostgrestException catch (e) {
+        // Seul le refus de switch_business (RAISE EXCEPTION → P0001 « pas membre »)
+        // veut dire « plus accessible » ; une autre erreur serveur reste passagère.
+        if (e.code == 'P0001') {
+          throw const PartnerException(
+            'Cette boutique n’est plus accessible avec ce compte. Déconnectez-vous puis reconnectez-vous.',
+          );
+        }
+        rethrow;
+      }
+    }
+    // Les lectures qui suivent (_ensureActive) n'ont pas à revérifier tout de suite
+    _activeId = businessId;
+    _activeAt = DateTime.now();
   }
 
-  /// Abonnement du propriétaire de l'établissement actif — à appeler après [activate] :
-  /// get_my_subscription lit users.business_id, comme le web (AuthProvider).
-  Future<PartnerSubscription?> subscription() async {
+  /// Abonnement du propriétaire de [businessId]. get_my_subscription lit
+  /// l'établissement actif (en-tête x-business-id, sinon users.business_id) : on le
+  /// réaligne d'abord, sinon une bascule faite sur le web ou la caisse ferait lire
+  /// l'abonnement d'une autre boutique et bloquerait l'espace à tort.
+  Future<PartnerSubscription?> subscription(String businessId) async {
+    await _ensureActive(businessId, read: true);
     final rows = await _db.rpc('get_my_subscription');
     final first = (rows as List?)?.whereType<Map>().firstOrNull;
     return first == null ? null : PartnerSubscription.fromJson(Map<String, dynamic>.from(first));
@@ -92,6 +113,7 @@ class PartnerRepository {
 
   /// Tous les produits, y compris ceux masqués de la boutique.
   Future<List<PartnerProduct>> products(String businessId) async {
+    await _ensureActive(businessId, read: true);
     final rows = await _db
         .from('products')
         .select(_productColumns)
@@ -101,6 +123,7 @@ class PartnerRepository {
   }
 
   Future<List<PartnerCategory>> categories(String businessId) async {
+    await _ensureActive(businessId, read: true);
     final rows = await _db
         .from('categories')
         .select('id, name')
@@ -113,15 +136,39 @@ class PartnerRepository {
   /// RLS) peut avoir changé depuis l'ouverture de la boutique — bascule faite sur le
   /// web, la caisse ou un autre téléphone. On le réaligne sur la boutique affichée,
   /// comme le web (alignProfileBusiness) ; switch_business refuse si non membre.
-  Future<void> _ensureActive(String businessId) async {
-    try {
-      await activate(businessId);
-    } on PostgrestException {
-      throw const PartnerException(
-        'Cette boutique n’est plus accessible avec ce compte. Déconnectez-vous puis reconnectez-vous.',
-      );
-    }
+  ///
+  /// Lectures ([read]) : vérifié au plus une fois par [_activeTtl] et par boutique —
+  /// les lectures lancées ensemble (produits + catégories + abonnement) partagent le
+  /// même aller-retour ; entre deux vérifications, l'en-tête x-business-id (migration
+  /// 189) garde la RLS sur cette boutique. Écritures : toujours revérifié, pour ne pas
+  /// dépendre de la migration 189 — sans elle, une bascule faite ailleurs dans ce
+  /// délai ferait refuser la modification.
+  Future<void> _ensureActive(String businessId, {bool read = false}) {
+    final fresh = read &&
+        _activeId == businessId &&
+        _activeAt != null &&
+        DateTime.now().difference(_activeAt!) < _activeTtl;
+    if (fresh) return Future.value();
+    final pending = _activating;
+    if (pending != null && _activatingId == businessId) return pending;
+    _activatingId = businessId;
+    final run = activate(businessId);
+    _activating = run;
+    return run.whenComplete(() {
+      if (identical(_activating, run)) {
+        _activating = null;
+        _activatingId = null;
+      }
+    });
   }
+
+  static const _activeTtl = Duration(seconds: 30);
+  String? _activeId;
+  DateTime? _activeAt;
+  Future<void>? _activating;
+  String? _activatingId;
+
+
 
   Future<PartnerProduct> create(String businessId, ProductDraft draft) async {
     await _ensureActive(businessId);
@@ -293,6 +340,7 @@ class PartnerRepository {
   /// Commandes passées sur la boutique en ligne, les plus récentes d'abord —
   /// même filtre que l'onglet « En ligne » de /orders (source = boutique).
   Future<List<PartnerOrder>> boutiqueOrders(String businessId, {int limit = 100}) async {
+    await _ensureActive(businessId, read: true);
     final rows = await _db
         .from('orders')
         .select(_orderColumns)
@@ -358,6 +406,7 @@ class PartnerRepository {
   }
 
   Future<PartnerCategory> createServiceCategory(String businessId, String name, int sortOrder) async {
+    await _ensureActive(businessId);
     final row = await _db
         .from('service_categories')
         .insert({'business_id': businessId, 'name': name.trim(), 'sort_order': sortOrder})
@@ -367,6 +416,7 @@ class PartnerRepository {
   }
 
   Future<void> createServiceItem(String businessId, ServiceItemDraft draft, int sortOrder) async {
+    await _ensureActive(businessId);
     final row = await _db
         .from('service_catalog')
         .insert({...draft.toRow(), 'business_id': businessId, 'sort_order': sortOrder, 'is_active': true})
@@ -377,6 +427,7 @@ class PartnerRepository {
   }
 
   Future<void> updateServiceItem(String businessId, PartnerServiceItem item, ServiceItemDraft draft) async {
+    await _ensureActive(businessId);
     final rows = await _db.from('service_catalog').update(draft.toRow()).eq('id', item.id).select('id');
     if (rows.isEmpty) {
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cet établissement.');
@@ -388,6 +439,7 @@ class PartnerRepository {
   /// Masque / remet en ligne (is_active) : une prestation masquée n'est plus proposée
   /// sur la vitrine ni au comptoir, les ordres passés la gardent.
   Future<void> setServiceItemVisible(String businessId, PartnerServiceItem item, bool visible) async {
+    await _ensureActive(businessId);
     final rows =
         await _db.from('service_catalog').update({'is_active': visible}).eq('id', item.id).select('id');
     if (rows.isEmpty) {
@@ -449,6 +501,7 @@ class PartnerRepository {
   /// Change le statut (horodatage par le trigger SQL), journalise et prévient le
   /// client (Web Push + app liée), comme OrderDetailPanel sur le web.
   Future<void> setServiceOrderStatus(String businessId, PartnerServiceOrder order, String status) async {
+    await _ensureActive(businessId);
     final rows = await _db.from('service_orders').update({'status': status}).eq('id', order.id).select('id');
     if (rows.isEmpty) {
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cet établissement.');
@@ -488,6 +541,7 @@ class PartnerRepository {
   }
 
   Future<void> setDirectoryListed(String businessId, bool listed) async {
+    await _ensureActive(businessId);
     final rows = await _db
         .from('businesses')
         .update({'directory_listed': listed})
@@ -522,6 +576,7 @@ class PartnerRepository {
     String? description,
     bool withDescription = true,
   }) async {
+    await _ensureActive(businessId);
     String? clean(String? v) => (v ?? '').trim().isEmpty ? null : v!.trim();
     final patch = <String, Object?>{
       'name': name.trim(),
@@ -540,6 +595,7 @@ class PartnerRepository {
   /// Logo dans le bucket public business-logos, même chemin que le web
   /// (uploadBusinessLogo) ; null retire le logo. Renvoie l'URL enregistrée.
   Future<String?> setShopLogo(String businessId, Uint8List? bytes, {String extension = 'jpg'}) async {
+    await _ensureActive(businessId);
     String? url;
     if (bytes != null) {
       final ext = extension.toLowerCase().replaceAll('jpeg', 'jpg');

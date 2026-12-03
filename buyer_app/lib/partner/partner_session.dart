@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
 import '../services/push_service.dart';
+import 'business_header_client.dart';
 
 /// Session de l'espace partenaire, sur un client Supabase DISTINCT de la vitrine.
 ///
@@ -25,6 +26,8 @@ class PartnerSession extends ChangeNotifier {
           AppConfig.supabaseUrl,
           AppConfig.supabaseAnonKey,
           authOptions: const AuthClientOptions(authFlowType: AuthFlowType.implicit),
+          // En-tête x-business-id : la RLS suit la boutique affichée ici (migration 189)
+          httpClient: BusinessHeaderClient.instance,
         ),
       );
 
@@ -119,6 +122,7 @@ class PartnerSession extends ChangeNotifier {
     try {
       await client.auth.signOut(scope: SignOutScope.local);
     } finally {
+      BusinessHeaderClient.instance.businessId = null;
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_storageKey);
       notifyListeners();

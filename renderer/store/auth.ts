@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { User, Business } from '@pos-types';
 import type { BusinessMembership } from '@services/supabase/business';
+import { setRequestBusinessId } from '@services/supabase/client';
 
 interface AuthState {
   user:         User | null;
@@ -20,6 +21,7 @@ interface AuthState {
 const SESSION_KEY = 'elm-pos-active-business';
 
 function saveBusinessToSession(business: Business | null) {
+  setRequestBusinessId(business?.id ?? null);
   if (typeof window === 'undefined') return;
   if (business) sessionStorage.setItem(SESSION_KEY, JSON.stringify(business));
   else          sessionStorage.removeItem(SESSION_KEY);
@@ -71,6 +73,7 @@ export const useAuthStore = create<AuthState>()(
         if (state) {
           const fromSession = readBusinessFromSession();
           if (fromSession) state.business = fromSession;
+          setRequestBusinessId(state.business?.id ?? null);
         }
       },
     }

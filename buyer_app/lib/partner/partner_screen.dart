@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -101,7 +102,48 @@ class _ProductsHomeState extends State<_ProductsHome> {
   String? _error;
   String _search = '';
   _Visibility _visibility = _Visibility.online;
-  _Tab _tab = _Tab.products;
+  _Tab _tab = _Tab.shop;
+
+  /// Pages des onglets du bas : balayage gauche ↔ droite, synchronisé avec la barre
+  late final _pages = PageController()..addListener(_onPageScroll);
+
+  /// Animation lancée par un toucher de la barre : les pages traversées ne changent pas l'onglet
+  bool _animatingToTab = false;
+
+  /// Balayage : l'onglet suit la page dès qu'elle passe la moitié de l'écran. Seul un
+  /// geste du doigt compte : un saut (jumpToPage) ou une position ramenée dans les
+  /// bornes quand les onglets changent (autre boutique) ne doit pas changer l'onglet
+  /// choisi par le code — _syncPage remet ensuite la page sur lui.
+  void _onPageScroll() {
+    if (_animatingToTab || !_pages.hasClients) return;
+    if (!_pages.position.isScrollingNotifier.value) return;
+    final tabs = _tabs;
+    final index = (_pages.page ?? 0).round().clamp(0, tabs.length - 1);
+    if (tabs[index] != _tab) setState(() => _tab = tabs[index]);
+  }
+
+  /// Toucher d'un onglet de la barre : la page glisse jusqu'à lui
+  Future<void> _goToTab(_Tab tab) async {
+    final index = _tabs.indexOf(tab);
+    if (index < 0) return;
+    setState(() => _tab = tab);
+    if (!_pages.hasClients) return;
+    _animatingToTab = true;
+    try {
+      await _pages.animateToPage(index, duration: const Duration(milliseconds: 300), curve: Curves.easeOutCubic);
+    } finally {
+      _animatingToTab = false;
+    }
+  }
+
+  /// Onglet changé par le code (autre boutique, alerte de rendez-vous) ou pages
+  /// reconstruites : la page affichée rejoint l'onglet, sans animation
+  void _syncPage() {
+    if (!mounted || _animatingToTab || !_pages.hasClients) return;
+    if (_pages.position.isScrollingNotifier.value) return;
+    final index = _tabs.indexOf(_tab);
+    if (index >= 0 && (_pages.page ?? 0).round() != index) _pages.jumpToPage(index);
+  }
 
   /// Commandes en ligne à encaisser ou à remettre (pastille de l'onglet)
   int _ordersTodo = 0;
@@ -140,8 +182,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _subscriptionStatus == SubscriptionStatus.expired || _subscriptionStatus == SubscriptionStatus.none;
 
   /// Onglets selon l'activité : boutique → Produits + Commandes ; services →
-  /// Atelier + Prestations (en premier si c'est l'activité principale) ; Ma boutique
-  /// toujours en dernier. 5 au plus : la barre du bas reste lisible.
+  /// Atelier + Prestations (avant Produits si c'est l'activité principale). Ma boutique
+  /// toujours en premier : c'est l'accueil de l'espace (ce que voient les clients).
+  /// 5 au plus : la barre du bas reste lisible.
   List<_Tab> get _tabs {
     final b = _business;
     final shop = [
@@ -151,8 +194,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
       if (b?.hasServices ?? false) ...[_Tab.workshop, _Tab.catalog],
     ];
     return [
-      ...((b?.isServiceFirst ?? false) ? [...services, ...shop] : [...shop, ...services]),
       _Tab.shop,
+      ...((b?.isServiceFirst ?? false) ? [...services, ...shop] : [...shop, ...services]),
     ];
   }
 
@@ -165,6 +208,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   @override
   void dispose() {
+    _pages.dispose();
     _lifecycle?.dispose();
     _expiryTimer?.cancel();
     super.dispose();
@@ -188,11 +232,13 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// Relit l'abonnement sans recharger la boutique. Hors ligne, on garde le dernier
   /// statut connu : une coupure réseau ne bloque pas l'espace.
   Future<void> _checkSubscription({bool manual = false}) async {
-    if (_business == null || _loading || _checkingSubscription) return;
+    final business = _business;
+    if (business == null || _loading || _checkingSubscription) return;
     setState(() => _checkingSubscription = true);
     try {
-      final sub = await _repository.subscription();
-      if (!mounted) return;
+      final sub = await _repository.subscription(business.id);
+      // Autre boutique ouverte pendant la vérification : son propre chargement fait foi
+      if (!mounted || _business?.id != business.id) return;
       final wasBlocked = _blocked;
       setState(() => _applySubscription(sub));
       if (manual && _blocked) _toast('Abonnement toujours inactif.');
@@ -313,7 +359,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _error = null;
       _ordersTodo = 0;
       _appointmentsTodo = 0;
-      // Autre boutique : on ouvre sur son activité principale
+      // Autre boutique : on ouvre sur son accueil (Ma boutique)
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
     });
     try {
@@ -321,7 +367,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       final results = await Future.wait([
         _repository.products(business.id),
         _repository.categories(business.id),
-        _repository.subscription(),
+        _repository.subscription(business.id),
       ]);
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastBusinessKey, business.id);
@@ -334,6 +380,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
       });
     } on AuthException {
       await widget.session.signOut();
+    } on PartnerException catch (e) {
+      // Compte retiré de la boutique : le dire, plutôt qu'un faux problème de connexion
+      if (mounted) setState(() => _error = e.message);
     } catch (_) {
       if (mounted) setState(() => _error = 'Impossible de charger les produits. Vérifiez votre connexion.');
     } finally {
@@ -498,7 +547,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
     final tabs = _tabs;
     return NavigationBar(
       selectedIndex: tabs.indexOf(_tab).clamp(0, tabs.length - 1),
-      onDestinationSelected: (index) => setState(() => _tab = tabs[index]),
+      onDestinationSelected: (index) => _goToTab(tabs[index]),
       destinations: [
         for (final tab in tabs)
           switch (tab) {
@@ -550,11 +599,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   Widget _buildTabs(PartnerBusiness business) {
     final tabs = _tabs;
-    // IndexedStack : chaque onglet garde sa liste et sa position ; les commandes se
-    // chargent dès l'ouverture pour la pastille « à traiter »
-    final stack = IndexedStack(
-      index: tabs.indexOf(_tab).clamp(0, tabs.length - 1),
-      children: [
+    // Pages qui glissent au balayage. Toutes construites et gardées en mémoire (cache
+    // de la largeur de tous les onglets) : chaque onglet garde sa liste et sa position,
+    // et les commandes / rendez-vous se chargent dès l'ouverture pour les pastilles
+    // « à traiter » — un PageView ne construirait que la page visible.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPage());
+    final pages = <Widget>[
         for (final tab in tabs)
           switch (tab) {
             _Tab.products => _buildBody(),
@@ -591,6 +641,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,
               ),
           },
+    ];
+    final stack = CustomScrollView(
+      controller: _pages,
+      scrollDirection: Axis.horizontal,
+      physics: const PageScrollPhysics(),
+      scrollCacheExtent: ScrollCacheExtent.viewport(tabs.length.toDouble()),
+      slivers: [
+        SliverFillViewport(
+          delegate: SliverChildListDelegate([for (final page in pages) _KeepAlivePage(child: page)]),
+        ),
       ],
     );
     final days = _subscription?.daysRemaining();
@@ -1024,5 +1084,27 @@ class _CreateBoutiqueState extends State<_CreateBoutique> {
         ],
       ),
     );
+  }
+}
+
+/// Garde une page des onglets du bas en mémoire (liste, position de défilement)
+/// quand elle sort de l'écran.
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

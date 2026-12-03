@@ -63,31 +63,21 @@ class UpdateService {
       }
       if (!context.mounted) return;
 
-      final accepted = await showDialog<bool>(
-        context: context,
-        barrierDismissible: !mandatory,
-        builder: (context) => PopScope(
-          canPop: !mandatory,
-          child: AlertDialog(
-            title: Text(mandatory ? 'Mise à jour nécessaire' : 'Nouvelle version disponible'),
-            content: Text(
-              mandatory
-                  ? 'Cette version d’ELM Boutique n’est plus prise en charge. Installez la version '
-                      '${release.version} pour continuer : vos boutiques et vos suivis sont conservés.'
-                  : 'La version ${release.version} d’ELM Boutique est prête'
-                      '${release.sizeLabel == null ? '' : ' (${release.sizeLabel})'}. '
-                      'Elle s’installe par-dessus l’app actuelle : vos boutiques et vos suivis sont conservés.',
-            ),
-            actions: [
-              if (!mandatory)
-                TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Plus tard')),
-              FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Mettre à jour')),
-            ],
-          ),
-        ),
-      );
+      if (mandatory) {
+        // Obligatoire : tant que l'installateur Android n'est pas ouvert (téléchargement
+        // annulé, échec, passage par le site…), la fenêtre revient — l'app n'est pas
+        // utilisable dans une version qui n'est plus prise en charge.
+        while (true) {
+          if (!context.mounted) return;
+          await _askUpdate(context, release, mandatory: true);
+          if (!context.mounted) return;
+          if (await _install(context, release, mandatory: true)) return;
+        }
+      }
+
+      final accepted = await _askUpdate(context, release, mandatory: false);
       if (accepted == true) {
-        if (context.mounted) await _install(context, release, mandatory: mandatory);
+        if (context.mounted) await _install(context, release, mandatory: false);
       } else {
         await prefs.setString(_remindVersionKey, release.version);
         await prefs.setString(_remindAtKey, now.add(_remindDelay).toIso8601String());
@@ -99,6 +89,32 @@ class UpdateService {
     } finally {
       _busy = false;
     }
+  }
+
+  static Future<bool?> _askUpdate(BuildContext context, _Release release, {required bool mandatory}) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: !mandatory,
+      builder: (context) => PopScope(
+        canPop: !mandatory,
+        child: AlertDialog(
+          title: Text(mandatory ? 'Mise à jour nécessaire' : 'Nouvelle version disponible'),
+          content: Text(
+            mandatory
+                ? 'Cette version d’ELM Boutique n’est plus prise en charge. Installez la version '
+                    '${release.version} pour continuer : vos boutiques et vos suivis sont conservés.'
+                : 'La version ${release.version} d’ELM Boutique est prête'
+                    '${release.sizeLabel == null ? '' : ' (${release.sizeLabel})'}. '
+                    'Elle s’installe par-dessus l’app actuelle : vos boutiques et vos suivis sont conservés.',
+          ),
+          actions: [
+            if (!mandatory)
+              TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Plus tard')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Mettre à jour')),
+          ],
+        ),
+      ),
+    );
   }
 
   static const _playStore = 'com.android.vending';
@@ -127,7 +143,10 @@ class UpdateService {
     }
     final mandatory = minVersion != null && compareVersions(current, minVersion) < 0;
     if ((mandatory || !info.flexibleUpdateAllowed) && info.immediateUpdateAllowed) {
-      await InAppUpdate.performImmediateUpdate();
+      final result = await InAppUpdate.performImmediateUpdate();
+      // Obligatoire refusée dans la fenêtre de Play : reproposée dès le retour dans
+      // l'app, sans attendre le quart d'heure entre deux vérifications
+      if (mandatory && result != AppUpdateResult.success) _lastCheck = null;
       return;
     }
     if (!info.flexibleUpdateAllowed) return;
@@ -179,26 +198,31 @@ class UpdateService {
     return _Release.fromJson(Map<String, dynamic>.from(json), deviceAbi());
   }
 
-  /// Téléchargement avec progression, puis installateur Android.
-  static Future<void> _install(BuildContext context, _Release release, {required bool mandatory}) async {
+  /// Téléchargement avec progression, puis installateur Android. Renvoie true si
+  /// l'installateur a été ouvert.
+  static Future<bool> _install(BuildContext context, _Release release, {required bool mandatory}) async {
     final outcome = await showDialog<_InstallOutcome>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _DownloadDialog(release: release),
     );
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     switch (outcome) {
       case _InstallOutcome.installerOpened:
-      case _InstallOutcome.canceled:
-        // Installateur ouvert : l'app redémarre une fois installée. Annulé : rien à faire,
-        // la mise à jour sera reproposée au prochain retour dans l'app.
+        // L'app redémarre une fois installée ; installation refusée dans l'installateur :
+        // reproposée au prochain retour dans l'app
         _lastCheck = null;
-        return;
+        return true;
+      case _InstallOutcome.canceled:
+        // Reproposée au prochain retour dans l'app (obligatoire : tout de suite)
+        _lastCheck = null;
+        return false;
       case _InstallOutcome.permissionDenied:
       case _InstallOutcome.failed:
       case null:
         final retry = await showDialog<bool>(
           context: context,
+          barrierDismissible: !mandatory,
           builder: (context) => AlertDialog(
             title: const Text('Mise à jour interrompue'),
             content: Text(
@@ -214,13 +238,13 @@ class UpdateService {
             ],
           ),
         );
-        if (!context.mounted) return;
-        if (retry == true) {
-          await _install(context, release, mandatory: mandatory);
-        } else if (retry == false) {
+        if (!context.mounted) return false;
+        _lastCheck = null;
+        if (retry == true) return _install(context, release, mandatory: mandatory);
+        if (retry == false) {
           await launchUrl(Uri.parse(AppConfig.downloadPageUrl), mode: LaunchMode.externalApplication);
         }
-        _lastCheck = null;
+        return false;
     }
   }
 }

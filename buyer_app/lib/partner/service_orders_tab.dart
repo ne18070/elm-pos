@@ -135,22 +135,22 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
             ),
           ),
           if (!searching)
+            // Wrap, pas de défilement horizontal : un balayage sur les statuts change
+            // d'onglet de l'espace partenaire au lieu d'être capté par la rangée
             SliverToBoxAdapter(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Row(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     for (final status in _columns)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(
-                            '${serviceStatusLabel(status)} (${_orders.where((o) => o.status == status).length})',
-                          ),
-                          selected: _status == status,
-                          onSelected: (_) => setState(() => _status = status),
+                      ChoiceChip(
+                        label: Text(
+                          '${serviceStatusLabel(status)} (${_orders.where((o) => o.status == status).length})',
                         ),
+                        selected: _status == status,
+                        onSelected: (_) => setState(() => _status = status),
                       ),
                   ],
                 ),

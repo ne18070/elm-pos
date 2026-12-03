@@ -561,7 +561,7 @@ class _ProfileFormState extends State<_ProfileForm> {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
         children: [
           Text(
-            widget.isNew ? 'Suivez vos achats et services sans lien' : 'Vos coordonnées',
+            widget.isNew ? 'Suivez vos achats et services' : 'Vos coordonnées',
             style: theme.textTheme.headlineSmall,
           ),
           const SizedBox(height: 8),

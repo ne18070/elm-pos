@@ -78,15 +78,25 @@ class PushService {
       unawaited(clearBadge());
       _lifecycle = AppLifecycleListener(onResume: () => unawaited(clearBadge()));
 
-      // Permission déjà accordée : on réabonne les suivis (nouveau jeton, réinstallation…)
-      final settings = await messaging.getNotificationSettings();
-      if (_isAuthorized(settings.authorizationStatus)) {
-        await _registerAllTracked();
-        final token = _deviceToken;
-        if (token != null) await ClientAccount.instance.updatePushToken(token, _platform);
-      }
+      // Permission déjà accordée : on réabonne les suivis (nouveau jeton, réinstallation…).
+      // En arrière-plan : init() est attendu avant runApp, et getToken + un appel serveur
+      // par suivi / rendez-vous / commande bloqueraient l'écran de démarrage sur un
+      // réseau lent ou absent.
+      unawaited(_refreshRegistrations(messaging));
     } catch (error) {
       debugPrint('Notifications indisponibles : $error');
+    }
+  }
+
+  Future<void> _refreshRegistrations(FirebaseMessaging messaging) async {
+    try {
+      final settings = await messaging.getNotificationSettings();
+      if (!_isAuthorized(settings.authorizationStatus)) return;
+      await _registerAllTracked();
+      final token = _deviceToken;
+      if (token != null) await ClientAccount.instance.updatePushToken(token, _platform);
+    } catch (error) {
+      debugPrint('Réabonnement des notifications impossible : $error');
     }
   }
 

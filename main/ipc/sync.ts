@@ -217,23 +217,30 @@ async function processItem(item: SyncRow, auth: SyncAuth): Promise<void> {
 
   const payload = JSON.parse(item.payload) as Record<string, unknown>;
 
+  // Établissement de l'élément (en-tête x-business-id, migration 189) : la RLS le
+  // retient si l'utilisateur en est membre, même si son profil (users.business_id)
+  // a été basculé ailleurs depuis — app partenaire, autre poste, onglet web.
+  const businessId = typeof payload.business_id === 'string' ? payload.business_id : '';
+  const scoped = <T extends { setHeader(name: string, value: string): T }>(builder: T): T =>
+    businessId ? builder.setHeader('x-business-id', businessId) : builder;
+
   switch (item.operation) {
     case 'create_order': {
-      const { error } = await supabase.rpc('create_order', { order_data: payload });
+      const { error } = await scoped(supabase.rpc('create_order', { order_data: payload }));
       if (error) throw new Error(error.message);
       break;
     }
     case 'update_order': {
       const { id, ...data } = payload;
-      const { error } = await supabase
+      const { error } = await scoped(supabase
         .from('orders')
         .update(data)
-        .eq('id', id as string);
+        .eq('id', id as string));
       if (error) throw new Error(error.message);
       break;
     }
     case 'create_payment': {
-      const { error } = await supabase.from('payments').insert(payload);
+      const { error } = await scoped(supabase.from('payments').insert(payload));
       if (error) throw new Error(error.message);
       break;
     }

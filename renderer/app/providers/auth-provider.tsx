@@ -7,7 +7,7 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { supabase } from '@/lib/supabase';
 import { supabaseUrl, supabaseAnonKey } from '@services/supabase/client';
 import { isElectron, setSyncAuth } from '@/lib/ipc';
-import { getMyBusinesses, isBusinessBlocked } from '@services/supabase/business';
+import { getMyBusinesses, isBusinessBlocked, switchBusiness } from '@services/supabase/business';
 import { getSubscription, getPlans, getPaymentSettings } from '@services/supabase/subscriptions';
 import { getCurrentSession } from '@services/supabase/cash-sessions';
 import { getMyPermissions } from '@services/supabase/permissions';
@@ -90,6 +90,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (selectedMembership) {
         setBusiness(selectedMembership.business as never);
         fallbackBizId = selectedMembership.business.id;
+        // Profil basculé ailleurs (app partenaire, caisse, autre onglet) : la RLS
+        // (get_user_business_id) suivrait le profil et les listes de l'établissement
+        // affiché sortiraient vides. On réaligne le profil sur l'établissement affiché,
+        // comme l'app (_ensureActive) — à chaque chargement, retour sur l'onglet, reconnexion.
+        if (selectedMembership.business.id !== profile.business_id) {
+          try {
+            await switchBusiness(selectedMembership.business.id);
+            profile = { ...profile, business_id: selectedMembership.business.id, role: selectedMembership.role };
+            setUser(profile as never);
+          } catch { /* non membre ou hors ligne : comportement précédent */ }
+        }
       } else {
         setBusiness(null);
       }

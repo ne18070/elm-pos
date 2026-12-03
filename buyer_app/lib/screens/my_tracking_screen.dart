@@ -300,11 +300,12 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
             ],
           ),
         ),
+        // Pages gardées en mémoire : au retour sur un onglet, sa liste est à la même position
         body: TabBarView(
           children: [
-            _buildOrders(hasAccount),
-            _buildRequests(hasAccount),
-            _buildLoyalty(hasAccount),
+            _KeepAlivePage(child: _buildOrders(hasAccount)),
+            _KeepAlivePage(child: _buildRequests(hasAccount)),
+            _KeepAlivePage(child: _buildLoyalty(hasAccount)),
           ],
         ),
       ),
@@ -745,5 +746,27 @@ class _EmptyState extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Garde une page du TabBarView en mémoire (position de défilement comprise) quand on
+/// passe à un autre onglet, comme les onglets de l'accueil.
+class _KeepAlivePage extends StatefulWidget {
+  const _KeepAlivePage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeepAlivePage> createState() => _KeepAlivePageState();
+}
+
+class _KeepAlivePageState extends State<_KeepAlivePage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

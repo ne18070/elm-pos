@@ -216,25 +216,25 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          // Wrap, pas de défilement horizontal : un balayage sur les filtres change
+          // d'onglet de l'espace partenaire au lieu d'être capté par la rangée
           SliverToBoxAdapter(
-            child: SizedBox(
-              height: 56,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   ChoiceChip(
                     label: Text(toHandle > 0 ? 'À traiter ($toHandle)' : 'À traiter'),
                     selected: _filter == _Filter.toHandle,
                     onSelected: (_) => setState(() => _filter = _Filter.toHandle),
                   ),
-                  const SizedBox(width: 8),
                   ChoiceChip(
                     label: const Text('À venir'),
                     selected: _filter == _Filter.upcoming,
                     onSelected: (_) => setState(() => _filter = _Filter.upcoming),
                   ),
-                  const SizedBox(width: 8),
                   ChoiceChip(
                     label: const Text('Passés'),
                     selected: _filter == _Filter.past,
