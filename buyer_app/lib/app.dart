@@ -27,13 +27,30 @@ class ElmBoutiqueApp extends StatelessWidget {
       // Sur Android/iOS, Flutter ne referme pas le clavier quand on touche hors
       // du champ : un appui sur une zone vide (non réclamée par un bouton, une
       // liste…) retire le focus, donc ferme le clavier, sur tous les écrans.
-      builder: (context, child) => GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
-        child: child,
+      // Idem quand l'utilisateur fait défiler une liste ou une page au doigt.
+      builder: (context, child) => NotificationListener<ScrollUpdateNotification>(
+        onNotification: _dismissKeyboardOnDrag,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: child,
+        ),
       ),
       home: _TermsGate(repository: repository, store: store),
     );
+  }
+
+  /// Ferme le clavier au défilement fait au doigt (dragDetails non nul), pas
+  /// au défilement programmé (ex. `ensureVisible` quand le clavier s'ouvre),
+  /// ni quand on fait défiler le texte à l'intérieur d'un champ multiligne.
+  static bool _dismissKeyboardOnDrag(ScrollUpdateNotification notification) {
+    if (notification.dragDetails == null) return false;
+    final ctx = notification.context;
+    if (ctx != null && ctx.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return false;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    return false;
   }
 }
 
