@@ -95,11 +95,25 @@ export default function OnboardingPage() {
 
   useEffect(() => { trackEvent('onboarding_started'); }, []);
 
+  // Inscription faite dans l'app ELM Boutique : nom et activité sont dans le compte
+  // (métadonnées), pas dans le localStorage de ce navigateur
+  const [appSignup, setAppSignup] = useState<{ name: string | null; sector: string | null } | null>(null);
+
   useEffect(() => {
     try {
       const sector = localStorage.getItem('temp_sector');
       if (sector && SECTORS.some((s) => s.id === sector)) setPreferred(sector);
     } catch { /* navigation privée */ }
+    supabase.auth.getUser().then(({ data }) => {
+      const meta = data.user?.user_metadata ?? {};
+      if (meta.signup_source !== 'app') return;
+      const sector = typeof meta.business_sector === 'string' ? meta.business_sector : null;
+      setAppSignup({
+        name: typeof meta.business_name === 'string' && meta.business_name.trim() ? meta.business_name.trim() : null,
+        sector,
+      });
+      if (sector && SECTORS.some((s) => s.id === sector)) setPreferred(sector);
+    }).catch(() => {});
   }, []);
 
   const sectors = preferred
@@ -107,7 +121,7 @@ export default function OnboardingPage() {
     : SECTORS;
 
   async function handleSelectSector(sectorId: string) {
-    const bizName = localStorage.getItem('temp_biz_name') || 'Mon Commerce';
+    const bizName = localStorage.getItem('temp_biz_name') || appSignup?.name || 'Mon Commerce';
     setStep('loading');
     setProgress(10);
 
@@ -127,7 +141,11 @@ export default function OnboardingPage() {
       setProgress(70);
 
       setLoadingText('Personnalisation de votre espace…');
-      await supabase.rpc('seed_demo_data', { p_biz_id: bizId, p_sector: sectorId });
+      // Pas de données de démonstration pour un compte venu de l'app (comme l'app elle-même) :
+      // l'établissement est listé dans l'annuaire public, rien de fictif ne doit y apparaître
+      if (!appSignup) {
+        await supabase.rpc('seed_demo_data', { p_biz_id: bizId, p_sector: sectorId });
+      }
       
       // Finaliser l'onboarding pour déclencher les webhooks (email de bienvenue)
       await supabase.from('businesses').update({ onboarding_done: true }).eq('id', bizId);

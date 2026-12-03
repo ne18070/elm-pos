@@ -92,6 +92,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
   String _pendingName = '';
   BusinessKind _pendingKind = BusinessKind.boutique;
   bool _creating = false;
+  bool _autoCreateTried = false;
   String? _createError;
   PartnerBusiness? _business;
   List<PartnerProduct> _products = [];
@@ -214,15 +215,26 @@ class _ProductsHomeState extends State<_ProductsHome> {
       final all = await _repository.myBusinesses();
       final manageable = all.where((b) => b.canManageProducts).toList();
       final prefs = await SharedPreferences.getInstance();
+      // Nom choisi à l'inscription : sur ce téléphone, sinon dans le compte (inscrit ici
+      // puis email confirmé, ou première connexion sur un autre appareil)
+      final meta = widget.session.client.auth.currentUser?.userMetadata ?? const {};
+      final pendingName = prefs.getString(pendingBusinessNameKey) ?? (meta['business_name'] as String?)?.trim() ?? '';
+      final pendingSector = prefs.getString(pendingBusinessKindKey) ?? meta['business_sector'] as String?;
       if (!mounted) return;
       setState(() {
         _businesses = manageable;
         _hasNoBusiness = all.isEmpty;
-        _pendingName = prefs.getString(pendingBusinessNameKey) ?? '';
-        _pendingKind = BusinessKind.fromSector(prefs.getString(pendingBusinessKindKey));
+        _pendingName = pendingName;
+        _pendingKind = BusinessKind.fromSector(pendingSector);
       });
       if (manageable.isEmpty) {
         setState(() => _loading = false);
+        // Inscription faite dans l'app : l'établissement se crée tout seul à la première
+        // connexion (une fois : en cas d'échec, le formulaire reste pour réessayer)
+        if (all.isEmpty && pendingName.isNotEmpty && !_autoCreateTried) {
+          _autoCreateTried = true;
+          await _createBoutique(pendingName, _pendingKind);
+        }
         return;
       }
       final lastId = widget.openAppointmentsFor ?? prefs.getString(_lastBusinessKey);

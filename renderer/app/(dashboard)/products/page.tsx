@@ -199,7 +199,7 @@ export default function ProductsPage() {
       `Archiver « ${product.name} » ? Le produit sera retiré de la caisse mais conservé dans l'historique.`,
       async () => {
         try {
-          await deleteProduct(product.id);
+          await deleteProduct(product.id, product.business_id);
           success(`« ${product.name} » archivé`);
           refetch();
         } catch (err) {

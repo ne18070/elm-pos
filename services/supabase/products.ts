@@ -84,15 +84,54 @@ function isBarcodeConflict(err: unknown): boolean {
 const BARCODE_CONFLICT_MESSAGE =
   'Ce code-barres est déjà utilisé par un autre produit actif.';
 
+/**
+ * Établissement actif du profil (users.business_id) : c'est celui que la RLS
+ * (get_user_business_id) autorise en écriture. Celui du store navigateur peut être
+ * périmé (persisté depuis une autre session/un autre compte sur le même appareil).
+ */
+async function getProfileBusinessId(): Promise<string | null> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return null;
+  const { data } = await supabase.from('users').select('business_id').eq('id', uid).maybeSingle();
+  return (data?.business_id as string | null | undefined) ?? null;
+}
+
+const OTHER_BUSINESS_MESSAGE =
+  "Ce produit appartient à un autre établissement que celui de votre session. Déconnectez-vous puis reconnectez-vous.";
+
+/**
+ * Établissement affiché (celui du produit modifié/supprimé) ≠ établissement actif du
+ * profil (store périmé, ou bascule faite ailleurs : app partenaire, autre onglet) :
+ * la RLS refuserait l'écriture. On réaligne le profil sur l'établissement affiché ;
+ * switch_business refuse si le compte n'en est pas membre.
+ */
+async function alignProfileBusiness(shownBizId: string | null | undefined): Promise<void> {
+  if (!shownBizId) return;
+  const profileBizId = await getProfileBusinessId().catch(() => null);
+  if (!profileBizId || shownBizId === profileBizId) return;
+  const { error } = await supabase.rpc('switch_business', { p_business_id: shownBizId });
+  if (error) throw new Error(OTHER_BUSINESS_MESSAGE);
+}
+
 export async function createProduct(
   product: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'category'>
 ): Promise<Product> {
+  // Toujours l'établissement du profil : sinon la RLS refuse (« pas les droits »)
+  // dès que le store affiche un autre établissement que le profil
+  const profileBizId = await getProfileBusinessId().catch(() => null);
+  const businessId = profileBizId ?? product.business_id;
+  const payload = businessId === product.business_id
+    ? product
+    // Catégorie choisie dans la liste d'un autre établissement : on ne la garde pas
+    : { ...product, business_id: businessId, category_id: undefined };
+
   let created: Product;
   try {
     created = await q<Product>(
       supabase
         .from('products')
-        .insert(product as never)
+        .insert(payload as never)
         .select('*, category:categories(*)')
         .single() as never,
     );
@@ -120,6 +159,12 @@ export async function updateProduct(
   updates: Partial<Omit<Product, 'id' | 'created_at' | 'category'>>,
   opts: UpdateProductOptions = {},
 ): Promise<Product> {
+  // Un produit ne change jamais d'établissement : le business_id venu du store
+  // navigateur (peut-être périmé) n'est pas renvoyé
+  const { business_id: shownBizId, ...rest } = updates;
+  updates = rest;
+  await alignProfileBusiness(shownBizId);
+
   // Valeurs AVANT modification pour tracer les champs suivis (stock, prix…)
   const TRACKED: (keyof Product)[] = ['stock', 'price', 'track_stock'];
   let before: Partial<Product> = {};
@@ -200,7 +245,10 @@ export async function updateProduct(
   return updated;
 }
 
-export async function deleteProduct(id: string): Promise<void> {
+export async function deleteProduct(id: string, shownBizId?: string | null): Promise<void> {
+  // Même réalignement que updateProduct : sinon la RLS ignore l'écriture
+  await alignProfileBusiness(shownBizId);
+
   // Soft delete — on trace qui archive quoi (les créations/màj sont déjà tracées).
   const { data } = await supabase
     .from('products')
@@ -208,12 +256,16 @@ export async function deleteProduct(id: string): Promise<void> {
     .eq('id', id)
     .maybeSingle();
 
-  await q(
+  // Un UPDATE bloqué par la RLS ne renvoie pas d'erreur, juste 0 ligne : on relit
+  // l'id pour ne pas annoncer « supprimé » alors que rien n'a changé
+  const archived = await q<{ id: string }[]>(
     supabase
       .from('products')
       .update({ is_active: false, updated_at: new Date().toISOString() } as never)
-      .eq('id', id),
+      .eq('id', id)
+      .select('id') as never,
   );
+  if (!archived?.length) throw new Error(OTHER_BUSINESS_MESSAGE);
 
   const row = data as { business_id?: string; name?: string } | null;
   if (row?.business_id) {

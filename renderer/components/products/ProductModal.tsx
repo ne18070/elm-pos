@@ -223,8 +223,15 @@ export function ProductModal({ product, businessId, onClose, onSaved }: ProductM
         await updateProduct(product.id, payload);
         success('Produit mis à jour');
       } else {
-        await createProduct(payload as Parameters<typeof createProduct>[0]);
+        const created = await createProduct(payload as Parameters<typeof createProduct>[0]);
         success('Produit créé');
+        // Créé dans l'établissement du profil, différent de celui affiché (store
+        // périmé) : rechargement complet pour que l'AuthProvider resynchronise
+        // l'établissement actif et que le produit apparaisse dans la liste
+        if (created.business_id !== businessId) {
+          window.location.reload();
+          return;
+        }
       }
       onSaved();
     } catch (err) {

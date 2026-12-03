@@ -109,7 +109,22 @@ class PartnerRepository {
     return rows.map(PartnerCategory.fromJson).toList();
   }
 
+  /// Avant d'écrire : l'établissement actif du profil (users.business_id, celui de la
+  /// RLS) peut avoir changé depuis l'ouverture de la boutique — bascule faite sur le
+  /// web, la caisse ou un autre téléphone. On le réaligne sur la boutique affichée,
+  /// comme le web (alignProfileBusiness) ; switch_business refuse si non membre.
+  Future<void> _ensureActive(String businessId) async {
+    try {
+      await activate(businessId);
+    } on PostgrestException {
+      throw const PartnerException(
+        'Cette boutique n’est plus accessible avec ce compte. Déconnectez-vous puis reconnectez-vous.',
+      );
+    }
+  }
+
   Future<PartnerProduct> create(String businessId, ProductDraft draft) async {
+    await _ensureActive(businessId);
     final row = await _db
         .from('products')
         .insert({...draft.toJson(), 'business_id': businessId})
@@ -123,6 +138,7 @@ class PartnerRepository {
   /// Met à jour le produit ; une correction de stock d'un produit déjà suivi passe
   /// aussi en comptabilité (record_stock_adjustment), comme sur le web.
   Future<PartnerProduct> update(String businessId, PartnerProduct before, ProductDraft draft) async {
+    await _ensureActive(businessId);
     final rows = await _db
         .from('products')
         .update({...draft.toJson(), 'updated_at': DateTime.now().toUtc().toIso8601String()})
@@ -165,6 +181,7 @@ class PartnerRepository {
 
   /// Masquer / réafficher dans la boutique (is_active, comme l'archivage du web).
   Future<void> setVisible(String businessId, PartnerProduct product, bool visible) async {
+    await _ensureActive(businessId);
     final rows = await _db
         .from('products')
         .update({'is_active': visible, 'updated_at': DateTime.now().toUtc().toIso8601String()})
@@ -255,6 +272,7 @@ class PartnerRepository {
 
   /// Nouvelle catégorie en fin de liste (RLS : admin / owner de l'établissement actif).
   Future<PartnerCategory> createCategory(String businessId, String name, int sortOrder) async {
+    await _ensureActive(businessId);
     final rows = await _db
         .from('categories')
         .insert({'business_id': businessId, 'name': name.trim(), 'sort_order': sortOrder})

@@ -143,7 +143,7 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
       await prefs.setString(pendingBusinessNameKey, name);
       await prefs.setString(pendingBusinessKindKey, _kind.sector);
 
-      final signedIn = await widget.session.signUp(email, _password.text);
+      final signedIn = await widget.session.signUp(email, _password.text, businessName: name, sector: _kind.sector);
       if (!signedIn) {
         if (mounted) setState(() => _awaitingConfirmation = email);
         return;

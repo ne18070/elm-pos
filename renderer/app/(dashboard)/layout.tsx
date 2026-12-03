@@ -49,7 +49,7 @@ function MobileLayout({ children }: { children: React.ReactNode }) {
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { user, isLoading, business } = useAuthStore();
+  const { user, isLoading, business, businesses } = useAuthStore();
   const isSuperAdmin = (user as { is_superadmin?: boolean } | null)?.is_superadmin ?? false;
   const { setOverrides, reset: resetPermissions } = usePermissionsStore();
   useRealtimeSync();
@@ -115,6 +115,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Le superadmin n'a pas accès au dashboard POS
     if (isSuperAdmin) { router.replace('/backoffice'); return; }
 
+    // Compte sans aucun établissement (inscrit depuis l'app avec email à confirmer,
+    // ou création interrompue) : pas d'abonnement possible → le créer, plutôt que
+    // l'impasse « Accès expiré » de /billing
+    if (isOnline && !business && businesses.length === 0) {
+      router.replace('/onboarding');
+      return;
+    }
+
     let status: string;
 
     if (!isOnline && offlineCheck) {
@@ -162,7 +170,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isLoading, isSuperAdmin, subLoaded, pathname, effectiveStatus, router, isOnline, offlineCheck, business?.id]);
+  }, [user, isLoading, isSuperAdmin, subLoaded, pathname, effectiveStatus, router, isOnline, offlineCheck, business?.id, businesses.length]);
 
   // MobileLayout est monté dès le premier rendu — le sidebar ne disparaît jamais,
   // même lors d'un rechargement complet ou d'une vérification d'auth en cours.

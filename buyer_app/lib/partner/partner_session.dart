@@ -78,13 +78,21 @@ class PartnerSession extends ChangeNotifier {
 
   /// Crée le compte. Renvoie false si Supabase exige d'abord la confirmation de l'email
   /// (pas de session tant que le lien reçu n'a pas été ouvert).
-  Future<bool> signUp(String email, String password) async {
+  /// L'établissement à créer est gardé dans le compte (métadonnées) et pas seulement
+  /// sur ce téléphone : avec confirmation d'email, la première connexion peut se faire
+  /// sur le web ou un autre appareil, qui le créent alors à leur tour.
+  Future<bool> signUp(String email, String password, {required String businessName, required String sector}) async {
     final normalized = email.trim().toLowerCase();
     final response = await client.auth.signUp(
       email: normalized,
       password: password,
       emailRedirectTo: '${AppConfig.siteUrl}/login',
-      data: {'full_name': normalized.split('@').first},
+      data: {
+        'full_name': normalized.split('@').first,
+        'business_name': businessName,
+        'business_sector': sector,
+        'signup_source': 'app',
+      },
     );
     return response.session != null;
   }

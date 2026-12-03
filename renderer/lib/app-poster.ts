@@ -38,7 +38,7 @@ export function defaultPosterText(audience: PosterAudience, businessName: string
   return audience === 'service'
     ? {
         headline: 'Suivez vos réparations sur votre téléphone',
-        subline: `${businessName} vous prévient à chaque étape, directement dans l'app. Sans lien, sans appel.`,
+        subline: `${businessName} vous prévient à chaque étape, directement dans l'app. Sans appel.`,
       }
     : {
         headline: 'Commandez et suivez vos achats sur votre téléphone',
