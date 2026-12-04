@@ -4634,6 +4634,7 @@ export type Database = {
       resellers: {
         Row: {
           address: string | null
+          allowed_price_types: string[]
           business_id: string
           chef_id: string | null
           created_at: string
@@ -4648,6 +4649,7 @@ export type Database = {
         }
         Insert: {
           address?: string | null
+          allowed_price_types?: string[]
           business_id: string
           chef_id?: string | null
           created_at?: string
@@ -4662,6 +4664,7 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          allowed_price_types?: string[]
           business_id?: string
           chef_id?: string | null
           created_at?: string

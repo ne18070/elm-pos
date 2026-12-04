@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { CartItem, Coupon, Product, ProductVariant, RestaurantTable } from '@pos-types';
 import { calculateDiscount, isCouponEligible } from '../../services/pricing';
+import { resellerBasePrice } from '@/lib/reseller-pricing';
 
 // --- Commande en attente -------------------------------------------------------
 
@@ -107,6 +108,12 @@ function stockAvailable(product: Product, consumedInCart: number, consumption: n
   return { ok: true };
 }
 
+/** Modificateur de prix de la variante d'une ligne (0 sans variante). */
+function variantModifier(item: CartItem): number {
+  if (!item.variant_id) return 0;
+  return item.product?.variants?.find((v) => v.id === item.variant_id)?.price_modifier ?? 0;
+}
+
 export const useCartStore = create<CartState>()(
   persist(
     (set, get) => ({
@@ -175,6 +182,16 @@ export const useCartStore = create<CartState>()(
     const check = stockAvailable(product, consumedInCart, consumption);
     if (!check.ok) return check;
 
+    // Vente revendeur active : prix autorisé pour ce revendeur (gros / détail).
+    const ctx = get().wholesaleCtx;
+    const basePrice = resellerBasePrice(ctx, product.id, product.price);
+    if (basePrice == null) {
+      return {
+        ok: false,
+        reason: `« ${product.name} » n'a pas de prix de gros — seul le prix de gros est autorisé pour ${ctx?.reseller?.name ?? 'ce revendeur'}.`,
+      };
+    }
+
     set((state) => {
       const existing = state.items.find((i) => itemKey(i.product_id, i.variant_id) === key);
       if (existing) {
@@ -186,7 +203,7 @@ export const useCartStore = create<CartState>()(
           ),
         };
       }
-      const price = product.price + (variant?.price_modifier ?? 0);
+      const price = basePrice + (variant?.price_modifier ?? 0);
       const newItem: import('@pos-types').CartItem = {
         product_id: product.id,
         variant_id: variant?.id,
@@ -366,19 +383,22 @@ export const useCartStore = create<CartState>()(
   setWholesaleCtx:    (wholesaleCtx)    => set({ wholesaleCtx }),
   clear: () => set({ items: [], coupons: [], notes: '', orderChannel: 'salle', deliveryAddress: '', selectedClient: null, selectedTable: null, wholesaleCtx: null }),
 
+  // Les articles offerts (coupon) restent à 0 ; le modificateur de variante
+  // s'ajoute au prix de base, comme à l'ajout (addItem).
   applyPriceOverrides: (overrides) => set((state) => ({
     items: state.items.map((item) =>
-      overrides[item.product_id] !== undefined
-        ? { ...item, price: overrides[item.product_id] }
+      !item.is_free_item && overrides[item.product_id] !== undefined
+        ? { ...item, price: overrides[item.product_id] + variantModifier(item) }
         : item
     ),
   })),
 
   resetPriceOverrides: () => set((state) => ({
-    items: state.items.map((item) => ({
-      ...item,
-      price: item.product?.price ?? item.price,
-    })),
+    items: state.items.map((item) =>
+      item.is_free_item || item.product?.price == null
+        ? item
+        : { ...item, price: item.product.price + variantModifier(item) }
+    ),
   })),
 
   subtotal: () =>

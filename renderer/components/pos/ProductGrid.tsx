@@ -5,6 +5,7 @@ import { useProducts } from '@/hooks/useProducts';
 import { useCartStore } from '@/store/cart';
 import { useNotificationStore } from '@/store/notifications';
 import { formatCurrency } from '@/lib/utils';
+import { resellerBasePrice } from '@/lib/reseller-pricing';
 import { useAuthStore } from '@/store/auth';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { VariantPicker } from './VariantPicker';
@@ -22,7 +23,9 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
   // realtime=true : abonnement Supabase pour les mises à jour de stock en direct
   const { products, loading, error } = useProducts(businessId, true);
   const { business } = useAuthStore();
-  const { syncProductStock, items: cartItems, addItem } = useCartStore();
+  const { syncProductStock, items: cartItems, addItem, wholesaleCtx } = useCartStore();
+  // Vente revendeur : prix réellement appliqué (gros / détail). null = aucun prix autorisé.
+  const unitPriceOf = (product: Product) => resellerBasePrice(wholesaleCtx, product.id, product.price);
   const { warning, error: notifError } = useNotificationStore();
 
   // Point 8: Handle loading error
@@ -63,6 +66,10 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
   });
 
   function handleSelect(product: Product) {
+    if (unitPriceOf(product) == null) {
+      warning(`« ${product.name} » n'a pas de prix de gros — seul le prix de gros est autorisé pour ${wholesaleCtx?.reseller?.name ?? 'ce revendeur'}.`);
+      return;
+    }
     // Produit avec variantes —ouvrir le picker
     if (product.variants && product.variants.length > 0) {
       setPickerProduct(product);
@@ -214,9 +221,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
               {/* Prix + stock */}
               <div className="flex items-center justify-between mt-auto">
                 <div>
-                  <span className="text-content-brand font-bold text-sm">
-                    {formatCurrency(product.price, business?.currency)}
-                  </span>
+                  <PriceTag price={unitPriceOf(product)} currency={business?.currency} />
                   {product.variants?.length > 0 && (
                     <p className="text-[10px] text-content-primary flex items-center gap-0.5 mt-0.5">
                       <ChevronDown className="w-3 h-3" />
@@ -238,7 +243,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
       </div>
       {pickerProduct && (
         <VariantPicker
-          product={pickerProduct}
+          product={{ ...pickerProduct, price: unitPriceOf(pickerProduct) ?? pickerProduct.price }}
           currency={business?.currency}
           consumedInCart={consumedMap[pickerProduct.id] || 0}
           onSelect={(variant) => addDirect(pickerProduct, variant)}
@@ -306,9 +311,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
             {/* Prix + bouton ajouter */}
             <div className="flex items-center gap-3 shrink-0">
               <div className="text-right">
-                <span className="text-content-brand font-bold text-sm">
-                  {formatCurrency(product.price, business?.currency)}
-                </span>
+                <PriceTag price={unitPriceOf(product)} currency={business?.currency} />
                 {product.variants?.length > 0 && (
                   <p className="text-[10px] text-content-primary">
                     {product.variants.length} variante{product.variants.length > 1 ? 's' : ''}
@@ -344,3 +347,11 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
 }
 
 
+
+/** Prix affiché sur une tuile produit (null = aucun prix autorisé pour le revendeur actif). */
+function PriceTag({ price, currency }: { price: number | null; currency?: string }) {
+  if (price == null) {
+    return <span className="text-status-warning font-medium text-xs">Pas de prix de gros</span>;
+  }
+  return <span className="text-content-brand font-bold text-sm">{formatCurrency(price, currency)}</span>;
+}

@@ -12,7 +12,9 @@ import { hasFeature } from '@/lib/permissions';
 import { useQuickOrderStore } from '@/store/quickOrder';
 import type { QuickLine, QuickProductInput } from '@/store/quickOrder';
 import { computeQuickTotals } from '@/lib/quick-order-totals';
-import { getResellers, getResellerClients } from '@services/supabase/resellers';
+import {
+  getResellers, getResellerClients, resellerPriceTypes, productPricesFor, inferPriceType,
+} from '@services/supabase/resellers';
 import type { Reseller, ResellerClient } from '@services/supabase/resellers';
 import { getResellerOrders } from '@services/supabase/quick-order';
 import { getProducts } from '@services/supabase/products';
@@ -93,6 +95,8 @@ export default function CommandeRapidePage() {
     () => resellers.find((r) => r.id === activeResellerId) ?? null,
     [resellers, activeResellerId],
   );
+  // Types de prix activés pour le revendeur sélectionné (fiche revendeur).
+  const priceTypes = useMemo(() => resellerPriceTypes(reseller), [reseller]);
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productInputs: QuickProductInput[] = useMemo(
     () =>
@@ -134,6 +138,19 @@ export default function CommandeRapidePage() {
     return false;
   }, [lines, productInputById]);
 
+  // Lignes dont le produit n'a aucun prix autorisé pour ce revendeur (brouillon
+  // ou commande reprise) : elles bloquent la finalisation.
+  const priceBlockedNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const l of lines) {
+      if (l.is_gift) continue;
+      const p = productInputById.get(l.product_id);
+      if (p && productPricesFor(p, priceTypes).length === 0) names.add(l.name);
+    }
+    return [...names];
+  }, [lines, productInputById, priceTypes]);
+  const hasPriceBlocked = priceBlockedNames.length > 0;
+
   useEffect(() => {
     if (!business) return;
     let alive = true;
@@ -153,6 +170,40 @@ export default function CommandeRapidePage() {
   useEffect(() => {
     if (!activeResellerId) setMobilePane('resellers');
   }, [activeResellerId]);
+
+  // Garde-fou prix autorisés, à chaque changement de lignes ou de revendeur
+  // (brouillon d'avant, commande reprise, prix du revendeur modifiés) :
+  // - une ligne sans type connu est rattachée au prix produit qu'elle porte ;
+  // - une ligne sur un type désactivé repasse au premier prix autorisé.
+  // Un prix saisi à la main (aucune correspondance) est conservé tel quel.
+  // Converge : après correction, chaque ligne est sur un type autorisé.
+  useEffect(() => {
+    if (!reseller || products.length === 0) return;
+    const { setLinePriceType } = useQuickOrderStore.getState();
+    let changed = 0;
+    for (const l of lines) {
+      if (l.is_gift) continue;
+      const p = productInputById.get(l.product_id);
+      if (!p) continue;
+      const mod = l.variant_id ? p.variants?.find((v) => v.id === l.variant_id)?.price_modifier ?? 0 : 0;
+      const type = l.price_type ?? inferPriceType(l.unit_price, p, mod, priceTypes);
+      if (!type) continue;
+      if (priceTypes.includes(type)) {
+        if (!l.price_type) {
+          const base = productPricesFor(p, [type])[0];
+          if (base) setLinePriceType(l.id, type, base.value, mod); // même P.U., type renseigné
+        }
+        continue;
+      }
+      const [price] = productPricesFor(p, priceTypes);
+      if (!price) continue; // aucun prix autorisé → ligne bloquante (priceBlockedNames)
+      setLinePriceType(l.id, price.type, price.value, mod);
+      changed++;
+    }
+    if (changed > 0) {
+      warning(`${changed} ligne${changed > 1 ? 's' : ''} repassée${changed > 1 ? 's' : ''} sur un prix autorisé pour ${reseller.name}.`);
+    }
+  }, [reseller, priceTypes, lines, productInputById, products.length, warning]);
 
   useEffect(() => {
     if (!activeResellerId) { setClients([]); return; }
@@ -245,7 +296,7 @@ export default function CommandeRapidePage() {
         // On garde le prix pratiqué (souvent négocié), mais on signale l'écart
         // avec le tarif de gros actuel.
         if (p) {
-          const current = (p.wholesale_price ?? p.price) + (v?.price_modifier ?? 0);
+          const current = (productPricesFor(p, priceTypes)[0]?.value ?? p.price) + (v?.price_modifier ?? 0);
           if (Math.abs(current - it.price) > 0.005) repriced++;
         }
 
@@ -296,7 +347,7 @@ export default function CommandeRapidePage() {
     } finally {
       setRecalling(false);
     }
-  }, [business, activeResellerId, productMap, replaceLines, success, warning, notifError]);
+  }, [business, activeResellerId, productMap, priceTypes, replaceLines, success, warning, notifError]);
 
   const buildInvoiceOrder = useCallback(
     (order: Order, p: FinalizePayload, customerName: string, customerPhone: string): Order => {
@@ -331,6 +382,10 @@ export default function CommandeRapidePage() {
       if (!business || !user || !reseller) return;
       if (hasOverStock) {
         setFinalizeError('Stock insuffisant sur une ou plusieurs lignes — ajustez les quantités.');
+        return;
+      }
+      if (hasPriceBlocked) {
+        setFinalizeError(`Aucun prix autorisé pour ${reseller.name} sur : ${priceBlockedNames.join(', ')}. Retirez ces lignes.`);
         return;
       }
       setSubmitting(true);
@@ -452,7 +507,7 @@ export default function CommandeRapidePage() {
     },
     [
       business, user, reseller, clients, clientId, lines, coupons, notes, deliveryAddress,
-      hasOverStock, buildInvoiceOrder, success, warning, clear,
+      hasOverStock, hasPriceBlocked, priceBlockedNames, buildInvoiceOrder, success, warning, clear,
     ],
   );
 
@@ -554,6 +609,7 @@ export default function CommandeRapidePage() {
             <OrderGrid
               products={productInputs}
               currency={currency}
+              priceTypes={priceTypes}
               className={mobilePane === 'grid' ? 'flex' : 'hidden lg:flex'}
             />
             <OrderSummary
@@ -563,6 +619,7 @@ export default function CommandeRapidePage() {
               currency={currency}
               hasCashSession={!!cashSession}
               hasOverStock={hasOverStock}
+              priceBlockedNames={priceBlockedNames}
               canRecall
               recalling={recalling}
               onRecall={handleRecall}

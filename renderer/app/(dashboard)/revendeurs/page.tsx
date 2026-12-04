@@ -8,7 +8,8 @@ import {
   Plus, Search, Phone, MapPin, Users, Pencil, Trash2,
   ChevronRight, Check, Gift, Store, Upload, Loader2, Crown, Printer, X,
 } from 'lucide-react';
-import type { ResellerType } from '@services/supabase/resellers';
+import type { ResellerType, PriceType } from '@services/supabase/resellers';
+import { PRICE_TYPES, ALL_PRICE_TYPES, resellerPriceTypes, productPricesFor } from '@services/supabase/resellers';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { ImportModal } from '@/components/resellers/ImportModal';
 import { useAuthStore } from '@/store/auth';
@@ -58,7 +59,13 @@ function BonLivraisonModal({ reseller, products, business, onClose }: {
   function onProductChange(id: string, productId: string) {
     const product = products.find(p => p.id === productId);
     setLines(ls => ls.map(l => l._id === id
-      ? { ...l, product_id: productId, price: product ? String((product as any).wholesale_price ?? product.price ?? '') : l.price }
+      ? {
+          ...l,
+          product_id: productId,
+          price: product
+            ? String(productPricesFor(product as Product & { wholesale_price?: number | null }, resellerPriceTypes(reseller))[0]?.value ?? product.price ?? '')
+            : l.price,
+        }
       : l
     ));
   }
@@ -237,7 +244,8 @@ export default function RevendeursPage() {
   const [rForm, setRForm] = useState<{
     name: string; phone: string; email: string; address: string;
     zone: string; notes: string; type: ResellerType; chef_id: string; is_active: boolean;
-  }>({ name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true });
+    allowed_price_types: PriceType[];
+  }>({ name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, allowed_price_types: ALL_PRICE_TYPES });
   const [cForm, setCForm] = useState({ name: '', phone: '', address: '' });
   const [cMode, setCMode] = useState<'search' | 'new'>('search');
   const [pickedClientId, setPickedClientId] = useState<string | null>(null);
@@ -292,17 +300,27 @@ export default function RevendeursPage() {
 
   function openResellerPanel(item: Reseller | null) {
     setRForm(item
-      ? { name: item.name, phone: item.phone ?? '', email: item.email ?? '', address: item.address ?? '', zone: item.zone ?? '', notes: item.notes ?? '', type: item.type ?? 'gros', chef_id: item.chef_id ?? '', is_active: item.is_active }
-      : { name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true }
+      ? { name: item.name, phone: item.phone ?? '', email: item.email ?? '', address: item.address ?? '', zone: item.zone ?? '', notes: item.notes ?? '', type: item.type ?? 'gros', chef_id: item.chef_id ?? '', is_active: item.is_active, allowed_price_types: resellerPriceTypes(item) }
+      : { name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, allowed_price_types: ALL_PRICE_TYPES }
     );
     setPanel({ type: 'reseller', item });
   }
 
   async function saveReseller() {
-    if (!business || !rForm.name.trim()) return;
+    if (!business || !rForm.name.trim() || rForm.allowed_price_types.length === 0) return;
     setSaving(true);
     try {
-      const payload = { ...rForm, chef_id: rForm.chef_id || null };
+      const { allowed_price_types, ...rest } = rForm;
+      const payload: Omit<Reseller, 'id' | 'business_id' | 'created_at'> ={ ...rest, chef_id: rForm.chef_id || null };
+      // allowed_price_types n'est envoyé que s'il change quelque chose : tant
+      // que les deux prix restent activés (défaut SQL), l'enregistrement ne
+      // dépend pas de la colonne — une fiche reste modifiable même si la
+      // migration 190 n'est pas encore passée.
+      const isAll = ALL_PRICE_TYPES.every((t) => allowed_price_types.includes(t));
+      const storedIsAll = panel?.type === 'reseller' && panel.item
+        ? ALL_PRICE_TYPES.every((t) => resellerPriceTypes(panel.item).includes(t))
+        : true;
+      if (!(isAll && storedIsAll)) payload.allowed_price_types = allowed_price_types;
       if (panel?.type === 'reseller' && panel.item) {
         const updated = await updateReseller(panel.item.id, payload);
         setResellers((prev) => prev.map((r) => r.id === updated.id ? updated : r));
@@ -650,6 +668,14 @@ export default function RevendeursPage() {
                         <Crown className="w-3.5 h-3.5" />Chef : {resellers.find((r) => r.id === selected.chef_id)?.name ?? '—'}
                       </p>
                     )}
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                      <span className="text-xs text-content-muted">Prix autorisés :</span>
+                      {PRICE_TYPES.filter((t) => resellerPriceTypes(selected).includes(t.key)).map((t) => (
+                        <span key={t.key} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-badge-brand text-content-brand">
+                          {t.label}
+                        </span>
+                      ))}
+                    </div>
                     {selected.notes && <p className="text-sm text-content-muted italic mt-1">{selected.notes}</p>}
                   </div>
                   <div className="flex gap-2 shrink-0">
@@ -856,6 +882,42 @@ export default function RevendeursPage() {
                   {label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Types de prix autorisés */}
+          <div>
+            <label className="label">Prix autorisés <span className="text-status-error">*</span></label>
+            <p className="text-xs text-content-muted mb-2">
+              Seuls les prix activés seront proposés lors d'une commande pour ce revendeur.
+            </p>
+            <div className="space-y-2">
+              {PRICE_TYPES.map((t) => {
+                const on = rForm.allowed_price_types.includes(t.key);
+                const isLast = on && rForm.allowed_price_types.length === 1;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="switch"
+                    aria-checked={on}
+                    disabled={isLast}
+                    title={isLast ? 'Au moins un prix doit rester activé' : undefined}
+                    onClick={() => setRForm((f) => ({
+                      ...f,
+                      allowed_price_types: on
+                        ? f.allowed_price_types.filter((x) => x !== t.key)
+                        : ALL_PRICE_TYPES.filter((x) => x === t.key || f.allowed_price_types.includes(x)),
+                    }))}
+                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 rounded-xl border border-surface-border hover:bg-surface-hover transition-colors disabled:cursor-not-allowed"
+                  >
+                    <span className="text-sm text-content-primary">{t.label}</span>
+                    <span className={`w-10 h-6 rounded-full transition-colors shrink-0 ${on ? 'bg-brand-600' : 'bg-surface-input'} ${isLast ? 'opacity-60' : ''}`}>
+                      <span className={`block w-4 h-4 bg-surface-card ring-1 ring-surface-border rounded-full shadow mt-1 transition-transform ${on ? 'translate-x-5' : 'translate-x-1'}`} />
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

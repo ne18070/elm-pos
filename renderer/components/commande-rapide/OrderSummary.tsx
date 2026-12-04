@@ -19,6 +19,8 @@ interface Props {
   currency: string;
   hasCashSession: boolean;
   hasOverStock: boolean;
+  /** Lignes sans prix autorisé pour ce revendeur — bloquent la finalisation. */
+  priceBlockedNames?: string[];
   canRecall: boolean;
   recalling: boolean;
   onRecall: () => void;
@@ -32,7 +34,7 @@ interface Props {
 }
 
 export function OrderSummary({
-  reseller, clients, business, currency, hasCashSession, hasOverStock, canRecall, recalling,
+  reseller, clients, business, currency, hasCashSession, hasOverStock, priceBlockedNames = [], canRecall, recalling,
   onRecall, onFinalize, onCouponAdd, onCouponRemove, className = 'flex', onBack,
 }: Props) {
   const lines = useQuickOrderStore((s) => s.lines);
@@ -47,7 +49,8 @@ export function OrderSummary({
 
   const t = computeQuickTotals(lines, coupons);
   const empty = t.itemCount === 0;
-  const blocked = empty || hasOverStock;
+  const priceBlocked = priceBlockedNames.length > 0;
+  const blocked = empty || hasOverStock || priceBlocked;
   const fmt = (n: number) => formatCurrency(n, currency);
   const showEcheance = Boolean(business.brand_config?.echeance_enabled);
 
@@ -207,7 +210,12 @@ export function OrderSummary({
             Stock insuffisant sur une ou plusieurs lignes — ajustez les quantités.
           </p>
         )}
-        {!hasCashSession && !hasOverStock && (
+        {priceBlocked && (
+          <p className="text-[11px] text-status-error">
+            Aucun prix autorisé pour {reseller.name} sur : {priceBlockedNames.join(', ')} — retirez ces lignes.
+          </p>
+        )}
+        {!hasCashSession && !hasOverStock && !priceBlocked && (
           <p className="text-[11px] text-content-muted">
             Ouvrez une caisse pour encaisser. Le bon de livraison reste possible.
           </p>

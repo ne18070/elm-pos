@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Coupon } from '@pos-types';
 import { isCouponEligible } from '../../services/pricing';
+import type { PriceType } from '../../services/supabase/resellers';
 
 /**
  * État de l'écran « Commande rapide » (distributeur → revendeurs).
@@ -40,6 +41,8 @@ export interface QuickLine {
   unit_price: number;
   /** Prix détail, affiché barré en référence. */
   detail_price: number;
+  /** Type de prix produit appliqué (gros / détail). Absent = prix saisi ou repris. */
+  price_type?: PriceType;
   /** Unités de stock consommées par unité vendue (variante). Absent = 1. */
   stock_consumption?: number;
   /** Ligne « article offert » issue d'un coupon free_item (facturée 0). */
@@ -89,11 +92,14 @@ interface QuickOrderState {
    *  ainsi que leurs lignes offertes. Renvoie les coupons retirés. */
   reconcileCoupons: () => Coupon[];
 
-  addProduct: (p: QuickProductInput, variant?: QuickVariant) => void;
+  /** `price` : prix de base retenu (selon les types de prix du revendeur) — défaut gros puis détail. */
+  addProduct: (p: QuickProductInput, variant?: QuickVariant, price?: { type: PriceType; value: number }) => void;
   addGiftLine: (p: QuickProductInput, qty: number, note?: string, consumption?: number) => void;
   removeGiftLine: (productId: string) => void;
   setQty: (id: string, qty: number) => void;
   setUnitPrice: (id: string, price: number) => void;
+  /** Applique un type de prix produit à une ligne (base + modificateur de variante). */
+  setLinePriceType: (id: string, type: PriceType, basePrice: number, priceModifier?: number) => void;
   removeLine: (id: string) => void;
   /** Remplace les lignes payantes — « Reprendre la dernière commande ».
    *  Les lignes offertes des coupons en cours sont conservées. */
@@ -198,7 +204,7 @@ export const useQuickOrderStore = create<QuickOrderState>()(
         return dropped;
       },
 
-      addProduct: (p, variant) => {
+      addProduct: (p, variant, price) => {
         set((s) => {
           const existing = s.lines.find(
             (l) => l.product_id === p.id && l.variant_id === variant?.id && !l.is_gift,
@@ -219,8 +225,9 @@ export const useQuickOrderStore = create<QuickOrderState>()(
             sku: variant?.sku ?? p.sku ?? null,
             unit: p.unit ?? null,
             qty: 1,
-            unit_price: (p.wholesale_price ?? p.price ?? 0) + mod,
+            unit_price: (price ? price.value : (p.wholesale_price ?? p.price ?? 0)) + mod,
             detail_price: (p.price ?? 0) + mod,
+            price_type: price?.type,
             stock_consumption:
               variant?.stock_consumption && variant.stock_consumption !== 1
                 ? variant.stock_consumption
@@ -276,7 +283,15 @@ export const useQuickOrderStore = create<QuickOrderState>()(
 
       setUnitPrice: (id, price) =>
         set((s) => ({
-          lines: s.lines.map((l) => (l.id === id ? { ...l, unit_price: Math.max(0, price) } : l)),
+          // Prix saisi à la main : il ne correspond plus à un type de prix produit.
+          lines: s.lines.map((l) => (l.id === id ? { ...l, unit_price: Math.max(0, price), price_type: undefined } : l)),
+        })),
+
+      setLinePriceType: (id, type, basePrice, priceModifier = 0) =>
+        set((s) => ({
+          lines: s.lines.map((l) =>
+            l.id === id ? { ...l, price_type: type, unit_price: Math.max(0, basePrice + priceModifier) } : l,
+          ),
         })),
 
       removeLine: (id) => set((s) => ({ lines: s.lines.filter((l) => l.id !== id) })),
