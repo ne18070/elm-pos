@@ -35,16 +35,28 @@ class PushService {
   final GlobalKey<ScaffoldMessengerState> _messengerKey;
 
   bool _ready = false;
+  String? _unavailableReason;
   String? _deviceToken;
   ValueChanged<Uri>? _openLink;
   Uri? _pendingLink;
 
   bool get isAvailable => _ready;
 
+  /// Pourquoi les notifications sont indisponibles (null si elles marchent) : affiché
+  /// à l'utilisateur plutôt qu'un échec silencieux — notamment une build compilée sans
+  /// configuration Firebase valide.
+  String? get unavailableReason => _ready ? null : _unavailableReason;
+
   String get _platform => defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
 
   Future<void> init() async {
-    if (!AppConfig.isPushConfigured) return;
+    if (!AppConfig.isPushConfigured) {
+      _unavailableReason = 'Notifications indisponibles dans cette version de l’app. '
+          'Mettez l’app à jour.';
+      debugPrint('Notifications désactivées : configuration Firebase absente ou invalide '
+          '(FIREBASE_* non passés en --dart-define au build).');
+      return;
+    }
     try {
       await Firebase.initializeApp(
         options: FirebaseOptions(
@@ -84,6 +96,7 @@ class PushService {
       // réseau lent ou absent.
       unawaited(_refreshRegistrations(messaging));
     } catch (error) {
+      _unavailableReason = 'Notifications indisponibles sur ce téléphone pour le moment.';
       debugPrint('Notifications indisponibles : $error');
     }
   }

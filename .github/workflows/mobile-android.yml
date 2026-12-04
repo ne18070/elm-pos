@@ -34,7 +34,7 @@ name: Mobile Boutique — Android (APK)
 # Variables (Settings → Secrets and variables → Actions → Variables), notifications push :
 #   FIREBASE_API_KEY, FIREBASE_PROJECT_ID, FIREBASE_MESSAGING_SENDER_ID, FIREBASE_ANDROID_APP_ID
 #   (Console Firebase → Paramètres du projet → Vos applications → app Android com.elmapp.mobile).
-#   Absentes : l'app fonctionne, sans notifications.
+#   Absentes ou invalides : la build échoue (FIREBASE_OPTIONAL=true pour publier sans notifications).
 
 on:
   push:
@@ -153,8 +153,10 @@ jobs:
           cache: true
 
       - name: Check Firebase config (notifications push)
-        # Vide = app construite SANS notifications, sans autre erreur. Valeurs lues dans
-        # Variables OU Secrets du dépôt.
+        # Bloquant : une build sans Firebase valide publiait une app SANS notifications
+        # (aucune demande d'autorisation, aucun bouton « Me prévenir »), sans que rien ne
+        # le signale à part un avertissement CI. Valeurs lues dans Variables OU Secrets.
+        # Pour publier volontairement sans notifications : variable FIREBASE_OPTIONAL=true.
         run: |
           missing=""
           for k in FIREBASE_API_KEY FIREBASE_PROJECT_ID FIREBASE_MESSAGING_SENDER_ID FIREBASE_ANDROID_APP_ID; do
@@ -183,7 +185,7 @@ jobs:
             fi
           fi
         env:
-          STRICT: 'false'
+          STRICT: ${{ vars.FIREBASE_OPTIONAL == 'true' && 'false' || 'true' }}
           FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY || secrets.FIREBASE_API_KEY }}
           FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID || secrets.FIREBASE_MESSAGING_SENDER_ID }}

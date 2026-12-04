@@ -190,7 +190,8 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
       if (unlinked > 0) {
         _toast('Numéro modifié : vos boutiques ont été déliées. Montrez votre nouveau code au comptoir.');
       } else if (token == null) {
-        _toast('Notifications désactivées : activez-les dans les réglages du téléphone pour être prévenu.');
+        _toast(push.unavailableReason ??
+            'Notifications désactivées : activez-les dans les réglages du téléphone pour être prévenu.');
       }
       _start();
     } on PostgrestException catch (e) {

@@ -162,6 +162,15 @@ class _TrackingScreenState extends State<TrackingScreen> {
               ),
             ),
           ],
+          if (data.isService && !PushService.instance.isAvailable) ...[
+            const SizedBox(height: 24),
+            ListTile(
+              leading: const Icon(Icons.notifications_off_outlined),
+              title: const Text('Notifications indisponibles'),
+              subtitle: Text(PushService.instance.unavailableReason ??
+                  'Revenez sur cette page pour suivre l’avancement.'),
+            ),
+          ],
           if (data.isService && PushService.instance.isAvailable) ...[
             const SizedBox(height: 24),
             _fromAccount

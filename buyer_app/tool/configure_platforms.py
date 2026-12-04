@@ -106,6 +106,16 @@ def configure_android() -> None:
             xml,
             count=1,
         )
+    # Notifications push (Android 13+) : sans cette permission dans le manifeste,
+    # requestPermission() échoue sans afficher la demande. firebase_messaging la déclare
+    # normalement ; on la garantit ici plutôt que de dépendre de la fusion du plugin.
+    if 'android.permission.POST_NOTIFICATIONS' not in xml:
+        xml = re.sub(
+            r'(<manifest[^>]*>)',
+            r'\1\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>',
+            xml,
+            count=1,
+        )
     # App Links vérifiés : /boutique et /services s'ouvrent dans l'app. Le deep linking
     # Flutter par défaut est coupé, c'est le plugin app_links qui reçoit les liens.
     if 'elm: app links' not in xml:
@@ -163,7 +173,7 @@ def configure_android() -> None:
         '</paths>\n',
         encoding='utf-8',
     )
-    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, app links, '
+    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, POST_NOTIFICATIONS, app links, '
           'in-app update (ota_update)')
 
 
