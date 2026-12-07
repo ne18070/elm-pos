@@ -311,11 +311,11 @@ export default function RevendeursPage() {
     try {
       const { disabled_variants, variant_overrides, ...rest } = rForm;
       const payload: Omit<Reseller, 'id' | 'business_id' | 'created_at'> = { ...rest, chef_id: rForm.chef_id || null };
-      // N'envoyer la colonne (migration 191) que si elle porte quelque chose :
+      // N'envoyer la colonne (migration 190) que si elle porte quelque chose :
       // une fiche reste modifiable tant que la migration n'est pas passée.
       const stored = panel?.type === 'reseller' && panel.item ? panel.item.disabled_variants ?? [] : [];
       if (disabled_variants.length > 0 || stored.length > 0) payload.disabled_variants = disabled_variants;
-      // Idem pour les exceptions par produit (migration 191).
+      // Idem pour les exceptions par produit (migration 190).
       const storedOverrides = panel?.type === 'reseller' && panel.item ? panel.item.variant_overrides ?? {} : {};
       if (Object.keys(variant_overrides).length > 0 || Object.keys(storedOverrides).length > 0) {
         payload.variant_overrides = variant_overrides;

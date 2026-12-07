@@ -51,10 +51,14 @@ export function orderErrorMessage(err: unknown): string {
   if (/FIDELITE_(CLIENT_MANQUANT|VALEUR_INCOHERENTE)/i.test(raw)) {
     return 'Anomalie sur la remise fidélité — vente non enregistrée. Rechargez la fiche client et réessayez.';
   }
-  // Variante désactivée pour le revendeur (migration 191) : « VARIANTE_NON_PROPOSEE: Produit - Variante (revendeur Nom) »
+  // Variante désactivée pour le revendeur (migration 190) : « VARIANTE_NON_PROPOSEE: Produit - Variante (revendeur Nom) »
   const variant = raw.match(/VARIANTE_NON_PROPOSEE:\s*(.+?)\s*\(revendeur\s*(.*?)\)/i);
   if (variant) {
     return `« ${variant[1]} » n'est pas proposé à ${variant[2] || 'ce revendeur'}. Retirez la ligne — vente non enregistrée.`;
+  }
+  // Revendeur d'un autre établissement ou supprimé (migration 190)
+  if (/REVENDEUR_INVALIDE/i.test(raw)) {
+    return 'Ce revendeur n\'existe plus dans cet établissement. Choisissez-en un autre — vente non enregistrée.';
   }
   // Contrôle d'accès de create_order (migration 168)
   if (/ACCES_REFUSE/i.test(raw)) {

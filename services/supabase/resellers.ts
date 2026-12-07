@@ -20,23 +20,28 @@ export interface Reseller {
   type: ResellerType;
   chef_id?: string | null;
   is_active: boolean;
-  /** Variantes NON proposées à ce revendeur — noms normalisés (variantKey), migration 191. */
+  /** Variantes NON proposées à ce revendeur — noms normalisés (variantKey), migration 190. */
   disabled_variants?: string[];
-  /** Exceptions par produit, prioritaires sur disabled_variants (migration 191). */
+  /** Exceptions par produit, prioritaires sur disabled_variants (migration 190). */
   variant_overrides?: VariantOverrides;
   created_at: string;
 }
 
 // --- Variantes autorisées par revendeur ----------------------------------------
 
+// Normalisation PARTAGÉE avec reseller_variant_key() (migration 190) : toute
+// modification doit être reportée à l'identique côté SQL, sinon le serveur et
+// l'écran ne désignent plus les mêmes variantes.
+const ACCENTS_FROM = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ';
+const ACCENTS_TO   = 'aaaaaaceeeeiiiinooooouuuuyyaaaaaaceeeeiiiinooooouuuuy';
+const ACCENT_MAP = new Map([...ACCENTS_FROM].map((c, i) => [c, ACCENTS_TO[i]]));
+/** Classe d'espaces énumérée (pas \s, dont le contenu diffère de PostgreSQL). */
+const SPACES = /[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+/g;
+
 /** Clé de comparaison d'un nom de variante : « Pièce », « piece », « PIÈCE » → « piece ». */
 export function variantKey(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
+  const unaccented = [...name].map((c) => ACCENT_MAP.get(c) ?? c).join('');
+  return unaccented.toLowerCase().replace(SPACES, ' ').replace(/^ +| +$/g, '');
 }
 
 /** Exceptions par produit : product_id → (clé de variante → proposée ?). */

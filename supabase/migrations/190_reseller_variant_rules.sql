@@ -1,9 +1,10 @@
 -- ============================================================================
--- Migration 191 : variantes proposées par revendeur
+-- Migration 190 : variantes proposées par revendeur
 --
--- Remplace allowed_price_types (migration 190, supprimée) : ce qui doit être
--- restreint par revendeur, ce sont les variantes de conditionnement
--- (Pièce / Paquet / Carton…) portées par products.variants (JSONB).
+-- Ce qui est restreint par revendeur, ce sont les variantes de
+-- conditionnement (Pièce / Paquet / Carton…) portées par products.variants
+-- (JSONB). Retire au passage resellers.allowed_price_types, ajouté par une
+-- ancienne version de la migration 190 (types de prix) sur les bases où elle a tourné.
 --
 -- 1. resellers.disabled_variants : noms de variantes NON proposées au
 --    revendeur, sur tout le catalogue. Nom normalisé (minuscules, sans
@@ -13,9 +14,13 @@
 -- 2. resellers.variant_overrides : exceptions par produit, prioritaires, dans
 --    les deux sens : { "<product_id>": { "<clé variante>": true | false } }.
 -- 3. reseller_variant_allowed() porte la règle (exception, sinon générale).
--- 4. create_order refuse une commande revendeur (orders.reseller_id) qui
---    contient une ligne payante sur une variante non proposée — garde-fou pour
---    la file hors ligne, un onglet resté ouvert ou un appel direct à l'API.
+-- 4. create_order refuse une commande revendeur (orders.reseller_id) dont le
+--    revendeur n'est pas de l'établissement (REVENDEUR_INVALIDE), ou qui
+--    contient une ligne payante sur une variante non proposée — ou sans
+--    variante sur un produit dont aucune variante n'est proposée. Garde-fou
+--    pour un onglet resté ouvert ou un appel direct à l'API ; contrôle fait
+--    après l'idempotence (client_order_id), donc sans effet sur le rejeu d'une
+--    vente hors ligne déjà enregistrée.
 --    Erreur « VARIANTE_NON_PROPOSEE: <Produit - Variante> (revendeur <Nom>) »,
 --    traduite par orderErrorMessage (renderer/lib/net.ts). Corps de
 --    create_order identique à 168 ; seul ce contrôle est ajouté.
@@ -57,8 +62,15 @@ COMMENT ON COLUMN public.resellers.variant_overrides IS
 
 -- ── 3. Règle ─────────────────────────────────────────────────────────────────
 
--- Miroir SQL de variantKey() : minuscules, sans accents, espaces normalisés.
--- translate() plutôt que unaccent : pas de dépendance au schéma de l'extension.
+-- Clé de variante — DOIT rester identique à variantKey()
+-- (services/supabase/resellers.ts), caractère pour caractère :
+--   1. lettres accentuées de la table ci-dessous → lettre sans accent
+--      (minuscules ET majuscules : indépendant de la collation pour lower) ;
+--   2. minuscules ;
+--   3. toute suite d'espaces de la classe explicite ci-dessous (dont
+--      l'insécable U+00A0) → un espace, puis espaces de bord retirés.
+-- Classe et table énumérées plutôt que \s / unaccent : leur contenu dépend
+-- de la locale / du schéma de l'extension, pas celui de JavaScript.
 CREATE OR REPLACE FUNCTION public.reseller_variant_key(p_name TEXT)
 RETURNS TEXT
 LANGUAGE sql
@@ -66,14 +78,14 @@ IMMUTABLE
 PARALLEL SAFE
 SET search_path = public
 AS $$
-  SELECT regexp_replace(
-    btrim(translate(
-      lower(COALESCE(p_name, '')),
-      'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ',
-      'aaaaaaceeeeiiiinooooouuuuyy'
+  SELECT btrim(regexp_replace(
+    lower(translate(
+      COALESCE(p_name, ''),
+      'àáâãäåçèéêëìíîïñòóôõöùúûüýÿÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝ',
+      'aaaaaaceeeeiiiinooooouuuuyyaaaaaaceeeeiiiinooooouuuuy'
     )),
-    '\s+', ' ', 'g'
-  );
+    '[ \t\n\r\f\v\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+', ' ', 'g'
+  ), ' ');
 $$;
 
 GRANT EXECUTE ON FUNCTION public.reseller_variant_key(TEXT) TO authenticated, service_role;
@@ -171,37 +183,6 @@ BEGIN
     END IF;
   END IF;
 
-  -- ── Variantes proposées au revendeur (migration 191) ─────────────────────────
-  -- Une ligne payante sur une variante non proposée à ce revendeur (règle
-  -- générale + exceptions produit, cf. reseller_variant_allowed) est refusée,
-  -- même rejouée depuis la file hors ligne. Lignes offertes (prix 0) exclues.
-  IF v_reseller_id IS NOT NULL THEN
-    SELECT r.name INTO v_reseller_name
-    FROM public.resellers r
-    WHERE r.id = v_reseller_id AND r.business_id = v_business_id;
-
-    IF FOUND THEN
-      SELECT p.name || ' - ' || (v->>'name')
-        INTO v_vname
-      FROM jsonb_array_elements(COALESCE(order_data->'items', '[]'::JSONB)) AS it
-      JOIN public.products p
-        ON p.id = NULLIF(it->>'product_id', '')::UUID
-      CROSS JOIN LATERAL jsonb_array_elements(
-        CASE WHEN jsonb_typeof(p.variants) = 'array' THEN p.variants ELSE '[]'::JSONB END
-      ) AS v
-      WHERE NULLIF(it->>'variant_id', '') IS NOT NULL
-        AND v->>'id' = it->>'variant_id'
-        AND COALESCE((it->>'price')::NUMERIC, 0) > 0
-        AND NOT public.reseller_variant_allowed(v_reseller_id, p.id, v->>'name')
-      LIMIT 1;
-
-      IF v_vname IS NOT NULL THEN
-        RAISE EXCEPTION 'VARIANTE_NON_PROPOSEE: % (revendeur %)', v_vname, v_reseller_name
-          USING ERRCODE = 'check_violation';
-      END IF;
-    END IF;
-  END IF;
-
   v_pay_method   := order_data->'payment'->>'method';
   v_pay_amount   := (order_data->'payment'->>'amount')::NUMERIC;
   v_hotel_res_id := NULLIF(order_data->>'hotel_reservation_id', '')::UUID;
@@ -222,6 +203,62 @@ BEGIN
     IF FOUND THEN
       SELECT to_jsonb(o.*) INTO v_order FROM orders o WHERE o.id = v_order_id;
       RETURN v_order;
+    END IF;
+  END IF;
+
+  -- ── Revendeur et variantes proposées (migration 190) ───────────────────────
+  -- Placé APRÈS le contrôle d'idempotence : une vente hors ligne déjà reçue
+  -- (réponse perdue) est renvoyée telle quelle au rejeu, même si les règles
+  -- du revendeur ont changé entre-temps.
+  IF v_reseller_id IS NOT NULL THEN
+    -- Le revendeur doit appartenir à l'établissement de la commande.
+    SELECT r.name INTO v_reseller_name
+    FROM public.resellers r
+    WHERE r.id = v_reseller_id AND r.business_id = v_business_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'REVENDEUR_INVALIDE: %', v_reseller_id
+        USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- Ligne payante sur une variante non proposée (règle générale + exceptions
+    -- produit, cf. reseller_variant_allowed). Lignes offertes (prix 0) exclues.
+    SELECT p.name || ' - ' || (v->>'name')
+      INTO v_vname
+    FROM jsonb_array_elements(COALESCE(order_data->'items', '[]'::JSONB)) AS it
+    JOIN public.products p
+      ON p.id = NULLIF(it->>'product_id', '')::UUID
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(p.variants) = 'array' THEN p.variants ELSE '[]'::JSONB END
+    ) AS v
+    WHERE NULLIF(it->>'variant_id', '') IS NOT NULL
+      AND v->>'id' = it->>'variant_id'
+      AND COALESCE((it->>'price')::NUMERIC, 0) > 0
+      AND NOT public.reseller_variant_allowed(v_reseller_id, p.id, v->>'name')
+    LIMIT 1;
+
+    -- Ligne payante SANS variante sur un produit à variantes dont aucune
+    -- n'est proposée (même règle que productSellableTo côté client).
+    IF v_vname IS NULL THEN
+      SELECT p.name
+        INTO v_vname
+      FROM jsonb_array_elements(COALESCE(order_data->'items', '[]'::JSONB)) AS it
+      JOIN public.products p
+        ON p.id = NULLIF(it->>'product_id', '')::UUID
+      WHERE NULLIF(it->>'variant_id', '') IS NULL
+        AND COALESCE((it->>'price')::NUMERIC, 0) > 0
+        AND jsonb_typeof(p.variants) = 'array'
+        AND jsonb_array_length(p.variants) > 0
+        AND NOT EXISTS (
+          SELECT 1 FROM jsonb_array_elements(p.variants) v
+          WHERE public.reseller_variant_allowed(v_reseller_id, p.id, v->>'name')
+        )
+      LIMIT 1;
+    END IF;
+
+    IF v_vname IS NOT NULL THEN
+      RAISE EXCEPTION 'VARIANTE_NON_PROPOSEE: % (revendeur %)', v_vname, v_reseller_name
+        USING ERRCODE = 'check_violation';
     END IF;
   END IF;
 
@@ -551,8 +588,18 @@ BEGIN
 END;
 $$;
 
+-- Deux triggers : la clause WHEN (qui écarte, sans appeler la fonction, les
+-- UPDATE où variants ne change pas réellement) ne peut pas citer NEW sur un
+-- trigger qui couvre aussi DELETE.
 DROP TRIGGER IF EXISTS trg_products_reseller_variant_rules ON public.products;
 CREATE TRIGGER trg_products_reseller_variant_rules
-  AFTER UPDATE OF variants OR DELETE ON public.products
+  AFTER UPDATE OF variants ON public.products
+  FOR EACH ROW
+  WHEN (OLD.variants IS DISTINCT FROM NEW.variants)
+  EXECUTE FUNCTION public.sync_reseller_variant_rules();
+
+DROP TRIGGER IF EXISTS trg_products_reseller_variant_rules_del ON public.products;
+CREATE TRIGGER trg_products_reseller_variant_rules_del
+  AFTER DELETE ON public.products
   FOR EACH ROW
   EXECUTE FUNCTION public.sync_reseller_variant_rules();
