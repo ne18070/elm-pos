@@ -8,55 +8,6 @@ import { q } from './q';
 
 export type ResellerType = 'gros' | 'demi_gros' | 'detaillant';
 
-/** Types de prix portés par un produit : detail → products.price, gros → products.wholesale_price. */
-export type PriceType = 'detail' | 'gros';
-
-export const PRICE_TYPES: { key: PriceType; label: string }[] = [
-  { key: 'gros',   label: 'Prix de gros' },
-  { key: 'detail', label: 'Prix détail' },
-];
-
-export const ALL_PRICE_TYPES: PriceType[] = PRICE_TYPES.map((t) => t.key);
-
-/** Types de prix activés pour un revendeur (tous si non renseigné — avant migration 190). */
-export function resellerPriceTypes(r: Pick<Reseller, 'allowed_price_types'> | null | undefined): PriceType[] {
-  const list = (r?.allowed_price_types ?? []).filter((t): t is PriceType => ALL_PRICE_TYPES.includes(t as PriceType));
-  return list.length > 0 ? list : ALL_PRICE_TYPES;
-}
-
-/** Prix disponibles d'un produit pour un revendeur, dans l'ordre de priorité (gros puis détail). */
-export function productPricesFor(
-  product: { price: number; wholesale_price?: number | null },
-  allowed: PriceType[],
-): { type: PriceType; label: string; value: number }[] {
-  const out: { type: PriceType; label: string; value: number }[] = [];
-  for (const t of PRICE_TYPES) {
-    if (!allowed.includes(t.key)) continue;
-    const value = t.key === 'gros' ? product.wholesale_price : product.price;
-    if (value == null) continue;
-    out.push({ type: t.key, label: t.label, value });
-  }
-  return out;
-}
-
-/**
- * Retrouve le type de prix d'un P.U. déjà présent (brouillon antérieur, commande
- * reprise) : celui dont la valeur (+ modificateur de variante) correspond. Si
- * gros et détail sont égaux, un type autorisé est préféré. `undefined` = prix
- * saisi / négocié, qui ne correspond à aucun prix produit.
- */
-export function inferPriceType(
-  unitPrice: number,
-  product: { price: number; wholesale_price?: number | null },
-  priceModifier: number,
-  allowed: PriceType[],
-): PriceType | undefined {
-  const matches = productPricesFor(product, ALL_PRICE_TYPES)
-    .filter((p) => Math.abs(p.value + priceModifier - unitPrice) < 0.005)
-    .map((p) => p.type);
-  return matches.find((t) => allowed.includes(t)) ?? matches[0];
-}
-
 export interface Reseller {
   id: string;
   business_id: string;
@@ -69,9 +20,116 @@ export interface Reseller {
   type: ResellerType;
   chef_id?: string | null;
   is_active: boolean;
-  /** Types de prix produit proposés à ce revendeur (migration 190). */
-  allowed_price_types?: PriceType[];
+  /** Variantes NON proposées à ce revendeur — noms normalisés (variantKey), migration 191. */
+  disabled_variants?: string[];
+  /** Exceptions par produit, prioritaires sur disabled_variants (migration 191). */
+  variant_overrides?: VariantOverrides;
   created_at: string;
+}
+
+// --- Variantes autorisées par revendeur ----------------------------------------
+
+/** Clé de comparaison d'un nom de variante : « Pièce », « piece », « PIÈCE » → « piece ». */
+export function variantKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+/** Exceptions par produit : product_id → (clé de variante → proposée ?). */
+export type VariantOverrides = Record<string, Record<string, boolean>>;
+
+type VariantRules = Pick<Reseller, 'disabled_variants' | 'variant_overrides'> | null | undefined;
+
+/** Règle générale (par nom), sans tenir compte des exceptions produit. */
+export function isVariantAllowedGlobally(reseller: VariantRules, variantName: string): boolean {
+  const off = reseller?.disabled_variants;
+  return !off || off.length === 0 || !off.includes(variantKey(variantName));
+}
+
+/** Exception posée sur ce produit pour cette variante (undefined = aucune). */
+export function variantOverride(reseller: VariantRules, productId: string, variantName: string): boolean | undefined {
+  const v = reseller?.variant_overrides?.[productId]?.[variantKey(variantName)];
+  return typeof v === 'boolean' ? v : undefined;
+}
+
+/**
+ * La variante est-elle proposée à ce revendeur sur ce produit ? L'exception
+ * produit l'emporte sur la règle générale. Sans revendeur : oui.
+ */
+export function isVariantAllowed(reseller: VariantRules, productId: string, variantName: string): boolean {
+  return variantOverride(reseller, productId, variantName) ?? isVariantAllowedGlobally(reseller, variantName);
+}
+
+/** Variantes d'un produit proposées à ce revendeur. */
+export function allowedVariants<V extends { name: string }>(
+  reseller: VariantRules,
+  product: { id: string; variants?: V[] | null },
+): V[] {
+  return (product.variants ?? []).filter((v) => isVariantAllowed(reseller, product.id, v.name));
+}
+
+/**
+ * Le produit peut-il être vendu à ce revendeur ? Faux seulement s'il a des
+ * variantes et qu'elles sont toutes désactivées.
+ */
+export function productSellableTo(
+  reseller: VariantRules,
+  product: { id: string; variants?: { name: string }[] | null },
+): boolean {
+  const vs = product.variants ?? [];
+  return vs.length === 0 || allowedVariants(reseller, product).length > 0;
+}
+
+/**
+ * Pose (ou retire) l'exception d'une variante sur un produit : un état égal à
+ * la règle générale supprime l'exception, pour garder la liste minimale.
+ */
+export function setVariantOverride(
+  reseller: Pick<Reseller, 'disabled_variants'> & { variant_overrides: VariantOverrides },
+  productId: string,
+  variantName: string,
+  allowed: boolean,
+): VariantOverrides {
+  const key = variantKey(variantName);
+  const next: VariantOverrides = { ...reseller.variant_overrides };
+  const forProduct = { ...(next[productId] ?? {}) };
+  if (allowed === isVariantAllowedGlobally(reseller, variantName)) delete forProduct[key];
+  else forProduct[key] = allowed;
+  if (Object.keys(forProduct).length === 0) delete next[productId];
+  else next[productId] = forProduct;
+  return next;
+}
+
+/**
+ * Noms de variantes distincts du catalogue (libellé le plus fréquent par clé),
+ * avec le nombre de produits qui les portent — pour l'écran de réglage.
+ */
+export function catalogVariantNames(
+  products: { variants?: { name: string }[] | null }[],
+): { key: string; label: string; count: number }[] {
+  const byKey = new Map<string, { labels: Map<string, number>; count: number }>();
+  for (const p of products) {
+    const seen = new Set<string>();
+    for (const v of p.variants ?? []) {
+      if (!v.name?.trim()) continue;
+      const key = variantKey(v.name);
+      const e = byKey.get(key) ?? { labels: new Map(), count: 0 };
+      e.labels.set(v.name.trim(), (e.labels.get(v.name.trim()) ?? 0) + 1);
+      if (!seen.has(key)) { e.count++; seen.add(key); }
+      byKey.set(key, e);
+    }
+  }
+  return [...byKey.entries()]
+    .map(([key, e]) => ({
+      key,
+      label: [...e.labels.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      count: e.count,
+    }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'fr'));
 }
 
 export interface ResellerClient {

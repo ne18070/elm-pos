@@ -5,10 +5,12 @@ import { useProducts } from '@/hooks/useProducts';
 import { useCartStore } from '@/store/cart';
 import { useNotificationStore } from '@/store/notifications';
 import { formatCurrency } from '@/lib/utils';
-import { resellerBasePrice } from '@/lib/reseller-pricing';
 import { useAuthStore } from '@/store/auth';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { VariantPicker } from './VariantPicker';
+import { allowedVariants } from '@services/supabase/resellers';
+import { resellerBasePrice } from '@/lib/reseller-pricing';
+import type { WholesaleContext } from './WholesaleSelector';
 import type { Product, ProductVariant } from '@pos-types';
 
 interface ProductGridProps {
@@ -24,8 +26,12 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
   const { products, loading, error } = useProducts(businessId, true);
   const { business } = useAuthStore();
   const { syncProductStock, items: cartItems, addItem, wholesaleCtx } = useCartStore();
-  // Vente revendeur : prix réellement appliqué (gros / détail). null = aucun prix autorisé.
-  const unitPriceOf = (product: Product) => resellerBasePrice(wholesaleCtx, product.id, product.price);
+  // Vente revendeur : prix appliqué et variantes proposées à ce revendeur.
+  const ctx = wholesaleCtx as WholesaleContext | null;
+  const basePriceOf = (p: Product) => resellerBasePrice(ctx, p.id, p.price);
+  const shownVariants = (p: Product) => (ctx ? allowedVariants(ctx.reseller, p) : p.variants ?? []);
+  /** Produit à variantes dont aucune n'est proposée au revendeur actif. */
+  const noVariantFor = (p: Product) => (p.variants?.length ?? 0) > 0 && shownVariants(p).length === 0;
   const { warning, error: notifError } = useNotificationStore();
 
   // Point 8: Handle loading error
@@ -66,8 +72,8 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
   });
 
   function handleSelect(product: Product) {
-    if (unitPriceOf(product) == null) {
-      warning(`« ${product.name} » n'a pas de prix de gros — seul le prix de gros est autorisé pour ${wholesaleCtx?.reseller?.name ?? 'ce revendeur'}.`);
+    if (noVariantFor(product)) {
+      warning(`Aucune variante de « ${product.name} » n'est proposée à ${ctx?.reseller.name ?? 'ce revendeur'}.`);
       return;
     }
     // Produit avec variantes —ouvrir le picker
@@ -175,7 +181,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
         {filtered.map((product) => {
           const state = stockState(product);
           const label = stockLabel(product);
-          const disabled = state === 'out';
+          const disabled = state === 'out' || noVariantFor(product);
           const inCart = qtyMap[product.id] || 0;
 
           return (
@@ -221,11 +227,13 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
               {/* Prix + stock */}
               <div className="flex items-center justify-between mt-auto">
                 <div>
-                  <PriceTag price={unitPriceOf(product)} currency={business?.currency} />
-                  {product.variants?.length > 0 && (
+                  <span className="text-content-brand font-bold text-sm">
+                    {formatCurrency(basePriceOf(product), business?.currency)}
+                  </span>
+                  {shownVariants(product).length > 0 && (
                     <p className="text-[10px] text-content-primary flex items-center gap-0.5 mt-0.5">
                       <ChevronDown className="w-3 h-3" />
-                      {product.variants.length} variante{product.variants.length > 1 ? 's' : ''}
+                      {shownVariants(product).length} variante{shownVariants(product).length > 1 ? 's' : ''}
                     </p>
                   )}
                 </div>
@@ -243,7 +251,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
       </div>
       {pickerProduct && (
         <VariantPicker
-          product={{ ...pickerProduct, price: unitPriceOf(pickerProduct) ?? pickerProduct.price }}
+          product={{ ...pickerProduct, price: basePriceOf(pickerProduct), variants: shownVariants(pickerProduct) }}
           currency={business?.currency}
           consumedInCart={consumedMap[pickerProduct.id] || 0}
           onSelect={(variant) => addDirect(pickerProduct, variant)}
@@ -261,7 +269,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
       {filtered.map((product) => {
         const state = stockState(product);
         const label = stockLabel(product);
-        const disabled = state === 'out';
+        const disabled = state === 'out' || noVariantFor(product);
         const inCart = qtyMap[product.id] || 0;
 
         return (
@@ -311,19 +319,21 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
             {/* Prix + bouton ajouter */}
             <div className="flex items-center gap-3 shrink-0">
               <div className="text-right">
-                <PriceTag price={unitPriceOf(product)} currency={business?.currency} />
-                {product.variants?.length > 0 && (
+                <span className="text-content-brand font-bold text-sm">
+                  {formatCurrency(basePriceOf(product), business?.currency)}
+                </span>
+                {shownVariants(product).length > 0 && (
                   <p className="text-[10px] text-content-primary">
-                    {product.variants.length} variante{product.variants.length > 1 ? 's' : ''}
+                    {shownVariants(product).length} variante{shownVariants(product).length > 1 ? 's' : ''}
                   </p>
                 )}
               </div>
               {!disabled && (
                 <div className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors
-                                ${product.variants?.length > 0
+                                ${shownVariants(product).length > 0
                                   ? 'bg-amber-600 group-hover:bg-amber-500'
                                   : 'bg-brand-600 group-hover:bg-brand-500'}`}>
-                  {product.variants?.length > 0
+                  {shownVariants(product).length > 0
                     ? <ChevronDown className="w-4 h-4 text-content-primary" />
                     : <Plus className="w-4 h-4 text-content-primary" />}
                 </div>
@@ -335,7 +345,7 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
     </div>
     {pickerProduct && (
       <VariantPicker
-        product={pickerProduct}
+        product={{ ...pickerProduct, price: basePriceOf(pickerProduct), variants: shownVariants(pickerProduct) }}
         currency={business?.currency}
         consumedInCart={consumedMap[pickerProduct.id] || 0}
         onSelect={(variant) => addDirect(pickerProduct, variant)}
@@ -347,11 +357,3 @@ export function ProductGrid({ businessId, categoryId, search, view, onSelect }: 
 }
 
 
-
-/** Prix affiché sur une tuile produit (null = aucun prix autorisé pour le revendeur actif). */
-function PriceTag({ price, currency }: { price: number | null; currency?: string }) {
-  if (price == null) {
-    return <span className="text-status-warning font-medium text-xs">Pas de prix de gros</span>;
-  }
-  return <span className="text-content-brand font-bold text-sm">{formatCurrency(price, currency)}</span>;
-}

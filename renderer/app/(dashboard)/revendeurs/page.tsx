@@ -2,16 +2,16 @@
 import { confirmAsync } from '@/components/shared/ConfirmDialog';
 import { toUserError } from '@/lib/user-error';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import {
   Plus, Search, Phone, MapPin, Users, Pencil, Trash2,
   ChevronRight, Check, Gift, Store, Upload, Loader2, Crown, Printer, X,
 } from 'lucide-react';
-import type { ResellerType, PriceType } from '@services/supabase/resellers';
-import { PRICE_TYPES, ALL_PRICE_TYPES, resellerPriceTypes, productPricesFor } from '@services/supabase/resellers';
+import type { ResellerType } from '@services/supabase/resellers';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { ImportModal } from '@/components/resellers/ImportModal';
+import { VariantExceptions } from '@/components/resellers/VariantExceptions';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
@@ -21,7 +21,9 @@ import {
   getResellerClients, createResellerClient, updateResellerClient, deleteResellerClient,
   getBusinessResellerClients, linkResellerClient, unlinkResellerClient,
   getResellerOffers, createResellerOffer, updateResellerOffer, deleteResellerOffer,
+  catalogVariantNames,
 } from '@services/supabase/resellers';
+import type { VariantOverrides } from '@services/supabase/resellers';
 import { supabase } from '@/lib/supabase';
 import type { Reseller, ResellerClient, ResellerOffer } from '@services/supabase/resellers';
 import type { Product } from '@pos-types';
@@ -59,13 +61,7 @@ function BonLivraisonModal({ reseller, products, business, onClose }: {
   function onProductChange(id: string, productId: string) {
     const product = products.find(p => p.id === productId);
     setLines(ls => ls.map(l => l._id === id
-      ? {
-          ...l,
-          product_id: productId,
-          price: product
-            ? String(productPricesFor(product as Product & { wholesale_price?: number | null }, resellerPriceTypes(reseller))[0]?.value ?? product.price ?? '')
-            : l.price,
-        }
+      ? { ...l, product_id: productId, price: product ? String((product as any).wholesale_price ?? product.price ?? '') : l.price }
       : l
     ));
   }
@@ -228,6 +224,9 @@ export default function RevendeursPage() {
   const [businessClients, setBusinessClients] = useState<ResellerClient[]>([]);
   const [offers, setOffers]         = useState<ResellerOffer[]>([]);
   const [products, setProducts]     = useState<Product[]>([]);
+  // Variantes du catalogue (Pièce / Paquet / Carton…), activables par revendeur.
+  const catalogVariants = useMemo(() => catalogVariantNames(products), [products]);
+  const variantLabels = useMemo(() => new Map(catalogVariants.map((v) => [v.key, v.label])), [catalogVariants]);
   const [panel, setPanel]           = useState<Panel>(null);
   const [importType, setImportType] = useState<'resellers' | 'clients' | null>(null);
   const [clientSearch, setClientSearch] = useState('');
@@ -244,8 +243,8 @@ export default function RevendeursPage() {
   const [rForm, setRForm] = useState<{
     name: string; phone: string; email: string; address: string;
     zone: string; notes: string; type: ResellerType; chef_id: string; is_active: boolean;
-    allowed_price_types: PriceType[];
-  }>({ name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, allowed_price_types: ALL_PRICE_TYPES });
+    disabled_variants: string[]; variant_overrides: VariantOverrides;
+  }>({ name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, disabled_variants: [], variant_overrides: {} });
   const [cForm, setCForm] = useState({ name: '', phone: '', address: '' });
   const [cMode, setCMode] = useState<'search' | 'new'>('search');
   const [pickedClientId, setPickedClientId] = useState<string | null>(null);
@@ -289,7 +288,7 @@ export default function RevendeursPage() {
     if (!business) return;
     const { data } = await supabase
       .from('products')
-      .select('id, name, price, wholesale_price, unit')
+      .select('id, name, price, wholesale_price, unit, variants')
       .eq('business_id', business.id)
       .eq('is_active', true)
       .order('name');
@@ -300,27 +299,27 @@ export default function RevendeursPage() {
 
   function openResellerPanel(item: Reseller | null) {
     setRForm(item
-      ? { name: item.name, phone: item.phone ?? '', email: item.email ?? '', address: item.address ?? '', zone: item.zone ?? '', notes: item.notes ?? '', type: item.type ?? 'gros', chef_id: item.chef_id ?? '', is_active: item.is_active, allowed_price_types: resellerPriceTypes(item) }
-      : { name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, allowed_price_types: ALL_PRICE_TYPES }
+      ? { name: item.name, phone: item.phone ?? '', email: item.email ?? '', address: item.address ?? '', zone: item.zone ?? '', notes: item.notes ?? '', type: item.type ?? 'gros', chef_id: item.chef_id ?? '', is_active: item.is_active, disabled_variants: item.disabled_variants ?? [], variant_overrides: item.variant_overrides ?? {} }
+      : { name: '', phone: '', email: '', address: '', zone: '', notes: '', type: 'gros', chef_id: '', is_active: true, disabled_variants: [], variant_overrides: {} }
     );
     setPanel({ type: 'reseller', item });
   }
 
   async function saveReseller() {
-    if (!business || !rForm.name.trim() || rForm.allowed_price_types.length === 0) return;
+    if (!business || !rForm.name.trim()) return;
     setSaving(true);
     try {
-      const { allowed_price_types, ...rest } = rForm;
-      const payload: Omit<Reseller, 'id' | 'business_id' | 'created_at'> ={ ...rest, chef_id: rForm.chef_id || null };
-      // allowed_price_types n'est envoyé que s'il change quelque chose : tant
-      // que les deux prix restent activés (défaut SQL), l'enregistrement ne
-      // dépend pas de la colonne — une fiche reste modifiable même si la
-      // migration 190 n'est pas encore passée.
-      const isAll = ALL_PRICE_TYPES.every((t) => allowed_price_types.includes(t));
-      const storedIsAll = panel?.type === 'reseller' && panel.item
-        ? ALL_PRICE_TYPES.every((t) => resellerPriceTypes(panel.item).includes(t))
-        : true;
-      if (!(isAll && storedIsAll)) payload.allowed_price_types = allowed_price_types;
+      const { disabled_variants, variant_overrides, ...rest } = rForm;
+      const payload: Omit<Reseller, 'id' | 'business_id' | 'created_at'> = { ...rest, chef_id: rForm.chef_id || null };
+      // N'envoyer la colonne (migration 191) que si elle porte quelque chose :
+      // une fiche reste modifiable tant que la migration n'est pas passée.
+      const stored = panel?.type === 'reseller' && panel.item ? panel.item.disabled_variants ?? [] : [];
+      if (disabled_variants.length > 0 || stored.length > 0) payload.disabled_variants = disabled_variants;
+      // Idem pour les exceptions par produit (migration 191).
+      const storedOverrides = panel?.type === 'reseller' && panel.item ? panel.item.variant_overrides ?? {} : {};
+      if (Object.keys(variant_overrides).length > 0 || Object.keys(storedOverrides).length > 0) {
+        payload.variant_overrides = variant_overrides;
+      }
       if (panel?.type === 'reseller' && panel.item) {
         const updated = await updateReseller(panel.item.id, payload);
         setResellers((prev) => prev.map((r) => r.id === updated.id ? updated : r));
@@ -668,14 +667,22 @@ export default function RevendeursPage() {
                         <Crown className="w-3.5 h-3.5" />Chef : {resellers.find((r) => r.id === selected.chef_id)?.name ?? '—'}
                       </p>
                     )}
-                    <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                      <span className="text-xs text-content-muted">Prix autorisés :</span>
-                      {PRICE_TYPES.filter((t) => resellerPriceTypes(selected).includes(t.key)).map((t) => (
-                        <span key={t.key} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-badge-brand text-content-brand">
-                          {t.label}
-                        </span>
-                      ))}
-                    </div>
+                    {(selected.disabled_variants?.length ?? 0) > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <span className="text-xs text-content-muted">Variantes non proposées :</span>
+                        {selected.disabled_variants!.map((k) => (
+                          <span key={k} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-badge-warning text-status-warning">
+                            {variantLabels.get(k) ?? k}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {Object.keys(selected.variant_overrides ?? {}).length > 0 && (
+                      <p className="text-xs text-content-muted pt-1">
+                        Exceptions sur {Object.keys(selected.variant_overrides!).length} produit
+                        {Object.keys(selected.variant_overrides!).length > 1 ? 's' : ''}
+                      </p>
+                    )}
                     {selected.notes && <p className="text-sm text-content-muted italic mt-1">{selected.notes}</p>}
                   </div>
                   <div className="flex gap-2 shrink-0">
@@ -885,41 +892,51 @@ export default function RevendeursPage() {
             </div>
           </div>
 
-          {/* Types de prix autorisés */}
-          <div>
-            <label className="label">Prix autorisés <span className="text-status-error">*</span></label>
-            <p className="text-xs text-content-muted mb-2">
-              Seuls les prix activés seront proposés lors d'une commande pour ce revendeur.
-            </p>
-            <div className="space-y-2">
-              {PRICE_TYPES.map((t) => {
-                const on = rForm.allowed_price_types.includes(t.key);
-                const isLast = on && rForm.allowed_price_types.length === 1;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    role="switch"
-                    aria-checked={on}
-                    disabled={isLast}
-                    title={isLast ? 'Au moins un prix doit rester activé' : undefined}
-                    onClick={() => setRForm((f) => ({
-                      ...f,
-                      allowed_price_types: on
-                        ? f.allowed_price_types.filter((x) => x !== t.key)
-                        : ALL_PRICE_TYPES.filter((x) => x === t.key || f.allowed_price_types.includes(x)),
-                    }))}
-                    className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 rounded-xl border border-surface-border hover:bg-surface-hover transition-colors disabled:cursor-not-allowed"
-                  >
-                    <span className="text-sm text-content-primary">{t.label}</span>
-                    <span className={`w-10 h-6 rounded-full transition-colors shrink-0 ${on ? 'bg-brand-600' : 'bg-surface-input'} ${isLast ? 'opacity-60' : ''}`}>
-                      <span className={`block w-4 h-4 bg-surface-card ring-1 ring-surface-border rounded-full shadow mt-1 transition-transform ${on ? 'translate-x-5' : 'translate-x-1'}`} />
-                    </span>
-                  </button>
-                );
-              })}
+          {catalogVariants.length > 0 && (
+            <div>
+              <label className="label">Variantes proposées</label>
+              <p className="text-xs text-content-muted mb-2">
+                Une variante désactivée n'est plus proposée à ce revendeur, sur tous les produits.
+              </p>
+              <div className="space-y-2">
+                {catalogVariants.map((v) => {
+                  const on = !rForm.disabled_variants.includes(v.key);
+                  return (
+                    <button
+                      key={v.key}
+                      type="button"
+                      role="switch"
+                      aria-checked={on}
+                      onClick={() => setRForm((f) => ({
+                        ...f,
+                        disabled_variants: on
+                          ? [...f.disabled_variants, v.key]
+                          : f.disabled_variants.filter((k) => k !== v.key),
+                      }))}
+                      className="w-full min-h-[44px] flex items-center justify-between gap-3 px-3 rounded-xl border border-surface-border hover:bg-surface-hover transition-colors"
+                    >
+                      <span className="text-sm text-content-primary text-left">
+                        {v.label}
+                        <span className="ml-2 text-xs text-content-muted">
+                          {v.count} produit{v.count > 1 ? 's' : ''}
+                        </span>
+                      </span>
+                      <span className={`w-10 h-6 rounded-full transition-colors shrink-0 ${on ? 'bg-brand-600' : 'bg-surface-input'}`}>
+                        <span className={`block w-4 h-4 bg-surface-card ring-1 ring-surface-border rounded-full shadow mt-1 transition-transform ${on ? 'translate-x-5' : 'translate-x-1'}`} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
+
+          <VariantExceptions
+            products={products}
+            disabledVariants={rForm.disabled_variants}
+            overrides={rForm.variant_overrides}
+            onChange={(variant_overrides) => setRForm((f) => ({ ...f, variant_overrides }))}
+          />
 
           <div>
             <label className="label">Zone</label>

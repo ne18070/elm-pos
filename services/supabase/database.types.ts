@@ -4634,10 +4634,10 @@ export type Database = {
       resellers: {
         Row: {
           address: string | null
-          allowed_price_types: string[]
           business_id: string
           chef_id: string | null
           created_at: string
+          disabled_variants: string[]
           email: string | null
           id: string
           is_active: boolean
@@ -4645,14 +4645,15 @@ export type Database = {
           notes: string | null
           phone: string | null
           type: string
+          variant_overrides: Json
           zone: string | null
         }
         Insert: {
           address?: string | null
-          allowed_price_types?: string[]
           business_id: string
           chef_id?: string | null
           created_at?: string
+          disabled_variants?: string[]
           email?: string | null
           id?: string
           is_active?: boolean
@@ -4660,14 +4661,15 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           type?: string
+          variant_overrides?: Json
           zone?: string | null
         }
         Update: {
           address?: string | null
-          allowed_price_types?: string[]
           business_id?: string
           chef_id?: string | null
           created_at?: string
+          disabled_variants?: string[]
           email?: string | null
           id?: string
           is_active?: boolean
@@ -4675,6 +4677,7 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           type?: string
+          variant_overrides?: Json
           zone?: string | null
         }
         Relationships: [

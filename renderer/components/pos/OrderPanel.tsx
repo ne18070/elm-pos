@@ -477,8 +477,7 @@ export function OrderPanel({
           <div className="mx-4 mb-2 px-3 py-2 rounded-xl bg-badge-warning border border-status-warning flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-status-warning flex items-center gap-1">
-                <Store className="w-3 h-3" />
-                {wholesaleCtx.priceMode === 'detail' ? 'Prix détail' : 'Prix de gros'} — {wholesaleCtx.reseller.name}
+                <Store className="w-3 h-3" /> Prix de gros —{wholesaleCtx.reseller.name}
               </p>
               {wholesaleCtx.client && (
                 <p className="text-xs text-content-secondary truncate">Client : {wholesaleCtx.client.name}</p>

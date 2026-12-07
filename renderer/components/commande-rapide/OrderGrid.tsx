@@ -6,14 +6,14 @@ import type { QuickProductInput, QuickVariant, QuickLine } from '@/store/quickOr
 import { useQuickOrderStore } from '@/store/quickOrder';
 import { useNotificationStore } from '@/store/notifications';
 import { formatCurrency, cn } from '@/lib/utils';
-import { productPricesFor } from '@services/supabase/resellers';
-import type { PriceType } from '@services/supabase/resellers';
+import { allowedVariants, isVariantAllowed, productSellableTo } from '@services/supabase/resellers';
+import type { Reseller } from '@services/supabase/resellers';
 
 interface Props {
   products: QuickProductInput[];
   currency: string;
-  /** Types de prix activés pour le revendeur sélectionné — seuls ceux-ci sont proposés. */
-  priceTypes: PriceType[];
+  /** Revendeur sélectionné — seules ses variantes activées sont proposées. */
+  reseller: Pick<Reseller, 'name' | 'disabled_variants' | 'variant_overrides'>;
   /** Classes de visibilité posées par la page (volets mobile) — doit contenir `flex` ou `hidden`. */
   className?: string;
 }
@@ -66,13 +66,12 @@ function NumCell({
   );
 }
 
-export function OrderGrid({ products, currency, priceTypes, className = 'flex' }: Props) {
+export function OrderGrid({ products, currency, reseller, className = 'flex' }: Props) {
   const lines = useQuickOrderStore((s) => s.lines);
   const addProduct = useQuickOrderStore((s) => s.addProduct);
   const setQty = useQuickOrderStore((s) => s.setQty);
   const setUnitPrice = useQuickOrderStore((s) => s.setUnitPrice);
   const removeLine = useQuickOrderStore((s) => s.removeLine);
-  const setLinePriceType = useQuickOrderStore((s) => s.setLinePriceType);
   const { warning } = useNotificationStore();
 
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -105,14 +104,6 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
 
   const fmt = (n: number) => formatCurrency(n, currency);
 
-  /** Prix autorisés pour ce revendeur sur un produit (le premier = prix par défaut). */
-  const pricesOf = useCallback(
-    (p: QuickProductInput) => productPricesFor(p, priceTypes),
-    [priceTypes],
-  );
-  const noPriceMsg = (p: QuickProductInput) =>
-    `« ${p.name} » n'a aucun prix activé pour ce revendeur (${priceTypes.map((t) => (t === 'gros' ? 'gros' : 'détail')).join(', ')}).`;
-
   /** Unités de stock déjà consommées pour un produit, hors une ligne donnée. */
   const consumedFor = useCallback(
     (productId: string, exceptLineId?: string) =>
@@ -137,41 +128,44 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
     return `Stock insuffisant — ${Math.max(0, left)} ${product.unit ?? 'unité(s)'} disponible${left > 1 ? 's' : ''}.`;
   };
 
+  /** Variantes du produit proposées au revendeur. */
+  const variantsOf = (p: QuickProductInput) => allowedVariants(reseller, p);
+
   const resetSearch = () => { closeSearch(); searchRef.current?.focus(); };
 
   const pickProduct = useCallback(
     (p: QuickProductInput | undefined) => {
       if (!p) return;
-      const [price] = pricesOf(p);
-      if (!price) { warning(noPriceMsg(p)); return; }
+      if (!productSellableTo(reseller, p)) {
+        warning(`Aucune variante de « ${p.name} » n'est proposée à ${reseller.name}.`);
+        return;
+      }
       if (p.variants && p.variants.length > 0) { setVariantOf(p); setHi(0); return; }
       const consumption = 1;
       const existing = lines.find((l) => l.product_id === p.id && !l.variant_id && !l.is_gift);
       const nextQty = (existing?.qty ?? 0) + 1;
       if (!fits(p, nextQty, consumption)) { warning(stockMsg(p)); return; }
-      addProduct(p, undefined, { type: price.type, value: price.value });
+      addProduct(p);
       resetSearch();
     },
-    [lines, addProduct, fits, warning, pricesOf],
+    [lines, addProduct, fits, warning, reseller],
   );
 
   const pickVariant = useCallback(
     (p: QuickProductInput, v: QuickVariant) => {
-      const [price] = pricesOf(p);
-      if (!price) { warning(noPriceMsg(p)); return; }
       const consumption = v.stock_consumption ?? 1;
       const existing = lines.find((l) => l.product_id === p.id && l.variant_id === v.id && !l.is_gift);
       const nextQty = (existing?.qty ?? 0) + 1;
       if (!fits(p, nextQty, consumption)) { warning(stockMsg(p)); return; }
-      addProduct(p, v, { type: price.type, value: price.value });
+      addProduct(p, v);
       resetSearch();
     },
-    [lines, addProduct, fits, warning, pricesOf],
+    [lines, addProduct, fits, warning],
   );
 
   const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (variantOf) {
-      const vs = variantOf.variants ?? [];
+      const vs = variantsOf(variantOf);
       if (e.key === 'ArrowDown') { e.preventDefault(); setHi((i) => Math.min(i + 1, vs.length - 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((i) => Math.max(i - 1, 0)); }
       else if (e.key === 'Enter') { e.preventDefault(); if (vs[hi]) pickVariant(variantOf, vs[hi]); }
@@ -225,7 +219,8 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
           <div className="absolute left-4 right-4 top-full mt-1 z-20 bg-surface-card border border-surface-border rounded-xl shadow-2xl overflow-hidden">
             {matches.map((p, i) => {
               const left = (p.stock ?? 0) - consumedFor(p.id);
-              const prices = pricesOf(p);
+              const nVariants = variantsOf(p).length;
+              const sellable = productSellableTo(reseller, p);
               return (
                 <button
                   key={p.id}
@@ -233,15 +228,17 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
                   onMouseEnter={() => setHi(i)}
                   className={cn(
                     'w-full flex items-center justify-between gap-3 px-3 py-2 text-left',
-                    i === hi ? 'bg-surface-hover' : '',
+                    !sellable ? 'opacity-50' : i === hi ? 'bg-surface-hover' : '',
                   )}
                 >
                   <div className="min-w-0 flex-1">
                     <p className="text-sm text-content-primary truncate">
                       {p.name}
-                      {p.variants && p.variants.length > 0 && (
+                      {!sellable ? (
+                        <span className="ml-2 text-[10px] text-status-warning">Aucune variante proposée</span>
+                      ) : nVariants > 0 && (
                         <span className="ml-2 text-[10px] text-content-muted">
-                          {p.variants.length} variante{p.variants.length > 1 ? 's' : ''}
+                          {nVariants} variante{nVariants > 1 ? 's' : ''}
                         </span>
                       )}
                     </p>
@@ -254,15 +251,10 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
                       )}
                     </p>
                   </div>
-                  <span className="shrink-0 text-xs tabular-nums text-content-muted text-right">
-                    {prices.length === 0 ? (
-                      <span className="text-status-warning">Aucun prix autorisé</span>
-                    ) : (
-                      prices.map((pr, k) => (
-                        <span key={pr.type} className={cn('block', k === 0 ? 'text-content-primary' : 'opacity-60')}>
-                          {pr.type === 'gros' ? 'Gros' : 'Détail'} {fmt(pr.value)}
-                        </span>
-                      ))
+                  <span className="shrink-0 text-xs tabular-nums text-content-muted">
+                    {fmt(p.wholesale_price ?? p.price)}
+                    {p.wholesale_price != null && p.wholesale_price !== p.price && (
+                      <span className="ml-1.5 line-through opacity-50">{fmt(p.price)}</span>
                     )}
                   </span>
                 </button>
@@ -280,9 +272,8 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
             >
               <ChevronLeft className="w-3.5 h-3.5" /> {variantOf.name} — choisir une variante
             </button>
-            {(variantOf.variants ?? []).map((v, i) => {
-              const base = pricesOf(variantOf)[0];
-              const finalPrice = base ? base.value + (v.price_modifier ?? 0) : null;
+            {variantsOf(variantOf).map((v, i) => {
+              const finalPrice = (variantOf.wholesale_price ?? variantOf.price) + (v.price_modifier ?? 0);
               const consumption = v.stock_consumption ?? 1;
               const ok = fits(variantOf, 1, consumption);
               const maxQty = variantOf.track_stock
@@ -291,12 +282,12 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
               return (
                 <button
                   key={v.id}
-                  disabled={!ok || finalPrice == null}
+                  disabled={!ok}
                   onMouseDown={(e) => { e.preventDefault(); pickVariant(variantOf, v); }}
                   onMouseEnter={() => setHi(i)}
                   className={cn(
                     'w-full flex items-center justify-between gap-3 px-3 py-2 text-left',
-                    !ok || finalPrice == null ? 'opacity-40 cursor-not-allowed' : i === hi ? 'bg-surface-hover' : '',
+                    !ok ? 'opacity-40 cursor-not-allowed' : i === hi ? 'bg-surface-hover' : '',
                   )}
                 >
                   <div className="min-w-0 flex-1">
@@ -311,11 +302,7 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
                       )}
                     </p>
                   </div>
-                  {finalPrice == null ? (
-                    <span className="shrink-0 text-xs text-status-warning">Aucun prix autorisé</span>
-                  ) : (
-                    <span className="shrink-0 text-xs tabular-nums text-content-brand font-medium">{fmt(finalPrice)}</span>
-                  )}
+                  <span className="shrink-0 text-xs tabular-nums text-content-brand font-medium">{fmt(finalPrice)}</span>
                 </button>
               );
             })}
@@ -373,28 +360,23 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
                 const over =
                   stock != null && l.qty * consumption + consumedFor(l.product_id, l.id) > stock + 1e-6;
                 const ttc = l.unit_price * l.qty;
-                const linePrices = p ? pricesOf(p) : [];
-                const noPrice = !!p && linePrices.length === 0;
-                // Type courant absent des options (désactivé) → option de repli explicite.
-                const typeListed = !!l.price_type && linePrices.some((x) => x.type === l.price_type);
-                const mod = l.variant_id
-                  ? p?.variants?.find((v) => v.id === l.variant_id)?.price_modifier ?? 0
-                  : 0;
+                const variant = l.variant_id && !l.is_gift ? p?.variants?.find((v) => v.id === l.variant_id) : undefined;
+                const variantOff = !!variant && !isVariantAllowed(reseller, l.product_id, variant.name);
                 return (
                   <tr
                     key={l.id}
                     className={cn(
                       'border-b border-surface-border/60',
-                      over || noPrice ? 'bg-badge-error/40' : 'hover:bg-surface-hover/50',
+                      over || variantOff ? 'bg-badge-error/40' : 'hover:bg-surface-hover/50',
                     )}
                   >
                     <td className="px-2 py-1.5 text-xs text-content-muted tabular-nums align-middle">{idx + 1}</td>
                     <td className="px-2 py-1.5 text-xs text-content-muted align-middle">{l.sku ?? '—'}</td>
                     <td className="px-2 py-1.5 align-middle text-content-primary">
                       {l.name}
-                      {noPrice && (
+                      {variantOff && (
                         <span className="block text-[11px] text-status-error">
-                          Aucun prix autorisé pour ce revendeur — retirez la ligne
+                          Variante non proposée à ce revendeur — retirez la ligne
                         </span>
                       )}
                     </td>
@@ -415,28 +397,11 @@ export function OrderGrid({ products, currency, priceTypes, className = 'flex' }
                         value={l.unit_price}
                         onCommit={(price) => { setUnitPrice(l.id, price); return true; }}
                       />
-                      {linePrices.length > 1 ? (
-                        <select
-                          aria-label="Type de prix"
-                          value={typeListed ? l.price_type : ''}
-                          onChange={(e) => {
-                            const pr = linePrices.find((x) => x.type === e.target.value);
-                            if (pr) setLinePriceType(l.id, pr.type, pr.value, mod);
-                          }}
-                          className="mt-1 w-full min-h-[44px] lg:min-h-0 bg-surface-input text-xs lg:text-[10px] text-content-secondary text-right border border-surface-border focus:border-brand-500 rounded-md px-1 py-0.5 outline-none"
-                        >
-                          {!typeListed && <option value="">Prix saisi</option>}
-                          {linePrices.map((pr) => (
-                            <option key={pr.type} value={pr.type}>
-                              {pr.label} · {fmt(pr.value + mod)}
-                            </option>
-                          ))}
-                        </select>
-                      ) : l.detail_price > 0 && l.detail_price !== l.unit_price && linePrices.some((x) => x.type === 'detail') ? (
+                      {l.detail_price > 0 && l.detail_price !== l.unit_price && (
                         <div className="text-[10px] text-content-muted line-through pr-2 leading-none">
                           {fmt(l.detail_price)}
                         </div>
-                      ) : null}
+                      )}
                     </td>
                     <td className="px-2 py-1.5 text-right align-middle tabular-nums text-content-secondary">
                       {fmt(toHT(ttc))}

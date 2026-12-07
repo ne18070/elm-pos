@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Store, Users, X, Gift, Search, Check, Phone, MapPin, Crown } from 'lucide-react';
 import {
-  getResellers, getResellerClients, getActiveOffersForReseller, resellerPriceTypes,
+  getResellers, getResellerClients, getActiveOffersForReseller, isVariantAllowed,
 } from '@services/supabase/resellers';
 import type { Reseller, ResellerClient, ResellerOffer, ResellerType } from '@services/supabase/resellers';
 import { useCartStore } from '@/store/cart';
@@ -19,8 +19,8 @@ interface WholesaleSelectorProps {
   current: WholesaleContext | null;
 }
 
-/** Contexte revendeur du panier POS. La tarification (ResellerPricing) sert
- *  aussi aux articles ajoutés après coup (cart.addItem). */
+/** Contexte revendeur du panier POS. La tarification et les variantes
+ *  autorisées servent aussi aux articles ajoutés après coup (cart.addItem). */
 export interface WholesaleContext extends ResellerPricing {
   reseller: Reseller;
   client: ResellerClient | null;
@@ -89,11 +89,7 @@ export function WholesaleSelector({ businessId, onClose, onApplied, onReset, cur
     return map;
   }, [filtered]);
 
-  // Prix appliqué : celui activé sur la fiche revendeur. Si les deux le sont,
-  // le type de vendeur tranche (détaillant → détail, sinon gros).
-  const allowedPrices = resellerPriceTypes(selectedReseller);
-  const isDetaillant = !allowedPrices.includes('gros')
-    || (allowedPrices.includes('detail') && selectedReseller?.type === 'detaillant');
+  const isDetaillant = selectedReseller?.type === 'detaillant';
 
   function selectReseller(r: Reseller) {
     setApplyError(null);
@@ -108,14 +104,26 @@ export function WholesaleSelector({ businessId, onClose, onApplied, onReset, cur
 
   async function handleApply() {
     if (!selectedReseller) return;
+    // Articles déjà au panier sur une variante non proposée à ce revendeur.
+    const blocked = [...new Set(
+      useCartStore.getState().items
+        .filter((i) => {
+          if (i.is_free_item || !i.variant_id) return false;
+          const v = i.product?.variants?.find((x) => x.id === i.variant_id);
+          return !!v && !isVariantAllowed(selectedReseller, i.product_id, v.name);
+        })
+        .map((i) => i.name),
+    )];
+    if (blocked.length > 0) {
+      setApplyError(`Variantes non proposées à ${selectedReseller.name} : ${blocked.join(', ')}. Retirez-les du panier.`);
+      return;
+    }
     setApplying(true);
+    setApplyError(null);
     try {
       if (isDetaillant) {
         resetPriceOverrides();
-        onApplied({
-          reseller: selectedReseller, client: selectedClient, offers,
-          priceMode: 'detail', wholesalePrices: {}, detailAllowed: true,
-        });
+        onApplied({ reseller: selectedReseller, client: selectedClient, offers, wholesalePrices: {} });
       } else {
         const { data: products, error } = await supabase
           .from('products')
@@ -131,26 +139,8 @@ export function WholesaleSelector({ businessId, onClose, onApplied, onReset, cur
         }
         const overrides: Record<string, number> = {};
         (products ?? []).forEach((p) => { if (p.wholesale_price != null) overrides[p.id] = p.wholesale_price; });
-        // Prix détail désactivé : un article sans prix de gros n'a aucun prix
-        // autorisé pour ce revendeur — on refuse plutôt que de le vendre au détail.
-        if (!allowedPrices.includes('detail')) {
-          const missing = [...new Set(
-            useCartStore.getState().items
-              .filter((i) => !i.is_free_item && overrides[i.product_id] === undefined)
-              .map((i) => i.product?.name ?? i.name),
-          )];
-          if (missing.length > 0) {
-            setApplyError(
-              `Seul le prix de gros est autorisé pour ${selectedReseller.name}. Sans prix de gros : ${missing.join(', ')}. Retirez ces articles du panier ou renseignez leur prix de gros.`,
-            );
-            return;
-          }
-        }
         applyPriceOverrides(overrides);
-        onApplied({
-          reseller: selectedReseller, client: selectedClient, offers,
-          priceMode: 'gros', wholesalePrices: overrides, detailAllowed: allowedPrices.includes('detail'),
-        });
+        onApplied({ reseller: selectedReseller, client: selectedClient, offers, wholesalePrices: overrides });
       }
     } finally {
       setApplying(false);
