@@ -6,6 +6,8 @@ import 'config.dart';
 import 'data/boutique_repository.dart';
 import 'data/client_account.dart';
 import 'data/local_store.dart';
+import 'data/offline_cache.dart';
+import 'services/crash_reporting.dart';
 import 'services/push_service.dart';
 
 Future<void> main() async {
@@ -16,9 +18,12 @@ Future<void> main() async {
     return;
   }
 
+  // Rapports de plantage en premier : une erreur dès le démarrage est aussi remontée
+  await CrashReporting.init();
+
   await Supabase.initialize(url: AppConfig.supabaseUrl, anonKey: AppConfig.supabaseAnonKey);
 
-  final repository = BoutiqueRepository(Supabase.instance.client);
+  final repository = BoutiqueRepository(Supabase.instance.client, cache: OfflineCache());
   final store = LocalStore();
   // Compte client (code montré au comptoir) — chargé avant les notifications,
   // qui lui transmettent le jeton FCM

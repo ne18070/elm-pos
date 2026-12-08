@@ -12,6 +12,9 @@ import {
   suspendFromDirectory, restoreToDirectory,
   type ContentReport, type DirectorySuspension, type ReportReason,
 } from '@services/supabase/moderation';
+import { countReviewsToModerate } from '@services/supabase/reviews';
+import { ReviewModeration } from './ReviewModeration';
+import { refreshBackofficeCounts } from '@/lib/backoffice-counts';
 
 // Signalements de l'app ELM Boutique (App Store, règle 1.2) : à traiter sous 24 h.
 const SLA_HOURS = 24;
@@ -26,8 +29,8 @@ const REASON_LABEL: Record<ReportReason, string> = {
 
 const TARGET_LABEL = { business: 'Boutique', product: 'Produit', service: 'Prestation' } as const;
 
-type Tab = 'open' | 'suspended' | 'closed';
-const MODERATION_TABS: readonly Tab[] = ['open', 'suspended', 'closed'];
+type Tab = 'open' | 'suspended' | 'closed' | 'reviews';
+const MODERATION_TABS: readonly Tab[] = ['open', 'suspended', 'closed', 'reviews'];
 
 interface BusinessGroup {
   businessId: string;
@@ -60,6 +63,8 @@ export default function ModerationPage() {
   const [tab, setTab] = useUrlTab<Tab>('open', MODERATION_TABS);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmSuspend, setConfirmSuspend] = useState<BusinessGroup | null>(null);
+  // Avis signalés non tranchés + avis retenus avant publication (migrations 194-195)
+  const [reportedReviews, setReportedReviews] = useState(0);
 
   async function load() {
     setLoading(true);
@@ -67,6 +72,7 @@ export default function ModerationPage() {
       const [r, s] = await Promise.all([getContentReports(), getDirectorySuspensions()]);
       setReports(r);
       setSuspensions(s);
+      refreshBackofficeCounts();
     } catch {
       notifError('Impossible de charger les signalements. Réessayez.');
     } finally {
@@ -75,6 +81,7 @@ export default function ModerationPage() {
   }
 
   useEffect(() => { load(); }, []);
+  useEffect(() => { countReviewsToModerate().then(setReportedReviews).catch(() => {}); }, []);
 
   const groups = useMemo<BusinessGroup[]>(() => {
     const byBusiness = new Map<string, ContentReport[]>();
@@ -107,7 +114,8 @@ export default function ModerationPage() {
       : list;
   }, [groups, tab]);
 
-  const counts = {
+  const counts: Record<Tab, number> = {
+    reviews:   reportedReviews,
     open:      groups.filter((g) => g.open.length > 0).length,
     suspended: groups.filter((g) => g.suspension).length,
     closed:    groups.filter((g) => g.open.length === 0 && !g.suspension).length,
@@ -152,6 +160,7 @@ export default function ModerationPage() {
     { key: 'open',      label: 'À traiter' },
     { key: 'suspended', label: 'Retirées de l’annuaire' },
     { key: 'closed',    label: 'Classées' },
+    { key: 'reviews',   label: 'Avis' },
   ];
 
   return (
@@ -160,7 +169,7 @@ export default function ModerationPage() {
         <div>
           <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Modération</h1>
           <p className="text-content-muted text-sm mt-1">
-            Signalements et blocages envoyés depuis l’app ELM Boutique. À traiter sous {SLA_HOURS} h.
+            Signalements et blocages envoyés depuis l’app ELM Boutique, avis signalés par les établissements. À traiter sous {SLA_HOURS} h.
           </p>
         </div>
         <button onClick={load} className="btn-secondary h-11 px-4 flex items-center gap-2 self-start">
@@ -186,7 +195,9 @@ export default function ModerationPage() {
         ))}
       </div>
 
-      {loading ? (
+      {tab === 'reviews' ? (
+        <ReviewModeration onCountChange={setReportedReviews} />
+      ) : loading ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => <div key={i} className="card h-28 animate-pulse" />)}
         </div>

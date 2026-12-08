@@ -36,3 +36,6 @@ Thumbs.db
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Cache de compilation TypeScript (régénéré par tsc)
+*.tsbuildinfo

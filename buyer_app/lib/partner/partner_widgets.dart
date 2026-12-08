@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/crash_reporting.dart';
 import '../utils/format.dart';
 import 'partner_repository.dart';
 
@@ -13,7 +16,23 @@ String partnerErrorMessage(Object error) {
     final message = error.message.replaceFirst(RegExp(r'^ACCES_REFUSE:\s*'), '');
     return message.isEmpty ? 'Action refusée.' : message;
   }
+  // Erreur inattendue (ni refus serveur, ni réseau) : remontée pour être corrigée
+  if (!_isNetworkError(error)) {
+    CrashReporting.record(error, StackTrace.current, reason: 'Erreur partenaire inattendue');
+  }
   return 'Connexion impossible. Vérifiez le réseau et réessayez.';
+}
+
+/// Coupure réseau attendue (hors ligne, DNS, délai) : pas un bug, pas de rapport
+bool _isNetworkError(Object error) {
+  final text = '$error';
+  return error is TimeoutException ||
+      error is AuthRetryableFetchException ||
+      text.contains('SocketException') ||
+      text.contains('ClientException') ||
+      text.contains('HandshakeException') ||
+      text.contains('Failed host lookup') ||
+      text.contains('Connection');
 }
 
 void showPartnerToast(BuildContext context, String message) {

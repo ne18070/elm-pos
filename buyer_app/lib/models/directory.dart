@@ -12,6 +12,8 @@ class DirectoryEntry {
     this.address,
     this.highlights = const [],
     this.coverUrl,
+    this.ratingAverage,
+    this.ratingCount = 0,
   });
 
   factory DirectoryEntry.fromJson(Map<String, dynamic> json) => DirectoryEntry(
@@ -27,6 +29,10 @@ class DirectoryEntry {
                 .toList() ??
             const [],
         coverUrl: json['cover_url'] as String?,
+        ratingAverage: json['rating_avg'] is num
+            ? (json['rating_avg'] as num).toDouble()
+            : double.tryParse('${json['rating_avg'] ?? ''}'),
+        ratingCount: json['rating_count'] is num ? (json['rating_count'] as num).toInt() : 0,
       );
 
   final String id;
@@ -42,6 +48,10 @@ class DirectoryEntry {
 
   /// Photo d'un produit en ligne, vignette de la carte
   final String? coverUrl;
+
+  /// Note moyenne des avis vérifiés (migration 192 — null / 0 avant ou sans avis)
+  final double? ratingAverage;
+  final int ratingCount;
 }
 
 /// Filtre de l'annuaire (valeur envoyée en p_kind).

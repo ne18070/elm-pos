@@ -34,6 +34,9 @@ dependencies:
   # Écran Notifications : ouvre les réglages du téléphone (notifications, batterie)
   app_settings: ^9.1.0
   share_plus: ^13.3.1
+  firebase_crashlytics: ^6.1.0
+  cached_network_image: ^4.1.1
+  path_provider: ^2.1.6
 
 dev_dependencies:
   flutter_test:

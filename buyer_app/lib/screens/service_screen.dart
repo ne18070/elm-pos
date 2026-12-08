@@ -9,9 +9,11 @@ import '../models/service.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
 import 'appointment_screens.dart';
 import 'service_request_screen.dart';
+import '../widgets/review_widgets.dart';
 
 /// Catalogue de prestations d'une entreprise — équivalent de /services/[businessId] sur le web.
 class ServiceScreen extends StatefulWidget {
@@ -38,6 +40,10 @@ class _ServiceScreenState extends State<ServiceScreen> {
   String? _error;
   String? _categoryId;
 
+  /// Prestations affichées depuis le téléphone (réseau indisponible) : date de cette version
+  DateTime? _offlineSince;
+  DateTime? _cachedAt;
+
   /// Établissement bloqué par l'acheteur, ouvert par un lien : rien n'est chargé
   BoutiqueInfo? _blocked;
 
@@ -54,14 +60,23 @@ class _ServiceScreenState extends State<ServiceScreen> {
   }
 
   Future<void> _load({bool showSpinner = true}) async {
+    // Dernière version vue affichée tout de suite, remplacée par celle du réseau
+    if (_info == null) await _showCached();
+    if (!mounted) return;
     setState(() {
-      _loading = showSpinner;
+      _loading = showSpinner && _info == null;
       _error = null;
     });
     try {
       final info = await widget.repository.findBoutique(widget.businessId);
       if (info == null) {
-        if (mounted) setState(() => _error = 'Cet établissement n’existe plus ou son lien a changé.');
+        if (mounted) {
+          setState(() {
+            _info = null;
+            _offlineSince = null;
+            _error = 'Cet établissement n’existe plus ou son lien a changé.';
+          });
+        }
         return;
       }
       if (await widget.store.isBlocked(info.id)) {
@@ -74,14 +89,31 @@ class _ServiceScreenState extends State<ServiceScreen> {
       setState(() {
         _info = info;
         _catalog = catalog;
+        _offlineSince = null;
       });
     } catch (_) {
-      if (mounted) {
+      if (!mounted) return;
+      if (_info != null) {
+        setState(() => _offlineSince = _cachedAt ?? DateTime.now());
+      } else {
         setState(() => _error = 'Impossible de charger les services. Vérifiez votre connexion.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _showCached() async {
+    final info = await widget.repository.cachedBoutique(widget.businessId);
+    if (info == null || await widget.store.isBlocked(info.value.id)) return;
+    final catalog = await widget.repository.cachedServiceCatalog(info.value.id);
+    if (catalog == null || !mounted) return;
+    setState(() {
+      _info = info.value;
+      _catalog = catalog.value;
+      _cachedAt = catalog.savedAt;
+      _loading = false;
+    });
   }
 
   List<ServiceCategory> get _categories {
@@ -157,6 +189,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
                 ],
               ),
         actions: [
+          if (info != null) FavoriteButton(store: widget.store, info: info, kind: VisitKind.service),
           if ((info?.phone ?? '').isNotEmpty)
             IconButton(
               tooltip: 'Appeler',
@@ -231,6 +264,15 @@ class _ServiceScreenState extends State<ServiceScreen> {
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
+          if (_offlineSince != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: OfflineBanner(
+                savedAt: _offlineSince!,
+                detail: 'Connexion nécessaire pour envoyer une demande.',
+                onRetry: () => _load(showSpinner: false),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: ShopIdentity(
@@ -244,6 +286,11 @@ class _ServiceScreenState extends State<ServiceScreen> {
               ],
               selectedId: _categoryId,
               onSelected: (id) => setState(() => _categoryId = id),
+              rating: ReviewSummaryLine(
+                repository: widget.repository,
+                businessId: _info!.id,
+                businessName: _info!.name,
+              ),
               details: [
                 if ((_info!.address ?? '').isNotEmpty) _info!.address!,
                 _catalog.length == 1 ? '1 prestation' : '${_catalog.length} prestations',

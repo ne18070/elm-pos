@@ -3,16 +3,64 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
+import '../models/review.dart';
 import '../models/service.dart';
 import '../models/tracking.dart';
 import '../utils/format.dart';
+import 'offline_cache.dart';
 
 /// Accès Supabase de la vitrine — mêmes requêtes et RPC que le renderer web
 /// (services/supabase/boutique.ts), avec la clé anon et la RLS publique.
 class BoutiqueRepository {
-  BoutiqueRepository(this._db);
+  BoutiqueRepository(this._db, {this.cache});
 
   final SupabaseClient _db;
+
+  /// Dernières données publiques vues, pour l'affichage immédiat et hors ligne
+  /// (null : pas de cache, ex. écran de contact)
+  final OfflineCache? cache;
+
+  // ── Cache hors ligne ────────────────────────────────────────────────────
+  // Les méthodes réseau enregistrent leur résultat ; les cached*() relisent la
+  // dernière version (null si jamais vue ou illisible).
+
+  static String _boutiqueKey(String ref) => 'boutique:${ref.trim().toLowerCase()}';
+  static String _productsKey(String businessId) => 'products:$businessId';
+  static String _servicesKey(String businessId) => 'services:$businessId';
+  static String _directoryKey(DirectoryKind kind) => 'directory:${kind.name}';
+
+  Future<OfflineSnapshot<BoutiqueInfo>?> cachedBoutique(String ref) async {
+    final hit = await cache?.read(_boutiqueKey(ref));
+    final data = hit?.data;
+    if (hit == null || data is! Map) return null;
+    return OfflineSnapshot(BoutiqueInfo.fromJson(Map<String, dynamic>.from(data)), hit.savedAt);
+  }
+
+  Future<OfflineSnapshot<List<BoutiqueProduct>>?> cachedProducts(String businessId) =>
+      _cachedList(_productsKey(businessId), BoutiqueProduct.fromJson);
+
+  Future<OfflineSnapshot<List<ServiceItem>>?> cachedServiceCatalog(String businessId) =>
+      _cachedList(_servicesKey(businessId), ServiceItem.fromJson);
+
+  /// 1re page de l'annuaire, sans recherche (celle de l'écran d'accueil)
+  Future<OfflineSnapshot<List<DirectoryEntry>>?> cachedDirectory(DirectoryKind kind) =>
+      _cachedList(_directoryKey(kind), DirectoryEntry.fromJson);
+
+  Future<OfflineSnapshot<List<T>>?> _cachedList<T>(
+    String key,
+    T Function(Map<String, dynamic>) fromJson,
+  ) async {
+    final hit = await cache?.read(key);
+    final data = hit?.data;
+    if (hit == null || data is! List) return null;
+    try {
+      final list = data.whereType<Map>().map((r) => fromJson(Map<String, dynamic>.from(r))).toList();
+      return OfflineSnapshot(list, hit.savedAt);
+    } catch (_) {
+      // Format d'une ancienne version de l'app : ignoré, réécrit au prochain chargement
+      return null;
+    }
+  }
 
   static const _baseInfoColumns = 'id, name, logo_url, currency, phone, address';
 
@@ -24,32 +72,41 @@ class BoutiqueRepository {
   /// Résout un identifiant, un public_slug ou un slug de nom
   /// (même ordre que findPublicBusinessByRef côté web).
   Future<BoutiqueInfo?> findBoutique(String rawRef) async {
+    Map<String, dynamic>? row;
     try {
-      return await _findBoutique(rawRef);
+      row = await _findBoutique(rawRef);
     } on PostgrestException catch (e) {
       if (e.code != '42703' || !_hasDescription) rethrow;
       _hasDescription = false;
-      return _findBoutique(rawRef);
+      row = await _findBoutique(rawRef);
     }
+    if (row == null) {
+      // Boutique supprimée ou lien changé : plus rien à afficher hors ligne
+      await cache?.remove(_boutiqueKey(rawRef));
+      return null;
+    }
+    await cache?.write(_boutiqueKey(rawRef), row);
+    final id = '${row['id']}';
+    if (_boutiqueKey(id) != _boutiqueKey(rawRef)) await cache?.write(_boutiqueKey(id), row);
+    return BoutiqueInfo.fromJson(row);
   }
 
-  Future<BoutiqueInfo?> _findBoutique(String rawRef) async {
+  Future<Map<String, dynamic>?> _findBoutique(String rawRef) async {
     final ref = rawRef.trim().replaceAll(RegExp(r'^/+|/+$'), '');
     if (ref.isEmpty) return null;
 
     if (isUuid(ref)) {
-      final row = await _db.from('businesses').select(_infoColumns).eq('id', ref).maybeSingle();
-      return row == null ? null : BoutiqueInfo.fromJson(row);
+      return _db.from('businesses').select(_infoColumns).eq('id', ref).maybeSingle();
     }
 
     final bySlug =
         await _db.from('businesses').select(_infoColumns).eq('public_slug', ref).maybeSingle();
-    if (bySlug != null) return BoutiqueInfo.fromJson(bySlug);
+    if (bySlug != null) return bySlug;
 
     final guess = ref.replaceAll('-', ' ');
     final rows = await _db.from('businesses').select(_infoColumns).ilike('name', '%$guess%');
     for (final row in rows) {
-      if (slugify('${row['name']}') == ref) return BoutiqueInfo.fromJson(row);
+      if (slugify('${row['name']}') == ref) return row;
     }
     return null;
   }
@@ -79,10 +136,9 @@ class BoutiqueRepository {
         'p_offset': offset,
       },
     );
-    return (rows as List)
-        .whereType<Map>()
-        .map((r) => DirectoryEntry.fromJson(Map<String, dynamic>.from(r)))
-        .toList();
+    final list = (rows as List).whereType<Map>().map((r) => Map<String, dynamic>.from(r)).toList();
+    if (offset == 0 && search.trim().isEmpty) await cache?.write(_directoryKey(kind), list);
+    return list.map(DirectoryEntry.fromJson).toList();
   }
 
   Future<List<BoutiqueProduct>> products(String businessId) async {
@@ -95,6 +151,7 @@ class BoutiqueRepository {
         .eq('business_id', businessId)
         .eq('is_active', true)
         .order('name', ascending: true);
+    await cache?.write(_productsKey(businessId), rows);
     return rows.map(BoutiqueProduct.fromJson).toList();
   }
 
@@ -138,6 +195,7 @@ class BoutiqueRepository {
         .eq('is_active', true)
         .order('sort_order', ascending: true)
         .order('name', ascending: true);
+    await cache?.write(_servicesKey(businessId), rows);
     return rows.map(ServiceItem.fromJson).toList();
   }
 
@@ -286,6 +344,51 @@ class BoutiqueRepository {
           'p_platform': platform,
         },
       );
+
+  // ── Avis clients (migration 192) ──────────────────────────────────────────
+
+  static String _reviewSummaryKey(String businessId) => 'reviews:$businessId';
+
+  /// Moyenne et répartition ; le cache sert d'affichage immédiat / hors ligne
+  Future<ReviewSummary> reviewSummary(String businessId) async {
+    final data = await _db.rpc('business_review_summary', params: {'p_business_id': businessId});
+    if (data is! Map) return ReviewSummary.empty;
+    final json = Map<String, dynamic>.from(data);
+    await cache?.write(_reviewSummaryKey(businessId), json);
+    return ReviewSummary.fromJson(json);
+  }
+
+  Future<ReviewSummary?> cachedReviewSummary(String businessId) async {
+    final data = (await cache?.read(_reviewSummaryKey(businessId)))?.data;
+    return data is Map ? ReviewSummary.fromJson(Map<String, dynamic>.from(data)) : null;
+  }
+
+  static const reviewsPageSize = 20;
+
+  Future<List<BusinessReview>> reviews(String businessId, {int offset = 0, bool withComment = false}) async {
+    final rows = await _db.rpc('list_business_reviews', params: {
+      'p_business_id': businessId,
+      'p_limit': reviewsPageSize,
+      'p_offset': offset,
+      'p_with_comment': withComment,
+    });
+    return (rows as List)
+        .whereType<Map>()
+        .map((r) => BusinessReview.fromJson(Map<String, dynamic>.from(r)))
+        .toList();
+  }
+
+  /// Avis sur une commande reçue (jeton de la commande). Refus → [ReviewException].
+  Future<void> submitOrderReview(String orderToken, int rating, String? comment) async {
+    final data = await _db.rpc('submit_order_review', params: {
+      'p_token': orderToken,
+      'p_rating': rating,
+      'p_comment': (comment ?? '').trim().isEmpty ? null : comment!.trim(),
+    });
+    if (data is Map && data['error'] != null) {
+      throw ReviewException('${data['message'] ?? 'Avis refusé.'}', code: '${data['error']}');
+    }
+  }
 
   Future<BoutiqueOrderDetail?> order(String token) async {
     final data = await _db.rpc('get_boutique_order', params: {'p_token': token});

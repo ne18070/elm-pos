@@ -15,7 +15,9 @@ import { supabase } from '@/lib/supabase';
 import { getSubscriptionRequests, getPublicSubscriptionRequests } from '@services/supabase/subscriptions';
 import { getAllTicketsAdmin, getPendingAccountDeletionRequests } from '@services/supabase/support';
 import { countOpenContentReports } from '@services/supabase/moderation';
+import { countReviewsToModerate } from '@services/supabase/reviews';
 import { CommandPalette } from '@/components/ui/CommandPalette';
+import { BACKOFFICE_COUNTS_EVENT } from '@/lib/backoffice-counts';
 
 interface NavItem {
   label: string;
@@ -61,20 +63,25 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
 
   useEffect(() => {
     if (!isSuperadmin) return;
-    Promise.all([
+    const refresh = () => Promise.all([
       getSubscriptionRequests().catch(() => []),
       getPublicSubscriptionRequests().catch(() => []),
       getAllTicketsAdmin().catch(() => []),
       countOpenContentReports().catch(() => 0),
       getPendingAccountDeletionRequests().catch(() => []),
-    ]).then(([reqs, pub, tickets, reports, deletions]) => {
+      countReviewsToModerate().catch(() => 0),
+    ]).then(([reqs, pub, tickets, reports, deletions, reviewReports]) => {
       setPendingCount(
         reqs.filter((r) => r.status === 'pending').length +
         pub.filter((r) => r.status === 'pending').length
       );
       setSupportCount(tickets.filter(t => t.status === 'open').length + deletions.length);
-      setReportCount(reports);
+      setReportCount(reports + reviewReports);
     });
+    refresh();
+    // Une page qui traite un élément (modération…) demande la mise à jour des badges
+    window.addEventListener(BACKOFFICE_COUNTS_EVENT, refresh);
+    return () => window.removeEventListener(BACKOFFICE_COUNTS_EVENT, refresh);
   }, [isSuperadmin]);
 
   const navItems: NavItem[] = [

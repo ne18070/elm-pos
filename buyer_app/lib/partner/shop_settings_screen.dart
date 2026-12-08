@@ -8,6 +8,9 @@ import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
+import '../models/review.dart';
+import '../widgets/review_widgets.dart';
+import 'partner_reviews_screen.dart';
 
 /// Onglet « Ma boutique » : ce que les clients voient (logo, nom, contact, adresse),
 /// présence dans l'annuaire de l'app, liens et QR à partager, puis le compte.
@@ -46,6 +49,10 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
   bool _savingListed = false;
   bool _savingLogo = false;
 
+  /// Note et avis sans réponse (migrations 192-193) ; null tant que non chargés
+  ReviewSummary? _reviewSummary;
+  int _unanswered = 0;
+
   PartnerBusiness get _business => widget.business;
 
   String get _shopUrl => '${AppConfig.siteUrl}/boutique/${_business.publicRef}';
@@ -59,6 +66,29 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
   void initState() {
     super.initState();
     _load();
+    _loadReviews();
+  }
+
+  /// Secondaire : en cas d'échec (migration absente, réseau), la ligne reste neutre
+  Future<void> _loadReviews() async {
+    try {
+      final summary = await widget.repository.reviewSummary(_business.id);
+      final unanswered = await widget.repository.unansweredReviewCount(_business.id);
+      if (!mounted) return;
+      setState(() {
+        _reviewSummary = summary;
+        _unanswered = unanswered;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _openReviews() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PartnerReviewsScreen(repository: widget.repository, business: _business),
+      ),
+    );
+    await _loadReviews();
   }
 
   Future<void> _load() async {
@@ -282,6 +312,28 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
               'Les utilisateurs de l’app trouvent votre établissement sur l’accueil et en cherchant. '
               'Désactivé, il reste accessible par son lien.',
             ),
+          ),
+
+          // ── Avis clients ──
+          const SizedBox(height: 20),
+          const _SectionTitle('Avis clients'),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.star_rounded, color: starColor(context)),
+            title: Text(
+              _reviewSummary == null || _reviewSummary!.isEmpty
+                  ? 'Avis clients'
+                  : '${formatRating(_reviewSummary!.average!)} · ${_reviewSummary!.count} avis',
+            ),
+            subtitle: Text(
+              _unanswered > 0
+                  ? '$_unanswered sans réponse — répondez pour rassurer vos futurs clients'
+                  : 'Lire les avis et y répondre publiquement',
+            ),
+            trailing: _unanswered > 0
+                ? Badge(label: Text('$_unanswered'), child: const Icon(Icons.chevron_right_rounded))
+                : const Icon(Icons.chevron_right_rounded),
+            onTap: _openReviews,
           ),
 
           // ── Partager ──

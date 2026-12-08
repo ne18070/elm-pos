@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   Building2, Printer, Wifi, ChevronDown, MessageCircle,
   UserCircle, Package, Archive, ShieldCheck,
-  Briefcase, Globe, Settings2, Wrench, UtensilsCrossed, Gift, Code2
+  Briefcase, Globe, Settings2, Wrench, UtensilsCrossed, Gift, Code2, Star
 } from 'lucide-react';
 
 import { useAuthStore } from '@/store/auth';
@@ -31,6 +31,7 @@ import { AccountSection } from './AccountSection';
 import { RestaurantSettingsSection } from './RestaurantSettingsSection';
 import { LoyaltySettingsSection } from './LoyaltySettingsSection';
 import { ApiKeysSection } from './ApiKeysSection';
+import { ReviewsSection } from './ReviewsSection';
 import { hasFeature } from '@/lib/permissions';
 
 /** WhatsApp Business (Meta) : en attente de validation de l'app — voir le commentaire de S_ADMIN dans nav-config. */
@@ -202,6 +203,13 @@ export default function SettingsPage() {
           {hasAnyPublicModule && (
             <SettingsSection id="public" title="Liens publics & QR Codes" icon={Globe} isOpen={openSections.public} onToggle={toggle}>
               <PublicLinksQrSection />
+            </SettingsSection>
+          )}
+
+          {/* Avis lisibles par le propriétaire / admin / manager seulement (RLS, migration 196) */}
+          {hasAnyPublicModule && isManager && (
+            <SettingsSection id="reviews" title="Avis clients" icon={Star} isOpen={openSections.reviews} onToggle={toggle}>
+              <ReviewsSection />
             </SettingsSection>
           )}
 

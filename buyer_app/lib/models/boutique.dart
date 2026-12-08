@@ -189,6 +189,7 @@ class BoutiqueOrderDetail {
     this.deliveryType,
     this.deliveryStatus,
     this.notes,
+    this.reviewRating,
   });
 
   factory BoutiqueOrderDetail.fromJson(Map<String, dynamic> json) => BoutiqueOrderDetail(
@@ -207,6 +208,7 @@ class BoutiqueOrderDetail {
         deliveryType: json['delivery_type'] as String?,
         deliveryStatus: json['delivery_status'] as String?,
         notes: json['notes'] as String?,
+        reviewRating: _toIntOrNull(json['review_rating']),
       );
 
   final String id;
@@ -220,5 +222,11 @@ class BoutiqueOrderDetail {
   final String? deliveryStatus;
   final String? notes;
 
+  /// Note déjà donnée sur cette commande (migration 192), sinon null
+  final int? reviewRating;
+
   bool get isDelivery => deliveryType == DeliveryType.delivery.apiValue;
+
+  /// Payée et remise au client : il peut donner son avis (une seule fois)
+  bool get canReview => status == 'paid' && deliveryStatus == 'delivered' && reviewRating == null;
 }

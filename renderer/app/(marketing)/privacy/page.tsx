@@ -82,6 +82,11 @@ export default function PrivacyPage() {
                 <span className="text-content-primary font-medium">Données de connexion :</span> adresse IP, date et
                 heure de connexion, type d&apos;appareil, journaux d&apos;activité (actions critiques).
               </li>
+              <li>
+                <span className="text-content-primary font-medium">Rapports de plantage (application mobile ELM
+                Boutique) :</span> modèle et système du téléphone, version de l&apos;application et trace technique
+                de l&apos;erreur — sans nom, numéro de téléphone ni contenu de commande.
+              </li>
             </ul>
           </Section>
 
@@ -130,6 +135,11 @@ export default function PrivacyPage() {
               Le module WhatsApp Business utilise l&apos;<span className="text-content-primary font-medium">API Cloud de
               Meta</span> pour l&apos;envoi et la réception des messages. Les données transitant par ce service
               sont soumises à la politique de confidentialité de Meta.
+            </p>
+            <p className="mt-2">
+              L&apos;application mobile ELM Boutique utilise <span className="text-content-primary font-medium">Firebase
+              (Google)</span> pour les notifications push (Cloud Messaging) et les rapports de plantage
+              (Crashlytics), qui servent uniquement à corriger les erreurs de l&apos;application.
             </p>
             <p className="mt-2">
               Aucune donnée personnelle n&apos;est vendue à des tiers.

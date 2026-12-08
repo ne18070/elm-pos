@@ -4,14 +4,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
+import '../models/directory.dart';
 import '../models/my_order.dart';
 import '../state/reorder.dart';
 import '../state/cart.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
 import 'checkout_screen.dart';
+import '../widgets/review_widgets.dart';
 
 enum _SortKey {
   standard('Par défaut'),
@@ -52,6 +55,10 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
   bool _loading = true;
   String? _error;
 
+  /// Catalogue affiché depuis le téléphone (réseau indisponible) : date de cette version
+  DateTime? _offlineSince;
+  DateTime? _cachedAt;
+
   /// Boutique bloquée par l'acheteur, ouverte par un lien : rien n'est chargé
   BoutiqueInfo? _blocked;
 
@@ -74,14 +81,24 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
 
   /// [showSpinner] à false pour le tirer-pour-rafraîchir : le catalogue reste affiché.
   Future<void> _load({bool showSpinner = true}) async {
+    // 1er affichage : la dernière version vue s'affiche tout de suite, le réseau la
+    // remplace ensuite (pas de squelette sur une 3G lente, consultable hors ligne)
+    if (_info == null) await _showCached();
+    if (!mounted) return;
     setState(() {
-      _loading = showSpinner;
+      _loading = showSpinner && _info == null;
       _error = null;
     });
     try {
       final info = await widget.repository.findBoutique(widget.boutiqueId);
       if (info == null) {
-        if (mounted) setState(() => _error = 'Cette boutique n’existe plus ou son lien a changé.');
+        if (mounted) {
+          setState(() {
+            _info = null;
+            _offlineSince = null;
+            _error = 'Cette boutique n’existe plus ou son lien a changé.';
+          });
+        }
         return;
       }
       if (await widget.store.isBlocked(info.id)) {
@@ -94,15 +111,33 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
       setState(() {
         _info = info;
         _products = products;
+        _offlineSince = null;
       });
       _applyReorder();
     } catch (_) {
-      if (mounted) {
+      if (!mounted) return;
+      if (_info != null) {
+        // Catalogue déjà affiché (cache ou chargement précédent) : on le garde
+        setState(() => _offlineSince = _cachedAt ?? DateTime.now());
+      } else {
         setState(() => _error = 'Impossible de charger la boutique. Vérifiez votre connexion.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _showCached() async {
+    final info = await widget.repository.cachedBoutique(widget.boutiqueId);
+    if (info == null || await widget.store.isBlocked(info.value.id)) return;
+    final products = await widget.repository.cachedProducts(info.value.id);
+    if (products == null || !mounted) return;
+    setState(() {
+      _info = info.value;
+      _products = products.value;
+      _cachedAt = products.savedAt;
+      _loading = false;
+    });
   }
 
   bool _reorderApplied = false;
@@ -327,6 +362,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         titleSpacing: 0,
         title: info == null ? null : Text(info.name, maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          if (info != null) FavoriteButton(store: widget.store, info: info, kind: VisitKind.boutique),
           if (info != null)
             PopupMenuButton<_SortKey>(
               tooltip: 'Trier',
@@ -387,9 +423,25 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
       onRefresh: () => _load(showSpinner: false),
       child: CustomScrollView(
         slivers: [
+          if (_offlineSince != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: OfflineBanner(
+                  savedAt: _offlineSince!,
+                  detail: 'Prix et stock vérifiés à la commande.',
+                  onRetry: () => _load(showSpinner: false),
+                ),
+              ),
+            ),
           SliverToBoxAdapter(
             child: _ShopHeader(
               info: _info!,
+              rating: ReviewSummaryLine(
+                repository: widget.repository,
+                businessId: _info!.id,
+                businessName: _info!.name,
+              ),
               productCount: _products.length,
               activity: _activity(categories),
               selectedId: _categoryId,
@@ -721,10 +773,12 @@ class _ShopHeader extends StatelessWidget {
     required this.activity,
     required this.selectedId,
     required this.onSelected,
+    this.rating,
   });
 
   final BoutiqueInfo info;
   final int productCount;
+  final Widget? rating;
 
   /// Catégories principales de la boutique, cliquables (filtre du catalogue)
   final List<ShopActivity> activity;
@@ -746,6 +800,7 @@ class _ShopHeader extends StatelessWidget {
             description: info.description,
             selectedId: selectedId,
             onSelected: onSelected,
+            rating: rating,
             details: [
               if ((info.address ?? '').isNotEmpty) info.address!,
               productCount == 1 ? '1 produit' : '$productCount produits',

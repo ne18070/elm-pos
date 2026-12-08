@@ -27,6 +27,9 @@ IOS_PUSH_ENABLED = os.environ.get('IOS_PUSH_ENABLED', '').lower() == 'true'
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Plugin Gradle de Crashlytics (firebase_crashlytics) — v3 : AGP 8.1+
+CRASHLYTICS_GRADLE_VERSION = '3.0.6'
+
 
 def fail(message: str) -> None:
     sys.exit(f'configure_platforms: {message}')
@@ -91,7 +94,35 @@ def configure_android() -> None:
             fail('bloc compileOptions introuvable dans build.gradle.kts')
     if 'coreLibraryDesugaring(' not in src:
         src += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+    # Crashlytics (rapports de plantage) : le plugin Gradle injecte l'identifiant de build
+    # exigé par le SDK Android (sans lui, l'app plante au démarrage). Pas d'envoi du
+    # fichier de mapping R8 : il exige google-services.json (absent, la config Firebase
+    # passe par --dart-define) et les traces Dart ne sont pas obfusquées.
+    if 'com.google.firebase.crashlytics' not in src:
+        src, n = re.subn(r'(plugins \{\n)', r'\1    id("com.google.firebase.crashlytics")\n', src, count=1)
+        if n != 1:
+            fail('bloc plugins introuvable dans build.gradle.kts')
+        src += (
+            '\n// elm: crashlytics — pas d\'envoi du mapping R8 (pas de google-services.json)\n'
+            'tasks.matching { it.name.startsWith("uploadCrashlyticsMappingFile") }'
+            '.configureEach { enabled = false }\n'
+        )
     gradle.write_text(src, encoding='utf-8')
+
+    settings = ROOT / 'android' / 'settings.gradle.kts'
+    if not settings.exists():
+        fail(f'{settings} introuvable')
+    settings_src = settings.read_text(encoding='utf-8')
+    if 'com.google.firebase.crashlytics' not in settings_src:
+        settings_src, n = re.subn(
+            r'(id\("com\.android\.application"\)[^\n]*\n)',
+            r'\1    id("com.google.firebase.crashlytics") version "' + CRASHLYTICS_GRADLE_VERSION + r'" apply false\n',
+            settings_src,
+            count=1,
+        )
+        if n != 1:
+            fail('plugin com.android.application introuvable dans settings.gradle.kts')
+        settings.write_text(settings_src, encoding='utf-8')
 
     manifest = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
     xml = manifest.read_text(encoding='utf-8')

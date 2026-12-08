@@ -779,6 +779,95 @@ export type Database = {
           },
         ]
       }
+      business_reviews: {
+        Row: {
+          author_name: string | null
+          business_id: string
+          comment: string | null
+          created_at: string
+          held_at: string | null
+          held_cleared_at: string | null
+          held_cleared_by: string | null
+          held_reasons: string[] | null
+          hidden_at: string | null
+          hidden_by: string | null
+          hidden_reason: string | null
+          id: string
+          rating: number
+          replied_at: string | null
+          replied_by: string | null
+          reply: string | null
+          report_details: string | null
+          report_reason: string | null
+          report_resolved_at: string | null
+          report_resolved_by: string | null
+          reported_at: string | null
+          reported_by: string | null
+          source: string
+          source_id: string
+        }
+        Insert: {
+          author_name?: string | null
+          business_id: string
+          comment?: string | null
+          created_at?: string
+          held_at?: string | null
+          held_cleared_at?: string | null
+          held_cleared_by?: string | null
+          held_reasons?: string[] | null
+          hidden_at?: string | null
+          hidden_by?: string | null
+          hidden_reason?: string | null
+          id?: string
+          rating: number
+          replied_at?: string | null
+          replied_by?: string | null
+          reply?: string | null
+          report_details?: string | null
+          report_reason?: string | null
+          report_resolved_at?: string | null
+          report_resolved_by?: string | null
+          reported_at?: string | null
+          reported_by?: string | null
+          source: string
+          source_id: string
+        }
+        Update: {
+          author_name?: string | null
+          business_id?: string
+          comment?: string | null
+          created_at?: string
+          held_at?: string | null
+          held_cleared_at?: string | null
+          held_cleared_by?: string | null
+          held_reasons?: string[] | null
+          hidden_at?: string | null
+          hidden_by?: string | null
+          hidden_reason?: string | null
+          id?: string
+          rating?: number
+          replied_at?: string | null
+          replied_by?: string | null
+          reply?: string | null
+          report_details?: string | null
+          report_reason?: string | null
+          report_resolved_at?: string | null
+          report_resolved_by?: string | null
+          reported_at?: string | null
+          reported_by?: string | null
+          source?: string
+          source_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "business_reviews_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       business_types: {
         Row: {
           accent_color: string
@@ -7746,6 +7835,22 @@ export type Database = {
       has_client_app: {
         Args: { p_service_order_id: string }
         Returns: boolean
+      }
+      business_review_summary: {
+        Args: { p_business_id: string }
+        Returns: Json
+      }
+      moderate_business_review: {
+        Args: { p_review_id: string; p_action: string; p_reason?: string }
+        Returns: Json
+      }
+      report_business_review: {
+        Args: { p_review_id: string; p_reason: string; p_details?: string }
+        Returns: Json
+      }
+      reply_business_review: {
+        Args: { p_review_id: string; p_reply: string }
+        Returns: Json
       }
       partner_create_client_invite: {
         Args: { p_business_id: string; p_phone: string; p_name?: string }

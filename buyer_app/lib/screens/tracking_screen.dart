@@ -7,6 +7,7 @@ import '../models/tracking.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/review_widgets.dart';
 
 /// Suivi d'une demande — équivalent de la page web /track/[token].
 class TrackingScreen extends StatefulWidget {
@@ -194,7 +195,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
           ],
           if (data.canRate) ...[
             const SizedBox(height: 24),
-            _FeedbackCard(
+            ReviewForm(
+              businessName: data.business.name,
               onSubmit: (rating, comment) async {
                 await widget.repository.submitFeedback(widget.token, rating, comment);
                 await _load(showSpinner: false);
@@ -202,7 +204,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
             ),
           ] else if (data.rating != null) ...[
             const SizedBox(height: 24),
-            Center(child: Text('Merci pour votre avis : ${'★' * data.rating!}${'☆' * (5 - data.rating!)}')),
+            ReviewThanks(rating: data.rating!),
           ],
           if ((data.business.phone ?? '').isNotEmpty) ...[
             const SizedBox(height: 24),
@@ -351,87 +353,6 @@ class _ItemsCard extends StatelessWidget {
                   ],
                 ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedbackCard extends StatefulWidget {
-  const _FeedbackCard({required this.onSubmit});
-
-  final Future<void> Function(int rating, String? comment) onSubmit;
-
-  @override
-  State<_FeedbackCard> createState() => _FeedbackCardState();
-}
-
-class _FeedbackCardState extends State<_FeedbackCard> {
-  final _comment = TextEditingController();
-  int _rating = 0;
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _comment.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    setState(() => _sending = true);
-    try {
-      await widget.onSubmit(_rating, _comment.text.trim().isEmpty ? null : _comment.text.trim());
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Votre avis n’a pas pu être envoyé. Réessayez.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Votre avis', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var star = 1; star <= 5; star++)
-                  IconButton(
-                    tooltip: '$star sur 5',
-                    onPressed: () => setState(() => _rating = star),
-                    icon: Icon(
-                      star <= _rating ? Icons.star : Icons.star_border,
-                      color: Colors.amber.shade700,
-                      size: 32,
-                    ),
-                  ),
-              ],
-            ),
-            TextField(
-              controller: _comment,
-              maxLines: 2,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Commentaire (optionnel)'),
-            ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _rating == 0 || _sending ? null : _send,
-              child: _sending
-                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                  : const Text('Envoyer mon avis'),
-            ),
           ],
         ),
       ),

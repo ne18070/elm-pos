@@ -802,11 +802,16 @@ export default function PublicTrackingView() {
                   {rating > 0 && (
                     <>
                       <textarea value={feedbackText} onChange={e => setFeedbackText(e.target.value)}
-                        placeholder="Un commentaire ? (optionnel)" rows={3}
+                        placeholder="Un commentaire ? (optionnel)" rows={3} maxLength={500}
                         className="w-full px-4 py-3 rounded-2xl bg-surface-input border border-surface-border text-content-primary text-sm resize-none placeholder:text-content-muted" />
+                      {/* Avis publics (migration 192) : le dire avant l'envoi */}
+                      <p className="text-xs text-content-secondary">
+                        Votre note et votre commentaire seront visibles sur la page de l&apos;établissement,
+                        signés de votre prénom et de l&apos;initiale de votre nom. Jamais votre numéro.
+                      </p>
                       <button onClick={submitFeedback} disabled={feedbackBusy}
                         className="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-sm transition-colors disabled:opacity-50 flex items-center justify-center">
-                        {feedbackBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Envoyer mon avis'}
+                        {feedbackBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Publier mon avis'}
                       </button>
                     </>
                   )}

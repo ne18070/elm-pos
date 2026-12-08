@@ -9,6 +9,7 @@ import '../config.dart';
 import '../models/appointment.dart';
 import 'business_header_client.dart';
 import 'partner_models.dart';
+import '../models/review.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
 /// que la page Produits du web (services/supabase/products.ts, storage.ts).
@@ -541,6 +542,55 @@ class PartnerRepository {
     } catch (_) {
       // Notification au mieux : le statut est enregistré
     }
+  }
+
+  // ── Avis clients (migrations 192-193) ─────────────────────────────────────
+
+  static const reviewsPageSize = 30;
+
+  /// Avis de l'établissement, masqués compris (lecture des membres, RLS)
+  Future<List<BusinessReview>> reviews(String businessId, {int offset = 0, bool unansweredOnly = false}) async {
+    var query = _db
+        .from('business_reviews')
+        .select('id, rating, comment, author_name, source, created_at, reply, replied_at, hidden_at, '
+            'hidden_reason, reported_at, report_reason, report_resolved_at, held_at')
+        .eq('business_id', businessId);
+    if (unansweredOnly) query = query.isFilter('reply', null).isFilter('hidden_at', null);
+    final rows = await query
+        .order('created_at', ascending: false)
+        .range(offset, offset + reviewsPageSize - 1);
+    return rows.map(BusinessReview.fromJson).toList();
+  }
+
+  Future<ReviewSummary> reviewSummary(String businessId) async {
+    final data = await _db.rpc('business_review_summary', params: {'p_business_id': businessId});
+    return data is Map ? ReviewSummary.fromJson(Map<String, dynamic>.from(data)) : ReviewSummary.empty;
+  }
+
+  /// Avis visibles encore sans réponse
+  Future<int> unansweredReviewCount(String businessId) async {
+    final res = await _db
+        .from('business_reviews')
+        .select('id')
+        .eq('business_id', businessId)
+        .isFilter('reply', null)
+        .isFilter('hidden_at', null)
+        .count(CountOption.exact);
+    return res.count;
+  }
+
+  /// Signale l'avis à ELM (migration 194) — une fois tranché, il n'est plus re-signalable
+  Future<void> reportReview(String reviewId, ReviewReportReason reason, {String? details}) async {
+    await _db.rpc('report_business_review', params: {
+      'p_review_id': reviewId,
+      'p_reason': reason.apiValue,
+      'p_details': (details ?? '').trim().isEmpty ? null : details!.trim(),
+    });
+  }
+
+  /// Réponse publique ; texte vide = réponse retirée. Propriétaire / admin / manager.
+  Future<void> replyToReview(String reviewId, String reply) async {
+    await _db.rpc('reply_business_review', params: {'p_review_id': reviewId, 'p_reply': reply.trim()});
   }
 
   // ── Boutique en ligne ──────────────────────────────────────────────────────

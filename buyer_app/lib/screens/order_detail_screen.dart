@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
+import '../models/boutique.dart';
 import '../models/my_order.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/review_widgets.dart';
 import 'boutique_screen.dart';
 
 /// Détail d'une commande de « Mon espace ». Une commande en ligne (jeton) est relue
@@ -23,6 +25,9 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late MyOrder _order = widget.order;
   bool _refreshing = false;
+
+  /// Détail relu par jeton (commande en ligne) : dit si l'avis est possible / déjà donné
+  BoutiqueOrderDetail? _detail;
 
   @override
   void initState() {
@@ -54,13 +59,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           ],
         ),
       );
-      setState(() => _order = fresh);
+      setState(() {
+        _order = fresh;
+        _detail = detail;
+      });
       if (fresh.placedInApp) await widget.store.saveMyOrder(fresh);
     } catch (_) {
       // Hors ligne : le dernier état connu reste affiché
     } finally {
       if (mounted) setState(() => _refreshing = false);
     }
+  }
+
+  Future<void> _submitReview(int rating, String? comment) async {
+    await widget.repository.submitOrderReview(_order.token!, rating, comment);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Merci pour votre avis !')));
+    await _refresh();
   }
 
   /// Mêmes articles dans le panier de la boutique ; elle dit ce qui n'est plus disponible
@@ -159,6 +176,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                   ),
                 ],
               ),
+            // Avis vérifié : commande payée et remise, une seule fois
+            if (_detail?.canReview ?? false) ...[
+              const SizedBox(height: 24),
+              ReviewForm(businessName: order.businessName, onSubmit: _submitReview),
+            ] else if (_detail?.reviewRating != null) ...[
+              const SizedBox(height: 24),
+              ReviewThanks(rating: _detail!.reviewRating!),
+            ],
           ],
         ),
       ),

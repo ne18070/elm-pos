@@ -1,4 +1,7 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+
+import '../utils/format.dart';
 
 /// Logo d'une boutique avec repli sur une icône si absent ou introuvable.
 class BoutiqueLogo extends StatelessWidget {
@@ -31,10 +34,13 @@ class BoutiqueLogo extends StatelessWidget {
             ? fallback
             : Padding(
                 padding: EdgeInsets.all(size * 0.06),
-                child: Image.network(
-                  url!,
+                child: CachedNetworkImage(
+                  imageUrl: url!,
                   fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => fallback,
+                  // Décodé à la taille affichée : moins de mémoire sur les petits téléphones
+                  memCacheWidth: (size * 3).round(),
+                  placeholder: (_, __) => const SizedBox.shrink(),
+                  errorWidget: (_, __, ___) => fallback,
                 ),
               ),
       ),
@@ -57,11 +63,21 @@ class ProductImage extends StatelessWidget {
       child: Icon(Icons.image_outlined, color: scheme.outline, size: 32),
     );
     if (url == null || url!.isEmpty) return placeholder;
-    return Image.network(
-      url!,
-      fit: BoxFit.cover,
-      loadingBuilder: (context, child, progress) => progress == null ? child : placeholder,
-      errorBuilder: (_, __, ___) => placeholder,
+    // Cache disque : une image déjà vue ne se retélécharge pas (data mobile) et
+    // s'affiche hors ligne
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final ratio = MediaQuery.devicePixelRatioOf(context);
+        final width = constraints.maxWidth.isFinite ? (constraints.maxWidth * ratio).round() : null;
+        return CachedNetworkImage(
+          imageUrl: url!,
+          fit: BoxFit.cover,
+          memCacheWidth: width,
+          fadeInDuration: const Duration(milliseconds: 150),
+          placeholder: (_, __) => placeholder,
+          errorWidget: (_, __, ___) => placeholder,
+        );
+      },
     );
   }
 }
@@ -140,10 +156,14 @@ class ShopIdentity extends StatelessWidget {
     this.description,
     this.selectedId,
     this.onSelected,
+    this.rating,
   });
 
   final String name;
   final String? logoUrl;
+
+  /// Note des avis clients (ReviewSummaryLine), sous le nom
+  final Widget? rating;
 
   /// Catégories principales — rien n'est affiché si la liste est vide
   final List<ShopActivity> activity;
@@ -174,6 +194,7 @@ class ShopIdentity extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(name, style: theme.textTheme.headlineSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  if (rating != null) rating!,
                   if (details.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(details.join('\n'), style: theme.textTheme.bodySmall),
@@ -263,6 +284,46 @@ class _ExpandableTextState extends State<_ExpandableText> {
           ],
         );
       },
+    );
+  }
+}
+
+/// Contenu affiché depuis le téléphone faute de réseau : dit de quand il date et que
+/// la commande vérifiera prix et stock.
+class OfflineBanner extends StatelessWidget {
+  const OfflineBanner({super.key, required this.savedAt, this.onRetry, this.detail});
+
+  final DateTime savedAt;
+  final VoidCallback? onRetry;
+
+  /// Précision propre à l'écran (ex. « Prix et stock vérifiés à la commande. »)
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.secondaryContainer,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 20, color: scheme.onSecondaryContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Hors ligne · version du ${formatDateTime(savedAt)}.'
+                '${detail == null ? '' : ' $detail'}',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSecondaryContainer),
+              ),
+            ),
+            if (onRetry != null)
+              TextButton(onPressed: onRetry, child: const Text('Réessayer')),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_badge_plus/app_badge_plus.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,8 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/my_order.dart';
+import 'crash_reporting.dart';
+import 'firebase_setup.dart';
 
 /// Notifications push (Firebase Cloud Messaging) des demandes suivies.
 ///
@@ -62,15 +63,10 @@ class PushService {
       return;
     }
     try {
-      await Firebase.initializeApp(
-        options: FirebaseOptions(
-          apiKey: AppConfig.firebaseApiKey,
-          appId: AppConfig.firebaseAppId,
-          messagingSenderId: AppConfig.firebaseSenderIdValue,
-          projectId: AppConfig.firebaseProjectIdValue,
-          iosBundleId: 'com.elmapp.mobile',
-        ),
-      );
+      // Déjà initialisé par CrashReporting au lancement (même appel, mémorisé)
+      if (!await FirebaseSetup.ensure()) {
+        throw StateError(FirebaseSetup.error ?? 'Firebase non initialisé');
+      }
       final messaging = FirebaseMessaging.instance;
       await messaging.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
 
@@ -100,10 +96,10 @@ class PushService {
       // par suivi / rendez-vous / commande bloqueraient l'écran de démarrage sur un
       // réseau lent ou absent.
       unawaited(_refreshRegistrations(messaging));
-    } catch (error) {
+    } catch (error, stack) {
       _unavailableReason = 'Notifications indisponibles sur ce téléphone pour le moment.';
       _initError = '$error';
-      debugPrint('Notifications indisponibles : $error');
+      CrashReporting.record(error, stack, reason: 'Notifications indisponibles');
     }
   }
 

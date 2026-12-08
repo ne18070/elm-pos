@@ -142,6 +142,8 @@ class LocalStore {
   static const _recentKey = 'recent_boutiques';
   static const _customerKey = 'customer_details';
   static const _recentMax = 20;
+  static const _favoritesKey = 'favorite_businesses';
+  static const _favoritesMax = 100;
   static const _trackedKey = 'tracked_requests';
   static const _trackedMax = 50;
   static const _dismissedKey = 'dismissed_trackings';
@@ -197,6 +199,7 @@ class LocalStore {
     final blocked = await blockedBusinesses();
     await _saveBlocked([business, ...blocked.where((b) => b.id != business.id)]);
     await _saveRecents((await recentBoutiques()).where((r) => r.id != business.id).toList());
+    await _saveFavorites((await favorites()).where((f) => f.id != business.id).toList());
   }
 
   Future<List<BlockedBusiness>> unblockBusiness(String businessId) async {
@@ -244,6 +247,16 @@ class LocalStore {
       ...current.where((b) => !(b.id == info.id && b.kind == kind)),
     ].take(_recentMax).toList();
     await _saveRecents(next);
+    // Nom ou logo changés par la boutique : le favori suit
+    final favs = await favorites();
+    if (favs.any((f) => f.id == info.id && (f.name != info.name || f.logoUrl != info.logoUrl))) {
+      await _saveFavorites([
+        for (final f in favs)
+          f.id == info.id
+              ? RecentBoutique(id: f.id, name: info.name, logoUrl: info.logoUrl, visitedAt: f.visitedAt, kind: f.kind)
+              : f,
+      ]);
+    }
   }
 
   Future<List<RecentBoutique>> forgetBoutique(RecentBoutique visit) async {
@@ -252,6 +265,55 @@ class LocalStore {
         .toList();
     await _saveRecents(next);
     return next;
+  }
+
+  // ── Favoris ─────────────────────────────────────────────────────────────
+  // Sur le téléphone seulement (pas de compte nécessaire), même forme que les
+  // visites récentes : visitedAt = date d'ajout. Le plus récent en premier.
+
+  Future<List<RecentBoutique>> favorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_favoritesKey);
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .whereType<Map>()
+          .map((e) => RecentBoutique.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } on FormatException {
+      return [];
+    }
+  }
+
+  Future<bool> isFavorite(String businessId, VisitKind kind) async =>
+      (await favorites()).any((f) => f.id == businessId && f.kind == kind);
+
+  Future<void> addFavorite(BoutiqueInfo info, VisitKind kind) async {
+    final current = await favorites();
+    await _saveFavorites([
+      RecentBoutique(id: info.id, name: info.name, logoUrl: info.logoUrl, visitedAt: DateTime.now(), kind: kind),
+      ...current.where((f) => !(f.id == info.id && f.kind == kind)),
+    ].take(_favoritesMax).toList());
+  }
+
+  /// Retire le favori ; renvoie la liste à jour
+  Future<List<RecentBoutique>> removeFavorite(String businessId, VisitKind kind) async {
+    final next = (await favorites()).where((f) => !(f.id == businessId && f.kind == kind)).toList();
+    await _saveFavorites(next);
+    return next;
+  }
+
+  /// Remet un favori retiré à sa place (« Annuler »)
+  Future<List<RecentBoutique>> restoreFavorite(RecentBoutique favorite, int index) async {
+    final next = (await favorites()).where((f) => !(f.id == favorite.id && f.kind == favorite.kind)).toList()
+      ..insert(index.clamp(0, _favoritesMax), favorite);
+    await _saveFavorites(next);
+    return next;
+  }
+
+  Future<void> _saveFavorites(List<RecentBoutique> favorites) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_favoritesKey, jsonEncode(favorites.map((f) => f.toJson()).toList()));
   }
 
   Future<void> _saveRecents(List<RecentBoutique> recents) async {

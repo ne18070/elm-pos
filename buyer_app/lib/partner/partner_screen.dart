@@ -26,6 +26,7 @@ import 'scan_client_screen.dart';
 import 'appointments_tab.dart';
 import 'service_catalog_tab.dart';
 import 'shop_settings_screen.dart';
+import '../services/crash_reporting.dart';
 
 /// Point d'entrée de l'espace partenaire : connexion, puis produits, commandes en
 /// ligne et ordres de travail de la boutique choisie.
@@ -220,12 +221,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
   @override
   void initState() {
     super.initState();
+    CrashReporting.setPartnerMode(true);
     _lifecycle = AppLifecycleListener(onResume: () => unawaited(_checkSubscription()));
     _loadBusinesses();
   }
 
   @override
   void dispose() {
+    CrashReporting.setPartnerMode(false);
     _pages.dispose();
     _lifecycle?.dispose();
     _expiryTimer?.cancel();

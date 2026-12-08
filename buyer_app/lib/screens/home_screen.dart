@@ -9,6 +9,7 @@ import '../config.dart';
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/directory.dart';
+import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -57,6 +58,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   List<RecentBoutique> _recents = [];
 
+  /// Favoris (cœur sur une boutique), en tête de l'accueil
+  List<RecentBoutique> _favorites = [];
+
   /// Boutiques bloquées sur ce téléphone : masquées de l'annuaire et des récents
   Set<String> _blockedIds = {};
 
@@ -97,7 +101,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Future<void> _loadRecents() async {
     final recents = await widget.store.recentBoutiques();
-    if (mounted) setState(() => _recents = recents);
+    final favorites = await widget.store.favorites();
+    if (mounted) {
+      setState(() {
+        _recents = recents;
+        _favorites = favorites;
+      });
+    }
   }
 
   Future<void> _loadBlocked() async {
@@ -105,8 +115,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (mounted) setState(() => _blockedIds = {for (final b in blocked) b.id});
   }
 
+  bool _isFavorite(RecentBoutique visit) => _favorites.any((f) => f.id == visit.id && f.kind == visit.kind);
+
+  /// Récents sans les favoris : déjà affichés juste au-dessus
   List<RecentBoutique> get _visibleRecents =>
-      _recents.where((r) => !_blockedIds.contains(r.id)).toList();
+      _recents.where((r) => !_blockedIds.contains(r.id) && !_isFavorite(r)).toList();
+
+  List<RecentBoutique> get _visibleFavorites =>
+      _favorites.where((f) => !_blockedIds.contains(f.id)).toList();
 
   /// L'onglet affiché relance sa recherche quand [_query] change (didUpdateWidget)
   void _onSearchChanged(String value) {
@@ -298,6 +314,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await _open(entry.id, entry.hasProducts ? VisitKind.boutique : VisitKind.service);
   }
 
+  /// Appui long sur un favori : retiré, avec « Annuler »
+  Future<void> _unfavorite(RecentBoutique favorite) async {
+    final index = _favorites.indexWhere((f) => f.id == favorite.id && f.kind == favorite.kind);
+    final next = await widget.store.removeFavorite(favorite.id, favorite.kind);
+    if (!mounted) return;
+    setState(() => _favorites = next);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('${favorite.name} retirée de vos favoris'),
+        action: SnackBarAction(
+          label: 'Annuler',
+          onPressed: () async {
+            final restored = await widget.store.restoreFavorite(favorite, index < 0 ? 0 : index);
+            if (mounted) setState(() => _favorites = restored);
+          },
+        ),
+      ));
+  }
+
   Future<void> _forget(RecentBoutique visit) async {
     final next = await widget.store.forgetBoutique(visit);
     if (!mounted) return;
@@ -366,6 +402,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           store: widget.store,
                           blockedIds: _blockedIds,
                           recents: _query.isEmpty ? _visibleRecents : const [],
+                          favorites: _query.isEmpty ? _visibleFavorites : const [],
+                          onUnfavorite: _unfavorite,
                           onRefreshRecents: _loadRecents,
                           onOpenRecent: (visit) => _open(visit.id, visit.kind),
                           onForgetRecent: _forget,
@@ -396,6 +434,8 @@ class _DirectoryPage extends StatefulWidget {
     required this.store,
     required this.blockedIds,
     required this.recents,
+    required this.favorites,
+    required this.onUnfavorite,
     required this.onRefreshRecents,
     required this.onOpenRecent,
     required this.onForgetRecent,
@@ -412,6 +452,8 @@ class _DirectoryPage extends StatefulWidget {
   final LocalStore store;
   final Set<String> blockedIds;
   final List<RecentBoutique> recents;
+  final List<RecentBoutique> favorites;
+  final ValueChanged<RecentBoutique> onUnfavorite;
   final Future<void> Function() onRefreshRecents;
   final ValueChanged<RecentBoutique> onOpenRecent;
   final ValueChanged<RecentBoutique> onForgetRecent;
@@ -430,6 +472,10 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
   String? _error;
   // Ignore les réponses d'une recherche dépassée (frappe rapide)
   int _requestId = 0;
+
+  /// Annuaire affiché depuis le téléphone (réseau indisponible) : date de cette version
+  DateTime? _offlineSince;
+  DateTime? _cachedAt;
 
   /// Recherche des résultats affichés (ou en cours de chargement)
   String? _loadedQuery;
@@ -456,20 +502,42 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
   Future<void> _reload() async {
     final id = ++_requestId;
     _loadedQuery = widget.query;
+    final browsing = widget.query.trim().isEmpty;
     setState(() {
       _loading = true;
       _error = null;
+      _offlineSince = null;
+      _cachedAt = null;
     });
+    // Sans recherche : la dernière liste vue s'affiche tout de suite (ouverture
+    // instantanée, consultable hors ligne), le réseau la remplace ensuite
+    if (browsing) {
+      final cached = await widget.repository.cachedDirectory(widget.kind);
+      if (id != _requestId || !mounted) return;
+      if (cached != null && cached.value.isNotEmpty) {
+        setState(() {
+          _entries = cached.value;
+          _cachedAt = cached.savedAt;
+          _hasMore = false; // pas de page suivante tant que le réseau n'a pas répondu
+          _loading = false;
+        });
+      }
+    }
     try {
       final page = await widget.repository.directory(search: widget.query, kind: widget.kind);
       if (id != _requestId || !mounted) return;
       setState(() {
         _entries = page;
         _hasMore = page.length == BoutiqueRepository.directoryPageSize;
+        _cachedAt = null;
       });
     } catch (_) {
       if (id == _requestId && mounted) {
-        setState(() => _error = 'Impossible de charger les boutiques. Vérifiez votre connexion.');
+        if (_cachedAt != null) {
+          setState(() => _offlineSince = _cachedAt);
+        } else {
+          setState(() => _error = 'Impossible de charger les boutiques. Vérifiez votre connexion.');
+        }
       }
     } finally {
       if (id == _requestId && mounted) setState(() => _loading = false);
@@ -520,9 +588,20 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverOverlapInjector(handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context)),
+            if (widget.favorites.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _RecentStrip(
+                  title: 'Vos favoris',
+                  favorite: true,
+                  recents: widget.favorites,
+                  onOpen: widget.onOpenRecent,
+                  onForget: widget.onUnfavorite,
+                ),
+              ),
             if (widget.recents.isNotEmpty)
               SliverToBoxAdapter(
                 child: _RecentStrip(
+                  title: 'Vos boutiques récentes',
                   recents: widget.recents,
                   onOpen: widget.onOpenRecent,
                   onForget: widget.onForgetRecent,
@@ -610,6 +689,13 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
       ];
     }
     return [
+      if (_offlineSince != null)
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(_gridPadding.left, 4, _gridPadding.right, 8),
+          sliver: SliverToBoxAdapter(
+            child: OfflineBanner(savedAt: _offlineSince!, onRetry: _reload),
+          ),
+        ),
       SliverPadding(
         padding: _gridPadding,
         sliver: SliverGrid.builder(
@@ -868,6 +954,33 @@ class _DirectoryTile extends StatelessWidget {
                       bottom: 8,
                       child: BoutiqueLogo(url: entry.logoUrl, size: 36),
                     ),
+                  // Note des avis vérifiés : pastille sur la photo (hauteur de carte inchangée)
+                  if (entry.ratingCount > 0 && entry.ratingAverage != null)
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade400),
+                            const SizedBox(width: 3),
+                            Text(
+                              '${formatRating(entry.ratingAverage!)} (${entry.ratingCount})',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   // Signaler / bloquer, lisible sur n'importe quelle photo
                   Positioned(
                     top: 2,
@@ -970,12 +1083,23 @@ class _DirectoryTileSkeleton extends StatelessWidget {
   }
 }
 
+/// Rangée de logos : favoris ou boutiques récentes. Appui long : retirer de la rangée.
 class _RecentStrip extends StatelessWidget {
-  const _RecentStrip({required this.recents, required this.onOpen, required this.onForget});
+  const _RecentStrip({
+    required this.title,
+    required this.recents,
+    required this.onOpen,
+    required this.onForget,
+    this.favorite = false,
+  });
 
+  final String title;
   final List<RecentBoutique> recents;
   final ValueChanged<RecentBoutique> onOpen;
   final ValueChanged<RecentBoutique> onForget;
+
+  /// Favoris : petit cœur sur le logo
+  final bool favorite;
 
   @override
   Widget build(BuildContext context) {
@@ -983,9 +1107,9 @@ class _RecentStrip extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 20, 16, 0),
-          child: SectionTitle('Vos boutiques récentes'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+          child: SectionTitle(title),
         ),
         SizedBox(
           height: 108,
@@ -1005,7 +1129,25 @@ class _RecentStrip extends StatelessWidget {
                   child: Column(
                     children: [
                       const SizedBox(height: 4),
-                      BoutiqueLogo(url: visit.logoUrl, size: 60),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          BoutiqueLogo(url: visit.logoUrl, size: 60),
+                          if (favorite)
+                            Positioned(
+                              right: -4,
+                              bottom: -4,
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.surface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(Icons.favorite_rounded, size: 14, color: theme.colorScheme.error),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       Text(
                         visit.name,
