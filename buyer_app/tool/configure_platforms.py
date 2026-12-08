@@ -12,6 +12,7 @@ import os
 import plistlib
 import re
 import sys
+import uuid
 from pathlib import Path
 
 APP_ID = 'com.elmapp.mobile'          # identifiant existant sur Play Store / App Store
@@ -27,12 +28,42 @@ IOS_PUSH_ENABLED = os.environ.get('IOS_PUSH_ENABLED', '').lower() == 'true'
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Plugin Gradle de Crashlytics (firebase_crashlytics) — v3 : AGP 8.1+
-CRASHLYTICS_GRADLE_VERSION = '3.0.6'
-
 
 def fail(message: str) -> None:
     sys.exit(f'configure_platforms: {message}')
+
+
+def configure_crashlytics_build_id() -> None:
+    """Identifiant de build Crashlytics, normalement injecté par son plugin Gradle.
+
+    Le SDK Android lit ces ressources au démarrage et plante si elles manquent. Un
+    identifiant neuf à chaque configuration (une par build en CI) : Crashlytics regroupe
+    les rapports par build. RequireBuildId=false en filet de sécurité, si une version du
+    SDK cherchait un autre nom de ressource. Pas de fichier de mapping R8 : les traces
+    Dart ne sont pas obfusquées.
+    """
+    values = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'values'
+    if not values.is_dir():
+        fail(f'{values} introuvable')
+    build_id = uuid.uuid4().hex
+    # tools:keep : le SDK lit ces ressources par leur nom (getIdentifier), le réducteur de
+    # ressources du build release les supprimerait sinon. Dans tools:keep, les points du
+    # nom deviennent des « _ » (nom du champ R), comme dans le fichier du plugin.
+    keep = ','.join([
+        '@string/com_google_firebase_crashlytics_mapping_file_id',
+        '@string/com_crashlytics_android_build_id',
+        '@bool/com_crashlytics_RequireBuildId',
+    ])
+    (values / 'crashlytics_build_id.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- Généré par tool/configure_platforms.py (remplace le plugin Gradle Crashlytics) -->\n'
+        f'<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="{keep}">\n'
+        f'    <string name="com.google.firebase.crashlytics.mapping_file_id" translatable="false">{build_id}</string>\n'
+        f'    <string name="com.crashlytics.android.build_id" translatable="false">{build_id}</string>\n'
+        '    <bool name="com.crashlytics.RequireBuildId">false</bool>\n'
+        '</resources>\n',
+        encoding='utf-8',
+    )
 
 
 def configure_android() -> None:
@@ -94,35 +125,30 @@ def configure_android() -> None:
             fail('bloc compileOptions introuvable dans build.gradle.kts')
     if 'coreLibraryDesugaring(' not in src:
         src += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
-    # Crashlytics (rapports de plantage) : le plugin Gradle injecte l'identifiant de build
-    # exigé par le SDK Android (sans lui, l'app plante au démarrage). Pas d'envoi du
-    # fichier de mapping R8 : il exige google-services.json (absent, la config Firebase
-    # passe par --dart-define) et les traces Dart ne sont pas obfusquées.
-    if 'com.google.firebase.crashlytics' not in src:
-        src, n = re.subn(r'(plugins \{\n)', r'\1    id("com.google.firebase.crashlytics")\n', src, count=1)
-        if n != 1:
-            fail('bloc plugins introuvable dans build.gradle.kts')
-        src += (
-            '\n// elm: crashlytics — pas d\'envoi du mapping R8 (pas de google-services.json)\n'
-            'tasks.matching { it.name.startsWith("uploadCrashlyticsMappingFile") }'
-            '.configureEach { enabled = false }\n'
-        )
+    # Crashlytics (rapports de plantage) — SANS le plugin Gradle : il exige le plugin
+    # google-services (« Google-Services plugin not found » à la création de la tâche
+    # uploadCrashlyticsMappingFile), or la config Firebase passe par --dart-define, sans
+    # google-services.json. Le plugin ne servait qu'à injecter l'identifiant de build que
+    # le SDK Android exige au démarrage : on l'écrit nous-mêmes (configure_crashlytics_build_id).
+    # Retrait de l'ancienne version de ce script (dossiers android/ déjà configurés) :
+    src = src.replace('    id("com.google.firebase.crashlytics")\n', '')
+    src = re.sub(
+        r'\n// elm: crashlytics[^\n]*\n'
+        r'tasks\.matching \{ it\.name\.startsWith\("uploadCrashlyticsMappingFile"\) \}'
+        r'\.configureEach \{ enabled = false \}\n',
+        '\n',
+        src,
+    )
     gradle.write_text(src, encoding='utf-8')
 
     settings = ROOT / 'android' / 'settings.gradle.kts'
-    if not settings.exists():
-        fail(f'{settings} introuvable')
-    settings_src = settings.read_text(encoding='utf-8')
-    if 'com.google.firebase.crashlytics' not in settings_src:
-        settings_src, n = re.subn(
-            r'(id\("com\.android\.application"\)[^\n]*\n)',
-            r'\1    id("com.google.firebase.crashlytics") version "' + CRASHLYTICS_GRADLE_VERSION + r'" apply false\n',
-            settings_src,
-            count=1,
-        )
-        if n != 1:
-            fail('plugin com.android.application introuvable dans settings.gradle.kts')
-        settings.write_text(settings_src, encoding='utf-8')
+    if settings.exists():
+        settings_src = settings.read_text(encoding='utf-8')
+        cleaned = re.sub(r' *id\("com\.google\.firebase\.crashlytics"\)[^\n]*\n', '', settings_src)
+        if cleaned != settings_src:
+            settings.write_text(cleaned, encoding='utf-8')
+
+    configure_crashlytics_build_id()
 
     manifest = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
     xml = manifest.read_text(encoding='utf-8')
