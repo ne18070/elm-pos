@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import {
   Plus, RefreshCw, Package, TrendingUp, Search, Filter,
-  AlertTriangle, Download, Building2, ClipboardList, Pencil,
+  AlertTriangle, Download, Building2, ClipboardList, Pencil, Printer,
 } from 'lucide-react';
 import { format, startOfDay, startOfWeek, startOfMonth } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -79,6 +79,63 @@ function exportCSV(entries: StockEntry[]) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+// --- Impression -------------------------------------------------------------
+
+/** Échappe le HTML avant injection dans la fenêtre d'impression. */
+function esc(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const PRINT_CSS = `
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, sans-serif; color: #1a202c; margin: 24px; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  h2 { font-size: 13px; margin: 18px 0 6px; }
+  .meta { font-size: 11px; color: #718096; margin-bottom: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  th { background: #f7fafc; text-transform: uppercase; font-size: 9px; letter-spacing: .04em; color: #4a5568; border-bottom: 1.5px solid #cbd5e0; }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  td.nowrap { white-space: nowrap; }
+  .note { font-size: 10px; color: #718096; margin-top: 2px; }
+  tfoot td { font-weight: 700; border-top: 1.5px solid #cbd5e0; border-bottom: none; padding-top: 8px; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
+  .head { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
+  .party { font-size: 11px; line-height: 1.5; }
+  .party .label { font-size: 9px; text-transform: uppercase; letter-spacing: .04em; color: #718096; }
+  .party strong { font-size: 13px; }
+  .notes { font-size: 11px; margin-top: 14px; padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 6px; }
+  .sign { display: flex; justify-content: space-between; margin-top: 40px; font-size: 10px; color: #718096; }
+  .sign div { width: 40%; border-top: 1px solid #cbd5e0; padding-top: 4px; }
+  @media print { body { margin: 12mm; } th { background: #f7fafc !important; -webkit-print-color-adjust: exact; } }
+`;
+
+/** Ouvre une fenêtre d'impression. Renvoie false si le navigateur bloque la fenêtre. */
+function openPrintWindow(title: string, body: string): boolean {
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>${esc(title)}</title><style>${PRINT_CSS}</style></head><body>
+${body}
+<script>window.onload = function () { window.print(); };<\/script>
+</body></html>`;
+  const win = window.open('', '_blank', 'width=1000,height=750');
+  if (!win) return false;
+  win.document.open();
+  win.document.write(html);
+  win.document.close();
+  return true;
+}
+
+const POPUP_BLOCKED = 'Impossible d\u2019ouvrir la fenêtre d\u2019impression. Autorisez les pop-ups pour ce site.';
+
+const poTotal = (o: PurchaseOrder) =>
+  o.items?.reduce((s, i) => s + i.quantity_ordered * (i.cost_per_unit ?? 0), 0) ?? 0;
 
 // --- Page --------------------------------------------------------------------
 
@@ -231,6 +288,168 @@ export default function ApprovisionnementPage() {
     [filtered]
   );
 
+  /** Libellé des filtres actifs, repris en tête du document imprimé. */
+  function filtersLabel(): string {
+    const parts: string[] = [];
+    if (period === 'custom') {
+      const d = (v: string) => format(new Date(`${v}T00:00:00`), 'dd/MM/yyyy');
+      if (dateFrom && dateTo) parts.push(`Du ${d(dateFrom)} au ${d(dateTo)}`);
+      else if (dateFrom)      parts.push(`Depuis le ${d(dateFrom)}`);
+      else if (dateTo)        parts.push(`Jusqu'au ${d(dateTo)}`);
+    } else {
+      parts.push(({ all: 'Toutes les dates', today: "Aujourd'hui", week: 'Cette semaine', month: 'Ce mois' } as const)[period]);
+    }
+    if (supplierFilter) parts.push(`Fournisseur : ${supplierFilter}`);
+    if (search)         parts.push(`Recherche : « ${search} »`);
+    return parts.join(' · ');
+  }
+
+  function printHistory() {
+    const cur = business?.currency;
+    const now = format(new Date(), "d MMMM yyyy 'à' HH:mm", { locale: fr });
+    const title = `Historique des approvisionnements \u2014 ${business?.name ?? ''}`.trim();
+    const n = filtered.length;
+    const totalQty = filtered.reduce((s, e) => s + e.quantity, 0);
+
+    const rows = filtered.map((e) => {
+      const unit = e.product?.unit ?? 'pièce';
+      const pack = e.packaging_qty && e.packaging_size
+        ? `${e.packaging_qty} ${esc(e.packaging_unit ?? 'colis')} \u00D7 ${e.packaging_size} ${esc(unit)}`
+        : '\u2014';
+      const by = (e.creator as { full_name?: string } | null)?.full_name;
+      const cost = entryCost(e);
+      return `<tr>
+        <td class="nowrap">${esc(format(new Date(e.created_at), 'dd/MM/yyyy HH:mm'))}</td>
+        <td>${esc(e.product?.name ?? '\u2014')}${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ''}</td>
+        <td>${pack}</td>
+        <td class="num">+${e.quantity} ${esc(unit)}</td>
+        <td>${esc(e.supplier ?? '\u2014')}</td>
+        ${canSeeFinancials ? `<td class="num">${e.cost_per_unit ? esc(formatCurrency(e.cost_per_unit, cur)) : '\u2014'}</td>
+        <td class="num">${cost ? esc(formatCurrency(cost, cur)) : '\u2014'}</td>` : ''}
+        <td>${esc(by ?? '\u2014')}</td>
+      </tr>`;
+    }).join('');
+
+    const body = `  <h1>${esc(title)}</h1>
+  <div class="meta">${esc(filtersLabel())} \u00B7 ${n} entrée${n !== 1 ? 's' : ''} \u00B7 Imprimé le ${esc(now)}</div>
+  <table>
+    <thead><tr>
+      <th>Date</th><th>Produit</th><th>Conditionnement</th><th class="num">Qté reçue</th><th>Fournisseur</th>
+      ${canSeeFinancials ? '<th class="num">Coût unitaire</th><th class="num">Coût total</th>' : ''}
+      <th>Par</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr>
+      <td colspan="3">Total (${n} entrée${n !== 1 ? 's' : ''})</td>
+      <td class="num">+${totalQty}</td>
+      <td></td>
+      ${canSeeFinancials ? `<td></td><td class="num">${esc(formatCurrency(filteredTotalCost, cur))}</td>` : ''}
+      <td></td>
+    </tr></tfoot>
+  </table>
+`;
+
+    if (!openPrintWindow(title, body)) notifError(POPUP_BLOCKED);
+  }
+
+  /** Liste de tous les bons de commande. */
+  function printOrders() {
+    const cur = business?.currency;
+    const now = format(new Date(), "d MMMM yyyy 'à' HH:mm", { locale: fr });
+    const title = `Bons de commande \u2014 ${business?.name ?? ''}`.trim();
+    const n = orders.length;
+    const rows = orders.map((o) => {
+      const items = (o.items ?? [])
+        .map(i => `${esc(i.product?.name ?? '?')} \u00D7 ${i.quantity_ordered}`)
+        .join(', ') || '\u2014';
+      const total = poTotal(o);
+      return `<tr>
+        <td class="nowrap">${esc(format(new Date(o.created_at), 'dd/MM/yyyy'))}</td>
+        <td>${esc(o.reference ?? '\u2014')}</td>
+        <td>${esc(o.supplier_name ?? o.supplier?.name ?? '\u2014')}</td>
+        <td>${items}${o.notes ? `<div class="note">${esc(o.notes)}</div>` : ''}</td>
+        <td>${esc(PO_STATUS_CFG[o.status].label)}</td>
+        ${canSeeFinancials ? `<td class="num">${total ? esc(formatCurrency(total, cur)) : '\u2014'}</td>` : ''}
+      </tr>`;
+    }).join('');
+    const grand = orders.filter(o => o.status !== 'cancelled').reduce((s, o) => s + poTotal(o), 0);
+    const body = `
+  <h1>${esc(title)}</h1>
+  <div class="meta">${n} bon${n !== 1 ? 's' : ''} de commande \u00B7 Imprimé le ${esc(now)}</div>
+  <table>
+    <thead><tr>
+      <th>Date</th><th>Référence</th><th>Fournisseur</th><th>Articles</th><th>Statut</th>
+      ${canSeeFinancials ? '<th class="num">Montant</th>' : ''}
+    </tr></thead>
+    <tbody>${rows}</tbody>
+    ${canSeeFinancials ? `<tfoot><tr>
+      <td colspan="5">Total hors commandes annulées</td>
+      <td class="num">${esc(formatCurrency(grand, cur))}</td>
+    </tr></tfoot>` : ''}
+  </table>`;
+    if (!openPrintWindow(title, body)) notifError(POPUP_BLOCKED);
+  }
+
+  /** Un bon de commande, à remettre au fournisseur. */
+  function printOrder(o: PurchaseOrder) {
+    const cur = business?.currency;
+    const supplierName = o.supplier_name ?? o.supplier?.name ?? '\u2014';
+    const title = `Bon de commande${o.reference ? ` ${o.reference}` : ''} \u2014 ${supplierName}`;
+    const showReceived = o.status === 'received';
+    const items = o.items ?? [];
+    const rows = items.map((i) => {
+      const unit = i.product?.unit ?? 'pièce';
+      const pack = i.packaging_qty && i.packaging_size
+        ? `${i.packaging_qty} ${esc(i.packaging_unit ?? 'colis')} \u00D7 ${i.packaging_size} ${esc(unit)}`
+        : '\u2014';
+      const line = i.quantity_ordered * (i.cost_per_unit ?? 0);
+      return `<tr>
+        <td>${esc(i.product?.name ?? '?')}</td>
+        <td>${pack}</td>
+        <td class="num">${i.quantity_ordered} ${esc(unit)}</td>
+        ${showReceived ? `<td class="num">${i.quantity_received ?? '\u2014'}</td>` : ''}
+        ${canSeeFinancials ? `<td class="num">${i.cost_per_unit ? esc(formatCurrency(i.cost_per_unit, cur)) : '\u2014'}</td>
+        <td class="num">${line ? esc(formatCurrency(line, cur)) : '\u2014'}</td>` : ''}
+      </tr>`;
+    }).join('');
+    const dates = [
+      `Créé le ${format(new Date(o.created_at), 'dd/MM/yyyy')}`,
+      o.ordered_at  ? `commandé le ${format(new Date(o.ordered_at), 'dd/MM/yyyy')}`   : '',
+      o.received_at ? `reçu le ${format(new Date(o.received_at), 'dd/MM/yyyy')}`     : '',
+    ].filter(Boolean).join(' \u00B7 ');
+    const body = `
+  <h1>Bon de commande${o.reference ? ` n° ${esc(o.reference)}` : ''}</h1>
+  <div class="meta">${esc(dates)} \u00B7 Statut : ${esc(PO_STATUS_CFG[o.status].label)}</div>
+  <div class="head">
+    <div class="party">
+      <div class="label">Client</div>
+      <strong>${esc(business?.name ?? '')}</strong>
+      ${business?.address ? `<div>${esc(business.address)}</div>` : ''}
+      ${business?.phone ? `<div>${esc(business.phone)}</div>` : ''}
+      ${business?.email ? `<div>${esc(business.email)}</div>` : ''}
+    </div>
+    <div class="party" style="text-align:right">
+      <div class="label">Fournisseur</div>
+      <strong>${esc(supplierName)}</strong>
+    </div>
+  </div>
+  <table>
+    <thead><tr>
+      <th>Produit</th><th>Conditionnement</th><th class="num">Qté commandée</th>
+      ${showReceived ? '<th class="num">Qté reçue</th>' : ''}
+      ${canSeeFinancials ? '<th class="num">Coût unitaire</th><th class="num">Total</th>' : ''}
+    </tr></thead>
+    <tbody>${rows}</tbody>
+    ${canSeeFinancials ? `<tfoot><tr>
+      <td colspan="${showReceived ? 5 : 4}">Total (${items.length} article${items.length !== 1 ? 's' : ''})</td>
+      <td class="num">${esc(formatCurrency(poTotal(o), cur))}</td>
+    </tr></tfoot>` : ''}
+  </table>
+  ${o.notes ? `<div class="notes"><strong>Notes :</strong> ${esc(o.notes)}</div>` : ''}
+  <div class="sign"><div>Signature client</div><div>Signature fournisseur</div></div>`;
+    if (!openPrintWindow(title, body)) notifError(POPUP_BLOCKED);
+  }
+
   const pendingOrders = orders.filter(o => o.status === 'draft' || o.status === 'ordered').length;
 
   async function handlePOStatus(order: PurchaseOrder, status: POStatus) {
@@ -272,6 +491,25 @@ export default function ApprovisionnementPage() {
             </p>
           </div>
           <div className="flex gap-2 shrink-0">
+            {activeTab === 'historique' ? (
+              <button
+                onClick={printHistory}
+                disabled={loading || filtered.length === 0}
+                className="btn-secondary p-2.5 disabled:opacity-40" title="Imprimer l'historique (filtres appliqués)"
+                aria-label="Imprimer l'historique"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                onClick={printOrders}
+                disabled={loading || orders.length === 0}
+                className="btn-secondary p-2.5 disabled:opacity-40" title="Imprimer la liste des commandes"
+                aria-label="Imprimer la liste des commandes"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+            )}
             {canSeeFinancials && (
               <button
                 onClick={() => exportCSV(filtered)}
@@ -706,7 +944,7 @@ export default function ApprovisionnementPage() {
                 const cfg          = PO_STATUS_CFG[order.status];
                 const supplierName = order.supplier_name ?? order.supplier?.name ?? '—';
                 const itemCount    = order.items?.length ?? 0;
-                const totalEstim   = order.items?.reduce((s, i) => s + i.quantity_ordered * (i.cost_per_unit ?? 0), 0) ?? 0;
+                const totalEstim   = poTotal(order);
                 return (
                   <div key={order.id} className="bg-surface-card rounded-2xl border border-surface-border p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -739,9 +977,19 @@ export default function ApprovisionnementPage() {
                           </div>
                         )}
                       </div>
-                      <span className={`shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border ${cfg.color}`}>
-                        {cfg.label}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className={`text-[10px] font-bold px-2 py-1 rounded-full border ${cfg.color}`}>
+                          {cfg.label}
+                        </span>
+                        <button
+                          onClick={() => printOrder(order)}
+                          className="p-2 rounded-lg text-content-secondary hover:text-content-primary hover:bg-surface-hover transition-colors"
+                          title="Imprimer le bon de commande"
+                          aria-label="Imprimer le bon de commande"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* Action buttons */}
