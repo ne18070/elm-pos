@@ -15,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import '../widgets/moderation.dart';
 import '../services/push_service.dart';
+import 'notifications_screen.dart';
 import '../services/update_service.dart';
 import '../theme.dart';
 import 'blocked_screen.dart';
@@ -150,6 +151,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PartnerScreen()));
       case 'terms':
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen()));
+      case 'notifications':
+        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()));
       case 'blocked':
         _openBlocked();
       case 'privacy':
@@ -704,6 +707,7 @@ class _HomeHeader extends StatelessWidget {
                   PopupMenuItem(value: 'client', child: Text('Mon code client')),
                   PopupMenuItem(value: 'partner', child: Text('Espace partenaire')),
                   PopupMenuDivider(),
+                  PopupMenuItem(value: 'notifications', child: Text('Notifications')),
                   PopupMenuItem(value: 'blocked', child: Text('Boutiques bloquées')),
                   PopupMenuItem(value: 'terms', child: Text('Conditions d’utilisation')),
                   PopupMenuItem(value: 'privacy', child: Text('Politique de confidentialité')),

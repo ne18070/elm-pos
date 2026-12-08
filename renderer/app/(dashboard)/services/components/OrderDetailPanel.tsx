@@ -12,7 +12,7 @@ import { cn, formatCurrency, fmtInTz } from '@/lib/utils';
 import { toUserError } from '@/lib/user-error';
 import {
   updateServiceOrderStatus, cancelServiceOrder, updateServiceOrder, notifyServiceOrderClient,
-  getOrCreateServiceTechnicianToken, toggleServiceOrderCredit, hasClientApp, hasTrackingLink,
+  getOrCreateServiceTechnicianToken, toggleServiceOrderCredit, hasClientApp, hasTrackingLink, createClientAppInvite,
   type ServiceOrder, type ServiceOrderStatus, type ServiceCatalogItem,
 } from '@services/supabase/service-orders';
 import { generateServiceOrderReceipt, printHtml } from '@/lib/invoice-templates';
@@ -195,11 +195,39 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
       setBusy(true);
       const res = await shareServiceOrderViaWhatsApp(order, business as any, user.id, {
         type,
-        includeTracking: type === 'tracking' || type === 'status_update',
+        // « Notifier » : le statut seul, sans lien (beaucoup de clients n'ouvrent plus
+        // les liens) — le lien de suivi ne part que sur demande explicite
+        includeTracking: type === 'tracking',
       });
       if (!res.success) throw new Error(res.error);
       success('Message WhatsApp envoyé');
-      if (type !== 'receipt') setTrackingSent(true);
+      if (type === 'tracking') setTrackingSent(true);
+    } catch (e: any) { notifError(toUserError(e)); }
+    finally { setBusy(false); }
+  }
+
+  /**
+   * Client qui ne peut pas venir montrer son code au comptoir : code d'invitation
+   * à saisir dans l'app ELM Boutique, envoyé sur le WhatsApp du numéro de l'OT
+   * (migration 191). Aucun lien dans le message : beaucoup de clients n'ouvrent
+   * plus les liens (arnaques), et un faux message sans lien n'a rien à toucher.
+   */
+  async function inviteToApp() {
+    if (!canShareOrder) { deny(); return; }
+    if (!business || !order.client_phone) return;
+    setBusy(true);
+    try {
+      const code = await createClientAppInvite(businessId, order.client_phone, order.client_name);
+      const display = `${code.slice(0, 4)}-${code.slice(4)}`;
+      const greeting = order.client_name ? `Bonjour ${order.client_name},` : 'Bonjour,';
+      const message = `${greeting} *${business.name}* vous invite à suivre vos commandes et réparations ` +
+        `dans l'app ELM Boutique, avec une notification à chaque étape, sans vous déplacer.\n\n` +
+        `Dans l'app : menu ⋮ › Mon code client › « J'ai un code boutique », puis saisissez :\n` +
+        `*${display}* (valable 7 jours)\n\n` +
+        `Pas encore l'app ? Cherchez « ELM Boutique » sur Play Store ou App Store.\n` +
+        `Ce message ne contient aucun lien : n'ouvrez jamais un lien reçu en notre nom.`;
+      triggerWhatsAppShare(order.client_phone, message);
+      success(`Code ${display} prêt dans WhatsApp`);
     } catch (e: any) { notifError(toUserError(e)); }
     finally { setBusy(false); }
   }
@@ -385,14 +413,32 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
                     <div
                       className="mt-1.5"
                       title={trackingSent
-                        ? "Le lien de suivi a été partagé (WhatsApp, SMS…) : son envoi n'est pas confirmé. Proposez l'app ELM Boutique : scannez son « code client » depuis l'espace partenaire"
-                        : "Envoyez le lien de suivi (WhatsApp) ou liez l'app ELM Boutique du client depuis l'espace partenaire"}
+                        ? "Le lien de suivi a été partagé (WhatsApp, SMS…) : son envoi n'est pas confirmé, et beaucoup de clients n'ouvrent plus les liens. Invitez-le plutôt dans l'app ELM Boutique (code, sans lien)"
+                        : "Invitez le client dans l'app ELM Boutique (code à saisir, sans lien) : il sera notifié à chaque étape. Le lien de suivi reste possible pour un client sans l'app"}
                     >
                       {trackingSent ? (
                         <Badge tone="neutral"><ExternalLink className="w-3 h-3" />Lien partagé</Badge>
                       ) : (
                         <Badge tone="warning"><Bell className="w-3 h-3" />Client pas encore notifié</Badge>
                       )}
+                    </div>
+                  )}
+                  {/* Pas d'app liée : invitation à distance (le client n'a pas à venir au comptoir) */}
+                  {/* Moyen recommandé pour prévenir le client : avant le lien de suivi */}
+                  {order.client_phone && appLinked === false && canShareOrder && (
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={inviteToApp}
+                        disabled={busy}
+                        title="Envoie au client, sur son WhatsApp, un code à saisir dans l'app ELM Boutique pour la lier à ce numéro (7 jours, usage unique, sans lien)"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-brand-600/30 bg-brand-600/10 px-3 text-xs font-semibold text-brand-400 hover:bg-brand-600/20 disabled:opacity-50"
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />Inviter dans l'app ELM Boutique
+                      </button>
+                      <p className="mt-1 text-[11px] text-content-muted">
+                        Recommandé : un code à saisir dans l'app, sans lien. Le client est ensuite notifié à chaque étape.
+                      </p>
                     </div>
                   )}
                 </>
@@ -743,6 +789,22 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
                   </button>
                   {showWaMenu && (
                     <div className="absolute bottom-full mb-1 left-0 right-0 bg-surface-card border border-surface-border rounded-xl shadow-lg overflow-hidden z-20">
+                      {/* Sans app liée : l'invitation par code d'abord, le lien de suivi en dernier recours */}
+                      {order.client_phone && appLinked === false && (
+                        <>
+                          <button
+                            onClick={() => { setShowWaMenu(false); inviteToApp(); }}
+                            className="w-full flex items-start gap-2 px-3 py-2.5 text-left text-xs font-semibold text-content-primary hover:bg-surface-hover"
+                          >
+                            <Smartphone className="mt-0.5 w-3.5 h-3.5 shrink-0 text-content-brand" />
+                            <span>
+                              Inviter dans l'app (recommandé)
+                              <span className="block font-normal text-content-muted">Code à saisir, sans lien</span>
+                            </span>
+                          </button>
+                          <div className="border-t border-surface-border" />
+                        </>
+                      )}
                       <button
                         onClick={() => handleWhatsApp('receipt')}
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-semibold text-content-primary hover:bg-surface-hover"
@@ -754,7 +816,8 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
                         onClick={() => handleWhatsApp('tracking')}
                         className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-semibold text-content-primary hover:bg-surface-hover"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 text-content-brand" />Envoyer le lien de suivi
+                        <ExternalLink className="w-3.5 h-3.5 text-content-brand" />
+                        {appLinked === false ? "Lien de suivi (client sans l'app)" : 'Envoyer le lien de suivi'}
                       </button>
                     </div>
                   )}

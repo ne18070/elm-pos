@@ -9,6 +9,7 @@ import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../services/push_service.dart';
 import '../widgets/common.dart';
+import 'accept_invite_screen.dart';
 import 'boutique_screen.dart';
 import 'service_screen.dart';
 
@@ -211,6 +212,25 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
     }
   }
 
+  /// Code donné par une boutique (client qui ne peut pas se déplacer, migration
+  /// 191). Au retour : la liaison, si elle est faite, apparaît tout de suite.
+  Future<void> _openShopCode() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AcceptInviteScreen(repository: widget.repository, store: widget.store),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (_account.hasAccount) {
+      if (_tick == null) {
+        _start();
+      } else {
+        await _refreshLinks();
+      }
+    }
+  }
+
   Future<void> _unlink(ClientLink link) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -349,6 +369,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
                   busy: _saving,
                   error: _saveError,
                   onSubmit: _save,
+                  onShopCode: profile == null ? _openShopCode : null,
                 );
               },
             )
@@ -438,6 +459,22 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
                 label: const Text('Réessayer'),
               ),
             ),
+          const SizedBox(height: 16),
+          // Sans se déplacer : la boutique appelle et se fait dicter ce code, ou
+          // donne un code d'invitation à saisir ici. Jamais de lien.
+          Text(
+            'Pas sur place ? La boutique vous appelle et vous lui dictez ce code. Ne le donnez qu’à une '
+            'boutique que vous connaissez.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _openShopCode,
+            icon: const Icon(Icons.pin_outlined),
+            label: const Text('J’ai un code boutique'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          ),
           const SizedBox(height: 20),
           Card(
             child: ListTile(
@@ -459,8 +496,8 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(
-                      'ELM ne vous enverra jamais de lien pour payer ou vous connecter. '
-                      'Vos commandes et services arrivent uniquement dans cette app.',
+                      'ELM ne vous envoie jamais de lien. Une boutique vous donne seulement un code à '
+                      'saisir dans cette app. Un message avec un lien « ELM » est une arnaque.',
                       style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSecondaryContainer),
                     ),
                   ),
@@ -480,7 +517,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 'Aucune boutique pour l’instant. Chaque boutique scanne votre code une fois, '
-                'lors de votre prochain passage.',
+                'lors de votre prochain passage. Pas sur place : elle vous appelle, ou vous donne un code boutique.',
                 style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
               ),
             )
@@ -524,6 +561,7 @@ class _ProfileForm extends StatefulWidget {
     required this.busy,
     required this.error,
     required this.onSubmit,
+    this.onShopCode,
   });
 
   final bool isNew;
@@ -532,6 +570,9 @@ class _ProfileForm extends StatefulWidget {
   final bool busy;
   final String? error;
   final void Function(String name, String phone) onSubmit;
+
+  /// « J'ai un code boutique » : création du compte dans l'écran du code
+  final VoidCallback? onShopCode;
 
   @override
   State<_ProfileForm> createState() => _ProfileFormState();
@@ -605,6 +646,14 @@ class _ProfileFormState extends State<_ProfileForm> {
                 ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                 : Text(widget.isNew ? 'Créer mon code client' : 'Enregistrer'),
           ),
+          if (widget.onShopCode != null) ...[
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: widget.busy ? null : widget.onShopCode,
+              icon: const Icon(Icons.pin_outlined),
+              label: const Text('Une boutique m’a donné un code'),
+            ),
+          ],
         ],
       ),
     );

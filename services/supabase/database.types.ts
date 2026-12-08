@@ -7747,6 +7747,10 @@ export type Database = {
         Args: { p_service_order_id: string }
         Returns: boolean
       }
+      partner_create_client_invite: {
+        Args: { p_business_id: string; p_phone: string; p_name?: string }
+        Returns: Json
+      }
       normalize_phone: {
         Args: { p_phone: string }
         Returns: string

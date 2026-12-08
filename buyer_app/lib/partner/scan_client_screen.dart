@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'invite_client_screen.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 
@@ -40,6 +41,18 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
   /// true : corriger l'ordre choisi avec le numéro déclaré ; false (défaut) : lier
   /// l'app au numéro de l'ordre, qui fait foi — le numéro déclaré n'est pas vérifié
   bool _useDeclaredPhone = false;
+
+  /// Code saisi à la main (dicté au téléphone, ou scan impossible) plutôt que
+  /// scanné : la vérification d'identité le rappelle
+  bool _typed = false;
+
+  Future<void> _openInvite() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => InviteClientScreen(repository: widget.repository, business: widget.business),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -86,6 +99,7 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
       _toast('Ce QR n’est pas un code client ELM. Demandez au client d’ouvrir « Mon code client ».');
       return;
     }
+    _typed = false;
     _resolve(raw);
   }
 
@@ -109,7 +123,10 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
       ),
     );
     controller.dispose();
-    if (code != null && code.trim().isNotEmpty) await _resolve(code);
+    if (code != null && code.trim().isNotEmpty) {
+      _typed = true;
+      await _resolve(code);
+    }
   }
 
   Future<void> _resolve(String code) async {
@@ -172,9 +189,14 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Tous les ordres actuels et futurs du $phone seront envoyés sur ce téléphone. '
-                    'Le numéro saisi dans l’app n’est pas vérifié : appelez-le devant le client '
-                    'ou comparez avec sa pièce d’identité.',
+                    _typed
+                        ? 'Tous les ordres actuels et futurs du $phone seront envoyés sur le téléphone '
+                            'qui affiche ce code. Liez seulement si le client est devant vous, ou si VOUS '
+                            'l’avez appelé au $phone et qu’il vous a dicté ce code. Jamais un code reçu '
+                            'par message.'
+                        : 'Tous les ordres actuels et futurs du $phone seront envoyés sur ce téléphone. '
+                            'Le numéro saisi dans l’app n’est pas vérifié : appelez-le devant le client '
+                            'ou comparez avec sa pièce d’identité.',
                   ),
                   if (fixing != null) ...[
                     const SizedBox(height: 8),
@@ -200,7 +222,9 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
                     value: checked,
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text('J’ai vérifié que ce numéro est celui du client'),
+                    title: Text(_typed
+                        ? 'Client devant moi, ou je l’ai appelé moi-même au $phone'
+                        : 'J’ai vérifié que ce numéro est celui du client'),
                     onChanged: (v) => setDialogState(() => checked = v ?? false),
                   ),
                 ],
@@ -338,6 +362,13 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium,
                 ),
+                const SizedBox(height: 6),
+                Text(
+                  'Client absent ? Appelez-le vous-même au numéro de son ordre et faites-vous dicter '
+                  'son code. Un client ne vous envoie jamais de lien.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
@@ -345,6 +376,15 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
                     onPressed: _enterCode,
                     icon: const Icon(Icons.keyboard_outlined),
                     label: const Text('Saisir le code à la main'),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton.icon(
+                    onPressed: _openInvite,
+                    icon: const Icon(Icons.send_to_mobile_outlined),
+                    label: const Text('Ou lui envoyer un code d’invitation'),
                   ),
                 ),
               ],
@@ -372,6 +412,7 @@ class _ScanClientScreenState extends State<ScanClientScreen> {
             subtitle: Text('Numéro déclaré dans l’app : ${client.phone}'),
           ),
         ),
+
         if (client.alreadyLinked)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),

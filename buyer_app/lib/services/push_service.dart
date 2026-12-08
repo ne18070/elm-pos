@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_badge_plus/app_badge_plus.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../config.dart';
 import '../data/boutique_repository.dart';
@@ -36,6 +38,8 @@ class PushService {
 
   bool _ready = false;
   String? _unavailableReason;
+  /// Erreur technique de l'initialisation (écran Notifications, pour le support)
+  String? _initError;
   String? _deviceToken;
   ValueChanged<Uri>? _openLink;
   Uri? _pendingLink;
@@ -71,6 +75,7 @@ class PushService {
       await messaging.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
 
       FirebaseMessaging.onMessage.listen((message) {
+        if (message.data['kind'] == 'test') lastTestReceived.value = DateTime.now();
         _showInApp(message);
         // App ouverte : la notification est vue, pas de pastille
         unawaited(clearBadge());
@@ -97,6 +102,7 @@ class PushService {
       unawaited(_refreshRegistrations(messaging));
     } catch (error) {
       _unavailableReason = 'Notifications indisponibles sur ce téléphone pour le moment.';
+      _initError = '$error';
       debugPrint('Notifications indisponibles : $error');
     }
   }
@@ -263,6 +269,80 @@ class PushService {
     }
   }
 
+  // ── Écran Notifications : diagnostic + test ───────────────────────────────
+
+  /// Heure de réception d'une notification de test, app ouverte
+  final lastTestReceived = ValueNotifier<DateTime?>(null);
+
+  /// État des notifications sur ce téléphone, étape par étape, sans rien demander
+  Future<PushDiagnosis> diagnose() async {
+    if (!_ready) {
+      return PushDiagnosis(
+        configured: AppConfig.isPushConfigured,
+        initialized: false,
+        error: _initError,
+      );
+    }
+    AuthorizationStatus? status;
+    String? token;
+    String? error;
+    try {
+      status = (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus;
+    } catch (e) {
+      error = '$e';
+    }
+    try {
+      token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+    } catch (e) {
+      error ??= '$e';
+    }
+    return PushDiagnosis(
+      configured: true,
+      initialized: true,
+      permission: status,
+      hasToken: token != null && token.isNotEmpty,
+      error: error,
+    );
+  }
+
+  /// Demande la permission (écran Notifications). Accordée : réabonne tout de suite
+  /// les suivis, commandes et rendez-vous de ce téléphone, et le compte client.
+  Future<bool> requestPermission() async {
+    if (!_ready) return false;
+    try {
+      final settings = await FirebaseMessaging.instance.requestPermission();
+      if (!_isAuthorized(settings.authorizationStatus)) return false;
+      _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      await _refreshRegistrations(FirebaseMessaging.instance);
+      return true;
+    } catch (error) {
+      debugPrint('Permission de notification : $error');
+      return false;
+    }
+  }
+
+  /// Fait envoyer une notification de test à ce téléphone par le serveur, après
+  /// [delaySeconds] (le temps de quitter l'app). Renvoie le résultat du serveur :
+  /// sent, unregistered, not_configured, too_soon, error, ou offline.
+  Future<String> sendTest({int delaySeconds = 0}) async {
+    final token = _deviceToken;
+    if (!_ready || token == null) return 'no_token';
+    try {
+      final res = await http
+          .post(
+            Uri.parse('${AppConfig.siteUrl}/api/client-push/test'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'token': token, 'delay': delaySeconds}),
+          )
+          .timeout(const Duration(seconds: 20));
+      final body = jsonDecode(res.body);
+      return body is Map && body['result'] is String ? body['result'] as String : 'error';
+    } catch (error) {
+      debugPrint('Test de notification impossible : $error');
+      return 'offline';
+    }
+  }
+
   bool _isAuthorized(AuthorizationStatus status) =>
       status == AuthorizationStatus.authorized || status == AuthorizationStatus.provisional;
 
@@ -298,4 +378,46 @@ class PushService {
         ),
       );
   }
+}
+
+/// Résultat du diagnostic de l'écran Notifications
+class PushDiagnosis {
+  const PushDiagnosis({
+    required this.configured,
+    required this.initialized,
+    this.permission,
+    this.hasToken = false,
+    this.error,
+  });
+
+  /// Version de l'app compilée avec la configuration Firebase
+  final bool configured;
+
+  /// Firebase démarré sur ce téléphone
+  final bool initialized;
+
+  /// null : inconnue (Firebase non démarré)
+  final AuthorizationStatus? permission;
+
+  /// Jeton FCM obtenu : le téléphone est joignable par Google
+  final bool hasToken;
+
+  /// Erreur technique brute (SERVICE_NOT_AVAILABLE…), montrée pour le support
+  final String? error;
+
+  bool get permitted =>
+      permission == AuthorizationStatus.authorized || permission == AuthorizationStatus.provisional;
+
+  bool get permissionDenied => permission == AuthorizationStatus.denied;
+
+  /// Pas de services Google Play (ex. Huawei récents) ou services bloqués
+  bool get playServicesMissing {
+    final e = error ?? '';
+    return e.contains('SERVICE_NOT_AVAILABLE') ||
+        e.contains('MISSING_INSTANCEID_SERVICE') ||
+        e.contains('Google Play') ||
+        e.contains('GooglePlayServices');
+  }
+
+  bool get ok => configured && initialized && permitted && hasToken;
 }

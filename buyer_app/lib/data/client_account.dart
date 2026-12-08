@@ -158,6 +158,27 @@ class ClientAccount extends ChangeNotifier {
     return PairingCode.fromJson(Map<String, dynamic>.from(data as Map));
   }
 
+  /// Code donné par une boutique (« J'ai un code boutique », migration 191) :
+  /// boutique et 4 derniers chiffres du numéro invité, lisibles sans compte.
+  /// Code refusé (inconnu, utilisé, expiré, trop d'essais) : [ClientCodeException].
+  Future<ClientInviteInfo> inviteInfo(String code) async {
+    final data = await _db.rpc('client_app_invite_info', params: {'p_code': code});
+    return ClientInviteInfo.fromJson(_checked(data));
+  }
+
+  /// Accepte le code : la boutique est liée à ce téléphone, pour le numéro que
+  /// la boutique a enregistré. Le compte doit exister (register avant).
+  Future<AcceptedInvite> acceptInvite(String code) async {
+    final data = await _call('client_app_accept_invite', {'p_code': code});
+    return AcceptedInvite.fromJson(_checked(data));
+  }
+
+  static Map<String, dynamic> _checked(dynamic data) {
+    final map = Map<String, dynamic>.from(data as Map);
+    if (map['error'] != null) throw ClientCodeException('${map['message'] ?? 'Code refusé.'}');
+    return map;
+  }
+
   /// Boutiques liées et ordres de travail. Les ordres rejoignent « Mes suivis ».
   Future<ClientOverview> overview() async {
     final data = await _call('client_app_overview');
@@ -385,4 +406,57 @@ class ClientOverview {
 
   /// Plus d'ordres que le plafond du serveur : [orders] n'est pas la liste complète
   final bool truncated;
+}
+
+/// Code refusé par le serveur : message à afficher tel quel
+class ClientCodeException implements Exception {
+  const ClientCodeException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Code d'invitation d'une boutique, pour lier l'app à distance (migration 191)
+class ClientInviteInfo {
+  const ClientInviteInfo({
+    required this.businessId,
+    required this.businessName,
+    this.logoUrl,
+    this.clientName,
+    this.phoneHint,
+  });
+
+  factory ClientInviteInfo.fromJson(Map<String, dynamic> json) => ClientInviteInfo(
+        businessId: '${json['business_id']}',
+        businessName: '${json['business_name'] ?? ''}',
+        logoUrl: json['logo_url'] as String?,
+        clientName: json['client_name'] as String?,
+        phoneHint: json['phone_hint'] as String?,
+      );
+
+  final String businessId;
+  final String businessName;
+  final String? logoUrl;
+
+  /// Nom saisi par la boutique (pré-remplit la création du compte)
+  final String? clientName;
+
+  /// 4 derniers chiffres du numéro invité (le numéro complet n'est pas révélé)
+  final String? phoneHint;
+}
+
+class AcceptedInvite {
+  const AcceptedInvite({required this.businessId, required this.businessName, required this.openOrders});
+
+  factory AcceptedInvite.fromJson(Map<String, dynamic> json) => AcceptedInvite(
+        businessId: '${json['business_id']}',
+        businessName: '${json['business_name'] ?? ''}',
+        openOrders: json['open_orders'] is num ? (json['open_orders'] as num).toInt() : 0,
+      );
+
+  final String businessId;
+  final String businessName;
+  final int openOrders;
 }

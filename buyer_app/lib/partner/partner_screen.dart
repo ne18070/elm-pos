@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../screens/notifications_screen.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -165,6 +166,23 @@ class _ProductsHomeState extends State<_ProductsHome> {
     } catch (_) {
       // Migration 186 absente ou hors ligne : alertes indisponibles, l'espace fonctionne
     }
+  }
+
+  /// Diagnostic + test des notifications. Au retour, ce téléphone est réabonné aux
+  /// alertes de la boutique : la permission a pu être accordée entre-temps.
+  Future<void> _openNotifications() async {
+    final business = _business;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NotificationsScreen(
+          enabledMessage: business != null && business.hasServices
+              ? 'Ce téléphone sera prévenu de chaque nouvelle demande de rendez-vous.'
+              : 'Ce téléphone peut recevoir les notifications d’ELM Boutique.',
+        ),
+      ),
+    );
+    final current = _business;
+    if (current != null) await _registerAlerts(current);
   }
 
   /// Abonnement du propriétaire de la boutique active (get_my_subscription) :
@@ -328,7 +346,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
     }
   }
 
-  /// Code client montré au comptoir : lie l'app du client à la boutique (migration 178)
+  /// Code client montré au comptoir ou dicté au téléphone (migration 178) : lie
+  /// l'app du client à la boutique
   Future<void> _openScanClient() async {
     final business = _business;
     if (business == null) return;
@@ -510,10 +529,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
               'logout' => _signOut(),
               'delete' => _openAccountDeletion(),
               'contact' => showContactSheet(context),
+              'notifications' => _openNotifications(),
               _ => _chooseBusiness(),
             },
             itemBuilder: (_) => [
               if (_businesses.length > 1) const PopupMenuItem(value: 'switch', child: Text('Changer de boutique')),
+              const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
               const PopupMenuItem(value: 'contact', child: Text('Nous contacter')),
               const PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
               const PopupMenuDivider(),
@@ -636,6 +657,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 business: business,
                 onBusinessChanged: _onBusinessChanged,
                 onContact: () => showContactSheet(context),
+                onNotifications: _openNotifications,
                 onSignOut: _signOut,
                 onDeleteAccount: _openAccountDeletion,
                 onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,

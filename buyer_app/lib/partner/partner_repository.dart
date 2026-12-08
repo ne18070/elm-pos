@@ -269,6 +269,17 @@ class PartnerRepository {
     return ScannedClient.fromJson(code, _checked(data));
   }
 
+  /// Code d'invitation à lier l'app à distance, pour [phone] (migration 191). Il
+  /// est ensuite envoyé à ce numéro (WhatsApp, SMS) ou dicté — jamais de lien.
+  Future<ClientInvite> createClientInvite(String businessId, String phone, {String? name}) async {
+    final data = await _db.rpc('partner_create_client_invite', params: {
+      'p_business_id': businessId,
+      'p_phone': phone,
+      'p_name': name,
+    });
+    return ClientInvite.fromJson(Map<String, dynamic>.from(data as Map));
+  }
+
   /// Ordres ouverts par numéro d'OT, nom, téléphone ou référence.
   Future<List<OpenServiceOrder>> searchServiceOrders(String businessId, String query) async {
     final data = await _db.rpc('partner_search_service_orders', params: {'p_business_id': businessId, 'p_query': query});

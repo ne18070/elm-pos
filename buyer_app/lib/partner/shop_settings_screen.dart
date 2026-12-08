@@ -18,6 +18,7 @@ class ShopSettingsTab extends StatefulWidget {
     required this.business,
     required this.onBusinessChanged,
     required this.onContact,
+    required this.onNotifications,
     required this.onSignOut,
     required this.onDeleteAccount,
     this.onSwitchBusiness,
@@ -29,6 +30,7 @@ class ShopSettingsTab extends StatefulWidget {
   /// Nom ou logo modifié : l'en-tête et le sélecteur de boutique suivent
   final ValueChanged<PartnerBusiness> onBusinessChanged;
   final VoidCallback onContact;
+  final VoidCallback onNotifications;
   final VoidCallback onSignOut;
   final VoidCallback onDeleteAccount;
   final VoidCallback? onSwitchBusiness;
@@ -352,6 +354,13 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
               title: const Text('Changer de boutique'),
               onTap: widget.onSwitchBusiness,
             ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Notifications'),
+            subtitle: const Text('Vérifier et tester sur ce téléphone'),
+            onTap: widget.onNotifications,
+          ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.support_agent_outlined),

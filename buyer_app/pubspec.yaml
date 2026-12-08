@@ -31,6 +31,9 @@ dependencies:
   mobile_scanner: ^7.5.0
   http: ^1.6.0
   app_badge_plus: ^1.4.0
+  # Écran Notifications : ouvre les réglages du téléphone (notifications, batterie)
+  app_settings: ^9.1.0
+  share_plus: ^13.3.1
 
 dev_dependencies:
   flutter_test:

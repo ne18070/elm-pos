@@ -4,6 +4,7 @@ import '../utils/format.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
+import 'invite_client_screen.dart';
 
 /// Colonnes du tableau Prestations du web, dans l'ordre du flux.
 const _columns = ['attente', 'en_cours', 'pause', 'termine'];
@@ -340,7 +341,30 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
               ],
             ),
             const SizedBox(height: 14),
-            CustomerContactCard(name: order.clientName, phone: order.clientPhone),
+            CustomerContactCard(
+              name: order.clientName,
+              phone: order.clientPhone,
+              extra: digitsOnly(order.clientPhone ?? '').length >= 8
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => InviteClientScreen(
+                              repository: widget.repository,
+                              business: widget.business,
+                              initialPhone: order.clientPhone,
+                              initialName: order.clientName,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.send_to_mobile_outlined, size: 18),
+                        label: const Text('Inviter dans l’app ELM Boutique'),
+                      ),
+                    )
+                  : null,
+            ),
             const SizedBox(height: 14),
             Card(
               margin: EdgeInsets.zero,

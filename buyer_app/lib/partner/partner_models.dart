@@ -647,3 +647,23 @@ class ShopProfile {
         descriptionSupported: descriptionSupported,
       );
 }
+
+/// Code d'invitation pour lier l'app d'un client à distance (migration 191) : le
+/// client le saisit dans « Mon code client › J'ai un code boutique ». Jamais de lien.
+class ClientInvite {
+  const ClientInvite({required this.code, required this.phone, required this.expiresAt});
+
+  factory ClientInvite.fromJson(Map<String, dynamic> json) => ClientInvite(
+        code: '${json['code']}',
+        phone: '${json['phone'] ?? ''}',
+        expiresAt: DateTime.tryParse('${json['expires_at']}')?.toLocal() ??
+            DateTime.now().add(const Duration(days: 7)),
+      );
+
+  final String code;
+  final String phone;
+  final DateTime expiresAt;
+
+  /// « K7P3-QX9M » : se dicte et se recopie plus facilement
+  String get display => code.length == 8 ? '${code.substring(0, 4)}-${code.substring(4)}' : code;
+}

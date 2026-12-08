@@ -21,6 +21,8 @@ export interface FcmMessage {
   tag?: string;
   /** Nombre affiché sur l'icône de l'app (iOS, et lanceurs Android qui le gèrent) */
   badge?: number;
+  /** Type du message, lu par l'app (ex. 'test' : écran Notifications) */
+  kind?: string;
 }
 
 export type FcmResult = 'sent' | 'unregistered' | 'error';
@@ -139,7 +141,7 @@ export async function sendFcm(deviceToken: string, message: FcmMessage): Promise
           message: {
             token: deviceToken,
             notification: { title: message.title, body: message.body },
-            data: { url: message.url },
+            data: { url: message.url, ...(message.kind ? { kind: message.kind } : {}) },
             android: {
               priority: 'HIGH',
               notification: { tag: message.tag, notification_count: message.badge },
