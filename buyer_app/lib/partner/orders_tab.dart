@@ -269,6 +269,23 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
   }
 
   Future<void> _collect() async {
+    // Solde relu avant de l'afficher : un paiement a pu être encaissé ailleurs (web,
+    // caisse) depuis l'ouverture de la commande. Hors ligne : le serveur refusera de
+    // toute façon un montant supérieur au reste dû (migration 197).
+    setState(() => _busy = true);
+    try {
+      final fresh = await widget.repository.boutiqueOrder(_order.id);
+      if (fresh != null && mounted) setState(() => _order = fresh);
+    } catch (_) {
+      // Dernier état connu
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    if (!_order.canCollect) {
+      showPartnerToast(context, 'Cette commande est déjà réglée.');
+      return;
+    }
     final method = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,

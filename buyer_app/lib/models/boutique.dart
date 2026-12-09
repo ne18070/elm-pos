@@ -58,19 +58,28 @@ class BoutiqueVariant {
     required this.name,
     this.priceModifier = 0,
     this.stock,
+    this.stockConsumption = 1,
   });
 
-  factory BoutiqueVariant.fromJson(Map<String, dynamic> json) => BoutiqueVariant(
-        id: '${json['id']}',
-        name: '${json['name']}',
-        priceModifier: _toDouble(json['price_modifier']),
-        stock: _toIntOrNull(json['stock']),
-      );
+  factory BoutiqueVariant.fromJson(Map<String, dynamic> json) {
+    final consumption = json['stock_consumption'];
+    return BoutiqueVariant(
+      id: '${json['id']}',
+      name: '${json['name']}',
+      priceModifier: _toDouble(json['price_modifier']),
+      stock: _toIntOrNull(json['stock']),
+      // Même règle que _variant_stock_consumption (migration 157) : 1 sauf nombre > 0
+      stockConsumption: consumption is num && consumption > 0 ? consumption.toDouble() : 1,
+    );
+  }
 
   final String id;
   final String name;
   final double priceModifier;
   final int? stock;
+
+  /// Unités du stock du PRODUIT consommées par article vendu (ex. pack de 6 → 6)
+  final double stockConsumption;
 }
 
 class BoutiqueProduct {
@@ -129,12 +138,18 @@ class BoutiqueProduct {
 
   bool get outOfStock => trackStock && (stock ?? 0) <= 0;
 
-  bool variantOutOfStock(BoutiqueVariant variant) =>
-      trackStock && (variant.stock ?? stock ?? 0) <= 0;
+  /// Ex. pack de 6 avec 4 unités en stock : épuisé, le serveur refuserait la commande
+  bool variantOutOfStock(BoutiqueVariant variant) => trackStock && (maxQuantity(variant) ?? 0) <= 0;
 
-  /// Quantité maximale commandable (null = stock non suivi).
-  int? maxQuantity([BoutiqueVariant? variant]) =>
-      trackStock ? (variant?.stock ?? stock ?? 0) : null;
+  /// Quantité maximale commandable pour cette seule ligne (null = stock non suivi).
+  /// Le stock du produit est partagé par toutes ses variantes : le panier vérifie
+  /// aussi le total de toutes ses lignes (Cart.add), comme create_boutique_order.
+  int? maxQuantity([BoutiqueVariant? variant]) {
+    if (!trackStock) return null;
+    final byProduct = ((stock ?? 0) / (variant?.stockConsumption ?? 1)).floor();
+    final own = variant?.stock;
+    return own != null && own < byProduct ? own : byProduct;
+  }
 
   double priceFor([BoutiqueVariant? variant]) => price + (variant?.priceModifier ?? 0);
 }

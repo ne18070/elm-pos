@@ -2,6 +2,7 @@
 import 'package:elm_boutique/models/boutique.dart';
 import 'package:elm_boutique/models/directory.dart';
 import 'package:elm_boutique/models/service.dart';
+import 'package:elm_boutique/screens/checkout_screen.dart';
 import 'package:elm_boutique/services/update_service.dart';
 import 'package:elm_boutique/state/cart.dart';
 import 'package:elm_boutique/state/service_cart.dart';
@@ -151,5 +152,54 @@ void main() {
       expect(cart.count, 1);
       expect(cart.add(_product(id: 'p2', trackStock: true, stock: 0)), isFalse);
     });
+
+    test('variantes : le stock du produit est partagé entre toutes les lignes', () {
+      final cart = Cart();
+      final product = _product(trackStock: true, stock: 3, variants: [
+        {'id': 'r', 'name': 'Rouge'},
+        {'id': 'b', 'name': 'Bleu'},
+      ]);
+      final rouge = product.variants[0];
+      final bleu = product.variants[1];
+      expect(cart.add(product, rouge), isTrue);
+      expect(cart.add(product, rouge), isTrue);
+      expect(cart.add(product, bleu), isTrue);
+      // 3 / 3 : ni une 4e unité sur une nouvelle ligne, ni « + » sur une existante
+      expect(cart.add(product, bleu), isFalse);
+      expect(cart.canIncrement(cartKey(product.id, 'r')), isFalse);
+      expect(cart.count, 3);
+      cart.decrement(cartKey(product.id, 'r'));
+      expect(cart.canIncrement(cartKey(product.id, 'b')), isTrue);
+    });
+
+    test('variante consommant plusieurs unités (pack de 6)', () {
+      final cart = Cart();
+      final product = _product(trackStock: true, stock: 10, variants: [
+        {'id': 'pack', 'name': 'Pack de 6', 'stock_consumption': 6},
+      ]);
+      final pack = product.variants.first;
+      expect(product.maxQuantity(pack), 1);
+      expect(cart.add(product, pack), isTrue);
+      expect(cart.add(product, pack), isFalse); // 12 > 10
+      // Il reste 4 unités : vendables à l'unité
+      expect(cart.add(product), isTrue);
+      expect(cart.count, 2);
+      // 4 unités seulement : un pack est épuisé
+      expect(_product(trackStock: true, stock: 4, variants: [
+        {'id': 'pack', 'name': 'Pack de 6', 'stock_consumption': 6},
+      ]).variantOutOfStock(pack), isTrue);
+    });
+  });
+
+  test('erreurs de commande lisibles', () {
+    expect(
+      orderErrorMessage('STOCK_INSUFFISANT: Savon (reste 2, demandé 5)'),
+      'Stock insuffisant pour « Savon ». Réduisez la quantité dans le panier.',
+    );
+    expect(
+      orderErrorMessage('STOCK_INSUFFISANT: Savon (reste 0, demandé 1)'),
+      '« Savon » n’est plus en stock. Retirez-le du panier pour commander.',
+    );
+    expect(orderErrorMessage('Business introuvable'), 'Business introuvable');
   });
 }

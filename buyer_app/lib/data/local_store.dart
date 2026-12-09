@@ -305,8 +305,10 @@ class LocalStore {
 
   /// Remet un favori retiré à sa place (« Annuler »)
   Future<List<RecentBoutique>> restoreFavorite(RecentBoutique favorite, int index) async {
-    final next = (await favorites()).where((f) => !(f.id == favorite.id && f.kind == favorite.kind)).toList()
-      ..insert(index.clamp(0, _favoritesMax), favorite);
+    final current = (await favorites()).where((f) => !(f.id == favorite.id && f.kind == favorite.kind)).toList();
+    // Borné à la longueur actuelle : la liste a pu raccourcir depuis le retrait
+    // (autre favori retiré entre-temps) — insert() au-delà lèverait une RangeError
+    final next = (current..insert(index.clamp(0, current.length), favorite)).take(_favoritesMax).toList();
     await _saveFavorites(next);
     return next;
   }

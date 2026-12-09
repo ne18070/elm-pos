@@ -10,6 +10,8 @@ class CartLine {
     required this.quantity,
     this.variantId,
     this.maxQuantity,
+    this.productStock,
+    this.stockPerUnit = 1,
   });
 
   final String productId;
@@ -17,6 +19,12 @@ class CartLine {
   final String name;
   final double unitPrice;
   final int? maxQuantity;
+
+  /// Stock du produit, partagé par toutes ses variantes (null = stock non suivi)
+  final int? productStock;
+
+  /// Unités de [productStock] consommées par article de cette ligne
+  final double stockPerUnit;
   int quantity;
 
   String get key => cartKey(productId, variantId);
@@ -44,33 +52,52 @@ class Cart extends ChangeNotifier {
       .where((line) => line.productId == productId)
       .fold(0, (sum, line) => sum + line.quantity);
 
+  /// Unités du stock du produit déjà prises par le panier, toutes variantes confondues
+  double _stockUsed(String productId) => _lines.values
+      .where((line) => line.productId == productId)
+      .fold(0.0, (sum, line) => sum + line.quantity * line.stockPerUnit);
+
+  /// Un article de plus tient-il dans le stock du produit ? create_boutique_order
+  /// vérifie products.stock pour la somme des lignes (× consommation de la variante) :
+  /// borner chaque ligne seule laissait commander 5 « Rouge » + 5 « Bleu » sur 5 en stock.
+  bool _fitsProductStock(String productId, int? productStock, double perUnit) =>
+      productStock == null || _stockUsed(productId) + perUnit <= productStock + 1e-9;
+
   /// Retourne false si le stock disponible est atteint.
   bool add(BoutiqueProduct product, [BoutiqueVariant? variant]) {
     final key = cartKey(product.id, variant?.id);
     final existing = _lines[key];
-    if (existing != null) {
-      if (existing.atMax) return false;
-      existing.quantity++;
-    } else {
-      final max = product.maxQuantity(variant);
-      if (max != null && max <= 0) return false;
-      _lines[key] = CartLine(
-        productId: product.id,
-        variantId: variant?.id,
-        name: variant == null ? product.name : '${product.name} — ${variant.name}',
-        unitPrice: product.priceFor(variant),
-        quantity: 1,
-        maxQuantity: max,
-      );
-    }
+    if (existing != null) return increment(key);
+    final max = product.maxQuantity(variant);
+    if (max != null && max <= 0) return false;
+    final productStock = product.trackStock ? (product.stock ?? 0) : null;
+    final perUnit = variant?.stockConsumption ?? 1;
+    if (!_fitsProductStock(product.id, productStock, perUnit)) return false;
+    _lines[key] = CartLine(
+      productId: product.id,
+      variantId: variant?.id,
+      name: variant == null ? product.name : '${product.name} — ${variant.name}',
+      unitPrice: product.priceFor(variant),
+      quantity: 1,
+      maxQuantity: max,
+      productStock: productStock,
+      stockPerUnit: perUnit,
+    );
     notifyListeners();
     return true;
   }
 
-  bool increment(String key) {
+  /// Le bouton « + » de cette ligne est-il utilisable ?
+  bool canIncrement(String key) {
     final line = _lines[key];
-    if (line == null || line.atMax) return false;
-    line.quantity++;
+    return line != null &&
+        !line.atMax &&
+        _fitsProductStock(line.productId, line.productStock, line.stockPerUnit);
+  }
+
+  bool increment(String key) {
+    if (!canIncrement(key)) return false;
+    _lines[key]!.quantity++;
     notifyListeners();
     return true;
   }

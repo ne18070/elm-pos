@@ -349,7 +349,14 @@ class _DownloadDialogState extends State<_DownloadDialog> {
     }
   }
 
+  /// Le dialogue ne se ferme qu'une fois : « Annuler » attend OtaUpdate().cancel(),
+  /// pendant lequel le plugin peut émettre CANCELED (→ _close). Le widget reste
+  /// monté pendant l'animation de fermeture : un 2e pop fermait l'écran en dessous.
+  bool _closed = false;
+
   void _close(_InstallOutcome outcome) {
+    if (_closed) return;
+    _closed = true;
     _sub?.cancel();
     _sub = null;
     if (mounted) Navigator.of(context).pop(outcome);

@@ -7,6 +7,7 @@ import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
@@ -71,14 +72,18 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _submit() async {
+    // Double appui avant que le bouton ne soit désactivé : une seule commande
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _submitting = true;
       _submitError = null;
     });
     final isDelivery = _delivery == DeliveryType.delivery;
+    final items = widget.cart.toOrderItems();
+    final String token;
     try {
-      final token = await widget.repository.createOrder(
+      token = await widget.repository.createOrder(
         businessId: widget.info.id,
         customerName: _name.text.trim(),
         customerPhone: _phone.text.trim(),
@@ -86,8 +91,30 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
-        items: widget.cart.toOrderItems(),
+        items: items,
       );
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitError = orderErrorMessage(e.message);
+          _submitting = false;
+        });
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _submitError = 'La commande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.';
+          _submitting = false;
+        });
+      }
+      return;
+    }
+
+    // La commande EXISTE désormais côté boutique. Une erreur locale ci-dessous ne
+    // doit jamais être présentée comme un échec d'envoi : l'acheteur réessaierait
+    // et passerait une seconde commande.
+    try {
       // Retrouvable ensuite dans « Mon espace », statut relu par son jeton
       await widget.store.saveMyOrder(
         MyOrder(
@@ -103,7 +130,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           deliveryType: _delivery.apiValue,
           deliveryStatus: 'pending',
           items: [
-            for (final line in widget.cart.toOrderItems())
+            for (final line in items)
               MyOrderItem(
                 productId: line['product_id'] as String?,
                 variantId: line['variant_id'] as String?,
@@ -115,6 +142,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           placedInApp: true,
         ),
       );
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Commande non enregistrée sur le téléphone');
+    }
+    try {
       await widget.store.saveCustomerDetails(
         CustomerDetails(
           name: _name.text.trim(),
@@ -122,30 +153,27 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           address: _address.text.trim().isEmpty ? null : _address.text.trim(),
         ),
       );
-      // Prévenu à chaque étape (paiement, préparation, remise) : permission demandée ici
-      unawaited(PushService.instance.subscribeOrder(token));
-      if (!mounted) return;
-      setState(() => _ordered = true);
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => ConfirmationScreen(
-            token: token,
-            info: widget.info,
-            paymentMethod: _payment,
-            repository: widget.repository,
-          ),
-        ),
-      );
-      widget.cart.clear();
-    } on PostgrestException catch (e) {
-      if (mounted) setState(() => _submitError = e.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _submitError = 'La commande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.');
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Coordonnées non enregistrées');
     }
+    // Prévenu à chaque étape (paiement, préparation, remise) : permission demandée ici
+    unawaited(PushService.instance.subscribeOrder(token));
+    if (!mounted) {
+      widget.cart.clear();
+      return;
+    }
+    setState(() => _ordered = true);
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => ConfirmationScreen(
+          token: token,
+          info: widget.info,
+          paymentMethod: _payment,
+          repository: widget.repository,
+        ),
+      ),
+    );
+    widget.cart.clear();
   }
 
   @override
@@ -290,6 +318,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 }
 
+/// Refus de create_boutique_order rendu lisible. Les codes techniques
+/// (STOCK_INSUFFISANT, QUANTITE_INVALIDE) étaient affichés tels quels ; les autres
+/// messages du serveur sont déjà rédigés pour l'acheteur.
+@visibleForTesting
+String orderErrorMessage(String raw) {
+  final stock = RegExp(r'^STOCK_INSUFFISANT:\s*(.+?)\s*\(reste ([-\d.]+)').firstMatch(raw);
+  if (stock != null) {
+    final left = double.tryParse(stock.group(2)!) ?? 0;
+    final name = stock.group(1)!;
+    return left <= 0
+        ? '« $name » n’est plus en stock. Retirez-le du panier pour commander.'
+        : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
+  }
+  if (raw.startsWith('QUANTITE_INVALIDE')) {
+    return 'Une quantité du panier n’est pas valide. Retirez l’article puis ajoutez-le à nouveau.';
+  }
+  return raw;
+}
+
 class _PaymentOption {
   const _PaymentOption(this.method, this.icon, this.title, this.subtitle);
 
@@ -424,7 +471,7 @@ class _CartSummary extends StatelessWidget {
                     Text('${line.quantity}', style: theme.textTheme.titleMedium),
                     IconButton(
                       tooltip: 'Ajouter un',
-                      onPressed: line.atMax ? null : () => cart.increment(line.key),
+                      onPressed: cart.canIncrement(line.key) ? () => cart.increment(line.key) : null,
                       icon: const Icon(Icons.add_circle_outline),
                     ),
                   ],

@@ -6,6 +6,12 @@ export function toUserError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
   const msg = raw.toLowerCase();
 
+  // -- Refus métier du serveur, message déjà rédigé pour l'utilisateur -------
+  // complete_order_payment (migration 197) : solde changé depuis l'ouverture
+  if (raw.startsWith('MONTANT_SUPERIEUR_AU_RESTE:')) {
+    return raw.replace(/^MONTANT_SUPERIEUR_AU_RESTE:\s*/, '');
+  }
+
   // -- Réseau / connectivité -------------------------------------------------
   if (msg.includes('failed to fetch') || msg.includes('networkerror') ||
       msg.includes('network request failed') || msg.includes('load failed')) {

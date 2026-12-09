@@ -40,19 +40,42 @@ class PartnerSession extends ChangeNotifier {
   User? get user => client.auth.currentUser;
   bool get isSignedIn => client.auth.currentSession != null;
 
+  Future<void>? _restoring;
+
   /// Restaure la session enregistrée (rafraîchit le jeton s'il a expiré).
-  Future<void> restore() async {
-    if (_restored) return;
-    _restored = true;
-    _subscription = client.auth.onAuthStateChange.listen(_persist);
+  /// Appelée à chaque ouverture de l'espace partenaire : après un échec réseau, la
+  /// session reste enregistrée et la restauration est retentée à l'ouverture suivante.
+  Future<void> restore() {
+    _subscription ??= client.auth.onAuthStateChange.listen(_persist);
+    if (_restored || isSignedIn) return Future.value();
+    return _restoring ??= _restore().whenComplete(() => _restoring = null);
+  }
+
+  Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_storageKey);
-    if (saved == null) return;
+    if (saved == null) {
+      _restored = true;
+      return;
+    }
     try {
       await client.auth.recoverSession(saved);
-    } catch (_) {
+      _restored = true;
+    } on AuthRetryableFetchException {
+      // Hors ligne ou réseau instable pendant le rafraîchissement du jeton : la
+      // session reste enregistrée (_restored reste faux : nouvel essai à la
+      // prochaine ouverture). L'effacer obligeait à se reconnecter après chaque
+      // ouverture sans réseau.
+    } on AuthException {
       // Jeton révoqué ou expiré depuis trop longtemps : nouvelle connexion
       await prefs.remove(_storageKey);
+      _restored = true;
+    } on FormatException {
+      // Session enregistrée illisible
+      await prefs.remove(_storageKey);
+      _restored = true;
+    } catch (_) {
+      // Autre échec réseau (socket, DNS…) : même chose qu'AuthRetryableFetchException
     }
     notifyListeners();
   }
@@ -60,9 +83,11 @@ class PartnerSession extends ChangeNotifier {
   Future<void> _persist(AuthState state) async {
     final prefs = await SharedPreferences.getInstance();
     final session = state.session;
-    if (state.event == AuthChangeEvent.signedOut || session == null) {
+    // Seule une déconnexion efface la session enregistrée : un événement sans
+    // session (état initial, rafraîchissement raté hors ligne) ne doit pas la perdre.
+    if (state.event == AuthChangeEvent.signedOut) {
       await prefs.remove(_storageKey);
-    } else {
+    } else if (session != null) {
       await prefs.setString(_storageKey, jsonEncode(session.toJson()));
     }
     notifyListeners();

@@ -391,10 +391,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _repository.categories(business.id),
         _repository.subscription(business.id),
       ]);
+      // Autre boutique choisie pendant le chargement : son propre chargement fait foi
+      if (!_isCurrent(business)) return;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastBusinessKey, business.id);
       unawaited(_registerAlerts(business));
-      if (!mounted) return;
+      if (!mounted || !_isCurrent(business)) return;
       setState(() {
         _products = results[0] as List<PartnerProduct>;
         _categories = results[1] as List<PartnerCategory>;
@@ -404,13 +406,18 @@ class _ProductsHomeState extends State<_ProductsHome> {
       await widget.session.signOut();
     } on PartnerException catch (e) {
       // Compte retiré de la boutique : le dire, plutôt qu'un faux problème de connexion
-      if (mounted) setState(() => _error = e.message);
+      if (_isCurrent(business)) setState(() => _error = e.message);
     } catch (_) {
-      if (mounted) setState(() => _error = 'Impossible de charger les produits. Vérifiez votre connexion.');
+      if (_isCurrent(business)) {
+        setState(() => _error = 'Impossible de charger les produits. Vérifiez votre connexion.');
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (_isCurrent(business)) setState(() => _loading = false);
     }
   }
+
+  /// [business] est toujours la boutique affichée (pas d'autre choix entre-temps)
+  bool _isCurrent(PartnerBusiness business) => mounted && _business?.id == business.id;
 
   Future<void> _refresh() async {
     final business = _business;
@@ -420,14 +427,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _repository.products(business.id),
         _repository.categories(business.id),
       ]);
-      if (mounted) {
+      // Boutique changée pendant l'actualisation : ne pas afficher ses produits sous une autre
+      if (_isCurrent(business)) {
         setState(() {
           _products = results[0] as List<PartnerProduct>;
           _categories = results[1] as List<PartnerCategory>;
         });
       }
     } catch (_) {
-      _toast('Actualisation impossible. Vérifiez votre connexion.');
+      if (_isCurrent(business)) _toast('Actualisation impossible. Vérifiez votre connexion.');
     }
   }
 
