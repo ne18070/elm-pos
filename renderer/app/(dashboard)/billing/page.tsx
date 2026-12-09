@@ -84,6 +84,8 @@ export default function BillingPage() {
       if (getEffectiveStatus(sub) === 'active') {
         router.replace(getDefaultRoute(user?.role, business as any));
       }
+    } catch (e) {
+      notifError(toUserError(e));
     } finally {
       setChecking(false);
     }

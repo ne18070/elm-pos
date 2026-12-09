@@ -176,6 +176,21 @@ export function markFailed(id: string, error: string, attempts: number): void {
   }
 }
 
+/**
+ * Échec passager (réseau coupé, serveur indisponible, jeton refusé) : l'élément
+ * est re-planifié SANS consommer de tentative — sinon une coupure de quelques
+ * minutes suffisait à passer une vente en « failed » définitif.
+ */
+export function postponeSync(id: string, error: string, delayMs = 30_000): void {
+  getLocalDb()
+    .prepare(`
+      UPDATE sync_queue
+      SET next_retry = ?, last_error = ?
+      WHERE id = ?
+    `)
+    .run(new Date(Date.now() + delayMs).toISOString(), error, id);
+}
+
 export function getSyncStats(): { pending: number; failed: number; synced: number } {
   const db = getLocalDb();
   const rows = db

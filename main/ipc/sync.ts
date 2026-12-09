@@ -7,6 +7,7 @@ import {
   getPendingSyncItems,
   markSynced,
   markFailed,
+  postponeSync,
   getSyncStats,
   type SyncRow,
 } from '../store/local-db';
@@ -191,6 +192,14 @@ async function runSync(): Promise<{ processed: number; failed: number }> {
         markSynced(item.id);
         processed++;
       } catch (error) {
+        const thrownNetwork = error instanceof TypeError
+          && /fetch|network/i.test(error.message);
+        if (error instanceof TransientSyncError || thrownNetwork) {
+          // Réseau / serveur indisponible : ne pas brûler les tentatives, et
+          // inutile d'essayer les éléments suivants maintenant.
+          postponeSync(item.id, String(error));
+          break;
+        }
         const newAttempts = item.attempts + 1;
         markFailed(item.id, String(error), newAttempts);
         failed++;
@@ -212,6 +221,28 @@ async function runSync(): Promise<{ processed: number; failed: number }> {
   return { processed, failed };
 }
 
+/** Échec qui ne dit rien de l'élément lui-même : à rejouer plus tard tel quel. */
+class TransientSyncError extends Error {}
+
+interface SupabaseLikeError { message: string; code?: string | null; status?: number }
+
+/**
+ * Erreur Supabase → exception. Une erreur MÉTIER (RAISE EXCEPTION, contrainte)
+ * porte un code SQLSTATE ; une panne réseau arrive sans code (« fetch failed »),
+ * un jeton expiré en PGRST301 / 401, un serveur en panne en 5xx.
+ */
+function toSyncError(error: SupabaseLikeError, status?: number): Error {
+  const code = error.code ?? '';
+  const httpStatus = status ?? error.status;
+  const transient =
+    (code === '' && !httpStatus)   // aucune réponse HTTP : réseau
+    || code === 'PGRST301'
+    || httpStatus === 401
+    || (typeof httpStatus === 'number' && httpStatus >= 500 && httpStatus !== 501)
+    || /fetch failed|failed to fetch|network|ECONNRE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up/i.test(error.message);
+  return transient ? new TransientSyncError(error.message) : new Error(error.message);
+}
+
 async function processItem(item: SyncRow, auth: SyncAuth): Promise<void> {
   const supabase = await getClient(auth);
 
@@ -226,22 +257,22 @@ async function processItem(item: SyncRow, auth: SyncAuth): Promise<void> {
 
   switch (item.operation) {
     case 'create_order': {
-      const { error } = await scoped(supabase.rpc('create_order', { order_data: payload }));
-      if (error) throw new Error(error.message);
+      const { error, status } = await scoped(supabase.rpc('create_order', { order_data: payload }));
+      if (error) throw toSyncError(error, status);
       break;
     }
     case 'update_order': {
       const { id, ...data } = payload;
-      const { error } = await scoped(supabase
+      const { error, status } = await scoped(supabase
         .from('orders')
         .update(data)
         .eq('id', id as string));
-      if (error) throw new Error(error.message);
+      if (error) throw toSyncError(error, status);
       break;
     }
     case 'create_payment': {
-      const { error } = await scoped(supabase.from('payments').insert(payload));
-      if (error) throw new Error(error.message);
+      const { error, status } = await scoped(supabase.from('payments').insert(payload));
+      if (error) throw toSyncError(error, status);
       break;
     }
     default:

@@ -123,13 +123,18 @@ export default function LoginPage() {
 
         const activeBizId = profile.business_id as string | null;
         if (activeBizId) {
-          const [sub, plans, paySettings, cashSession] = await Promise.all([
-            getSubscription(data.user.id, activeBizId).catch(() => null),
+          const [subResult, plans, paySettings, cashSession] = await Promise.all([
+            // Échec de lecture ≠ « aucun abonnement » (sinon redirection vers /billing)
+            getSubscription(data.user.id, activeBizId).then(
+              (s) => ({ ok: true as const, sub: s }),
+              () => ({ ok: false as const }),
+            ),
             getPlans().catch(() => []),
             getPaymentSettings().catch(() => null),
             getCurrentSession(activeBizId).catch(() => null),
           ]);
-          setSubscription(sub);
+          if (subResult.ok) setSubscription(subResult.sub);
+          else useSubscriptionStore.getState().markSubscriptionUnavailable();
           setPlans(plans);
           setPaymentSettings(paySettings);
           setCashSession(cashSession);

@@ -64,12 +64,44 @@ function checkRateLimit(keyHash: string): boolean {
 
 // ─── Subscription check ───────────────────────────────────────────────────────
 
-async function assertActiveSubscription(admin: ReturnType<typeof getAdmin>, businessId: string): Promise<void> {
-  const { data: sub } = await admin
-    .from('subscriptions')
-    .select('status, trial_ends_at, expires_at')
+/**
+ * Propriétaire de l'établissement — même résolution que get_my_subscription
+ * (migration 189) : membre « owner », sinon businesses.owner_id.
+ */
+async function ownerOf(admin: ReturnType<typeof getAdmin>, businessId: string): Promise<string | null> {
+  const { data: member } = await admin
+    .from('business_members')
+    .select('user_id')
     .eq('business_id', businessId)
+    .eq('role', 'owner')
+    .limit(1)
     .maybeSingle();
+  if (member?.user_id) return member.user_id as string;
+  const { data: biz } = await admin
+    .from('businesses')
+    .select('owner_id')
+    .eq('id', businessId)
+    .maybeSingle();
+  return (biz?.owner_id as string | null | undefined) ?? null;
+}
+
+async function assertActiveSubscription(admin: ReturnType<typeof getAdmin>, businessId: string): Promise<void> {
+  // Un abonnement par PROPRIÉTAIRE (ON CONFLICT (owner_id)) ; son business_id est
+  // celui du dernier établissement qui a payé. Filtrer sur business_id coupait
+  // l'API des autres établissements du même propriétaire après un renouvellement.
+  const ownerId = await ownerOf(admin, businessId);
+  const { data: sub, error } = ownerId
+    ? await admin
+        .from('subscriptions')
+        .select('status, trial_ends_at, expires_at')
+        .eq('owner_id', ownerId)
+        .limit(1)
+        .maybeSingle()
+    : { data: null, error: null };
+  if (error) {
+    // Lecture impossible : ne pas répondre « pas d'abonnement » (402) à tort
+    throw Object.assign(new Error('Subscription check unavailable. Try again.'), { status: 503 });
+  }
 
   if (!sub) {
     throw Object.assign(new Error('No active subscription found for this business.'), { status: 402 });

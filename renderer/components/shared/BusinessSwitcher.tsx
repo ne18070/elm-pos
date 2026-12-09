@@ -118,7 +118,13 @@ export function BusinessSwitcher() {
       try {
         const sub = await getSubscription(user!.id, businessId);
         setSubscription(sub);
-      } catch { /* non critique */ }
+      } catch {
+        // Lecture impossible : statut inconnu (pas « aucun abonnement »). L'abonnement
+        // affiché était celui de l'ancien établissement, qui peut avoir un autre
+        // propriétaire : on ne le garde pas.
+        setSubscription(null);
+        useSubscriptionStore.getState().markSubscriptionUnavailable();
+      }
 
       // Recharger la session de caisse pour le nouvel établissement
       try {

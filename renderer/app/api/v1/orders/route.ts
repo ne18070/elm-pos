@@ -67,28 +67,52 @@ export async function POST(request: NextRequest) {
       return apiError('items array is required and must not be empty.', 400);
     }
 
-    // Resolve product prices for items that omit price
-    const productIds = body.items.map((i) => i.product_id).filter(Boolean);
-    const { data: products } = await admin
+    // Validate each line before touching the database: a non-numeric quantity or
+    // price used to become NaN (serialised as null) instead of being refused.
+    for (const [index, item] of body.items.entries()) {
+      if (!item || typeof item.product_id !== 'string' || !item.product_id) {
+        return apiError(`items[${index}].product_id is required.`, 400);
+      }
+      if (item.quantity !== undefined
+          && (typeof item.quantity !== 'number' || !Number.isInteger(item.quantity) || item.quantity < 1)) {
+        return apiError(`items[${index}].quantity must be a positive integer.`, 400);
+      }
+      if (item.price !== undefined
+          && (typeof item.price !== 'number' || !Number.isFinite(item.price) || item.price < 0)) {
+        return apiError(`items[${index}].price must be a non-negative number.`, 400);
+      }
+    }
+
+    // Products of THIS business only (prices for items that omit one)
+    const productIds = [...new Set(body.items.map((i) => i.product_id))];
+    const { data: products, error: productsError } = await admin
       .from('products')
       .select('id, name, price')
       .in('id', productIds)
       .eq('business_id', businessId);
+    if (productsError) return apiError(productsError.message, 502);
 
     const productMap = new Map((products ?? []).map((p: { id: string; name: string; price: number }) => [p.id, p]));
 
+    // A product_id of another business (or deleted) is refused: it used to be passed
+    // through to create_order, which then decremented that other business's stock.
+    const unknown = productIds.filter((id) => !productMap.has(id));
+    if (unknown.length) {
+      return apiError(`Unknown product_id for this business: ${unknown.join(', ')}.`, 422);
+    }
+
     const resolvedItems = body.items.map((item) => {
-      const prod = productMap.get(item.product_id) as { id: string; name: string; price: number } | undefined;
-      const price = item.price ?? prod?.price ?? 0;
-      const name  = item.name  ?? prod?.name  ?? item.product_id;
+      const prod = productMap.get(item.product_id)!;
+      const price    = item.price ?? prod.price ?? 0;
+      const quantity = item.quantity ?? 1;
       return {
         product_id: item.product_id,
         variant_id: null,
-        name,
+        name: item.name ?? prod.name,
         price,
-        quantity: Math.max(1, item.quantity ?? 1),
+        quantity,
         discount_amount: 0,
-        total: price * Math.max(1, item.quantity ?? 1),
+        total: price * quantity,
         notes: null,
         stock_consumption: 1,
       };

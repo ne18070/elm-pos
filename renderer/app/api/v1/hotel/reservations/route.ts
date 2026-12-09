@@ -70,11 +70,38 @@ export async function POST(request: NextRequest) {
       .eq('business_id', businessId)
       .maybeSingle();
     if (!room) return apiError('Room not found.', 404);
-    if (room.status !== 'available') return apiError(`Room is currently "${room.status}".`, 409);
+    // Le statut courant (occupée, ménage) ne dit rien des dates demandées : le
+    // chevauchement est vérifié par le trigger de hotel_reservations. Seule la
+    // maintenance bloque une nouvelle réservation.
+    if (room.status === 'maintenance') return apiError('Room is under maintenance.', 409);
 
-    const nights = Math.max(1, Math.round(
-      (new Date(body.check_out).getTime() - new Date(body.check_in).getTime()) / 86_400_000,
-    ));
+    // Le client doit appartenir à cet établissement (le client admin contourne la RLS)
+    const { data: guest, error: guestErr } = await admin
+      .from('hotel_guests')
+      .select('id')
+      .eq('id', body.guest_id)
+      .eq('business_id', businessId)
+      .maybeSingle();
+    if (guestErr) return apiError(guestErr.message, 502);
+    if (!guest) return apiError('Guest not found.', 404);
+
+    const checkInMs  = Date.parse(body.check_in);
+    const checkOutMs = Date.parse(body.check_out);
+    if (!Number.isFinite(checkInMs) || !Number.isFinite(checkOutMs)) {
+      return apiError('"check_in" and "check_out" must be valid ISO dates.', 400);
+    }
+    if (checkOutMs <= checkInMs) return apiError('"check_out" must be after "check_in".', 400);
+
+    if (body.price_per_night !== undefined
+        && (typeof body.price_per_night !== 'number' || !Number.isFinite(body.price_per_night) || body.price_per_night < 0)) {
+      return apiError('"price_per_night" must be a non-negative number.', 400);
+    }
+    if (body.num_guests !== undefined
+        && (!Number.isInteger(body.num_guests) || body.num_guests < 1)) {
+      return apiError('"num_guests" must be a positive integer.', 400);
+    }
+
+    const nights = Math.max(1, Math.round((checkOutMs - checkInMs) / 86_400_000));
     const pricePerNight = body.price_per_night ?? room.price_per_night;
     const totalRoom = pricePerNight * nights;
 
@@ -99,7 +126,13 @@ export async function POST(request: NextRequest) {
       .select('*, room:hotel_rooms(id,number,type), guest:hotel_guests(id,full_name,phone)')
       .single();
 
-    if (error) return apiError(error.message, 502);
+    if (error) {
+      if (error.message.includes('ROOM_UNAVAILABLE')) {
+        return apiError('Room is already booked for these dates.', 409);
+      }
+      if (error.code === '23514') return apiError(error.message, 400); // contrainte CHECK
+      return apiError(error.message, 502);
+    }
     return Response.json({ data }, { status: 201, headers: corsHeaders() });
   } catch (err) {
     return handleAuthError(err);

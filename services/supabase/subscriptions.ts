@@ -59,12 +59,17 @@ export interface SubscriptionInvoice {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase;
 
+/**
+ * Abonnement du propriétaire de l'établissement actif ; null = AUCUN abonnement.
+ * Une erreur (réseau, délai, 5xx) est LEVÉE : la confondre avec « aucun
+ * abonnement » renvoyait un client à jour vers /billing (« Accès expiré ») à la
+ * moindre coupure, y compris en pleine vente au retour du focus.
+ */
 export async function getSubscription(_userId?: string, _businessId?: string | null): Promise<Subscription | null> {
   const { data, error } = await supabase.rpc('get_my_subscription');
-  if (!error && data && (data as Subscription[]).length > 0) {
-    return (data as Subscription[])[0];
-  }
-  return null;
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Subscription[];
+  return rows.length > 0 ? rows[0] : null;
 }
 
 /**

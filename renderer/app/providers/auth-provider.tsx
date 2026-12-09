@@ -112,14 +112,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (activeBizId) {
       try {
-        const [sub, plans, paySettings, cashSession, overrides] = await Promise.all([
-          getSubscription(sessionUser.id, activeBizId),
+        const [subResult, plans, paySettings, cashSession, overrides] = await Promise.all([
+          // Échec de lecture ≠ « aucun abonnement » : on garde la dernière valeur
+          // connue plutôt que de renvoyer un client à jour vers /billing
+          getSubscription(sessionUser.id, activeBizId).then(
+            (s) => ({ ok: true as const, sub: s }),
+            () => ({ ok: false as const }),
+          ),
           getPlans(),
           getPaymentSettings(),
           getCurrentSession(activeBizId),
           getMyPermissions(activeBizId),
         ]);
-        setSubscription(sub);
+        const sub = subResult.ok ? subResult.sub : null;
+        if (subResult.ok) setSubscription(subResult.sub);
+        else useSubscriptionStore.getState().markSubscriptionUnavailable();
         setPlans(plans);
         setPaymentSettings(paySettings);
         setCashSession(cashSession);

@@ -136,13 +136,18 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
 
   useEffect(() => {
     if (!business?.id || !customerName.trim()) { setLoyaltyConfig(null); setLoyaltyBalance(0); setUseLoyalty(false); return; }
+    // Le nom change à chaque frappe : une réponse lente pour « Awa » ne doit pas
+    // écraser le solde de « Awa Diop » arrivé avant elle.
+    let cancelled = false;
     Promise.all([
       getLoyaltyConfig(business.id),
       getClientBalance(business.id, customerName.trim()),
     ]).then(([cfg, bal]) => {
+      if (cancelled) return;
       if (cfg.is_active) { setLoyaltyConfig(cfg); setLoyaltyBalance(bal); }
       else               { setLoyaltyConfig(null); setLoyaltyBalance(0); }
     }).catch(() => {});
+    return () => { cancelled = true; };
   }, [business?.id, customerName]);
 
   const maxRedeemablePoints = loyaltyConfig
@@ -327,12 +332,23 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
       if (reservation) {
         (dbPayload as Record<string, unknown>).hotel_reservation_id = reservation.id;
       }
+      // Mêmes champs que l'appel en ligne : sans eux, la vente synchronisée
+      // perdait son client (fidélité, historique), son canal et l'adresse.
+      const offlineCustomerName  = methode === 'room_charge' ? reservation?.guest?.full_name : customerName.trim();
+      const offlineCustomerPhone = methode === 'room_charge' ? reservation?.guest?.phone : customerPhone.trim();
+      (dbPayload as Record<string, unknown>).customer_name    = offlineCustomerName || null;
+      (dbPayload as Record<string, unknown>).customer_phone   = offlineCustomerPhone || null;
+      (dbPayload as Record<string, unknown>).order_channel    = orderChannel !== 'salle' ? orderChannel : null;
+      (dbPayload as Record<string, unknown>).delivery_address = deliveryAddress.trim() || null;
       // Pas de file hors Electron : on garde le panier plutôt que perdre la vente.
       if (!(await enqueueToSync('create_order', dbPayload))) {
         setErreur(OFFLINE_NOT_SAVED_MESSAGE);
         setStep('methode');
         return;
       }
+      if (customerName.trim() && methode !== 'room_charge') saveCustomer(customerName, customerPhone);
+      // Espèces encaissées hors ligne aussi : le tiroir doit s'ouvrir
+      if (methode === 'cash') openCashDrawer().catch(() => {});
       notifWarning('Hors ligne —vente enregistrée, synchronisation automatique à la reconnexion');
       cart.clear();
       setStep('succes');
@@ -407,6 +423,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
         return;
       }
       saveCustomer(customerName, customerPhone);
+      if (partialMethod === 'cash') openCashDrawer().catch(() => {});
       notifWarning('Hors ligne —acompte enregistré, synchronisation automatique à la reconnexion');
       cart.clear();
       setStep('succes');

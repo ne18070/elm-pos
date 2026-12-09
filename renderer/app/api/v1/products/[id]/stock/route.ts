@@ -25,6 +25,15 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (body.stock === undefined && body.delta === undefined) {
       return apiError('Provide either "stock" (absolute) or "delta" (relative).', 400);
     }
+    // Numbers only: a string delta ("3") was concatenated (10 + "3" → "103")
+    // and a non-numeric value became NaN, which `newStock < 0` did not catch.
+    const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    if (body.stock !== undefined && !isNum(body.stock)) {
+      return apiError('"stock" must be a number.', 400);
+    }
+    if (body.delta !== undefined && !isNum(body.delta)) {
+      return apiError('"delta" must be a number.', 400);
+    }
 
     // Optimistic concurrency: adjust_stock refuses the write if the stock moved
     // between our read and our write (e.g. a POS sale). We then re-read and

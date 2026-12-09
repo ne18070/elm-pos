@@ -53,7 +53,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isSuperAdmin = (user as { is_superadmin?: boolean } | null)?.is_superadmin ?? false;
   const { setOverrides, reset: resetPermissions } = usePermissionsStore();
   useRealtimeSync();
-  const { effectiveStatus, loaded: subLoaded } = useSubscriptionStore();
+  const { effectiveStatus, loaded: subLoaded, unavailable: subUnavailable, subscription } = useSubscriptionStore();
   const router   = useRouter();
   const pathname = usePathname();
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -90,11 +90,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Load per-member permission overrides when user + business are known
   useEffect(() => {
-    if (!user?.id || !business?.id) { resetPermissions(); return; }
+    // Repartir des valeurs par défaut du rôle : sinon les droits de
+    // l'établissement précédent restent actifs pendant le chargement (ou pour
+    // toujours si celui-ci échoue).
+    resetPermissions();
+    if (!user?.id || !business?.id) return;
+    let cancelled = false;
+    const businessId = business.id;
     import('@services/supabase/permissions')
-      .then(({ getMyPermissions }) => getMyPermissions(business.id))
-      .then(setOverrides)
+      .then(({ getMyPermissions }) => getMyPermissions(businessId))
+      .then((overrides) => { if (!cancelled) setOverrides(overrides); })
       .catch(() => { /* permissions stay at role defaults */ });
+    return () => { cancelled = true; };
   }, [user?.id, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Vérification offline via IPC quand pas de connexion
@@ -137,7 +144,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       status = effectiveStatus();
     }
 
-    const needsBilling = (status === 'expired' || status === 'none') && pathname !== '/billing';
+    // Abonnement illisible (réseau, erreur serveur) : statut inconnu, pas
+    // « aucun abonnement » — ne pas renvoyer un client payant vers /billing.
+    const statusUnknown = status === 'none' && subUnavailable && !subscription;
+    const needsBilling = !statusUnknown && (status === 'expired' || status === 'none') && pathname !== '/billing';
     if (needsBilling) {
       router.replace('/billing');
       return;
@@ -170,7 +180,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, isLoading, isSuperAdmin, subLoaded, pathname, effectiveStatus, router, isOnline, offlineCheck, business?.id, businesses.length]);
+  }, [user, isLoading, isSuperAdmin, subLoaded, subUnavailable, subscription, pathname, effectiveStatus, router, isOnline, offlineCheck, business?.id, businesses.length]);
 
   // MobileLayout est monté dès le premier rendu — le sidebar ne disparaît jamais,
   // même lors d'un rechargement complet ou d'une vérification d'auth en cours.

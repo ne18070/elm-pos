@@ -56,6 +56,12 @@ export function orderErrorMessage(err: unknown): string {
   if (variant) {
     return `« ${variant[1]} » n'est pas proposé à ${variant[2] || 'ce revendeur'}. Retirez la ligne — vente non enregistrée.`;
   }
+  // Article d'un autre établissement (migration 198) — ex. panier conservé après
+  // un changement d'établissement : « PRODUIT_INCONNU: Nom n'appartient pas… »
+  const unknownProduct = raw.match(/PRODUIT_INCONNU:\s*(.+?)\s*n'appartient/i);
+  if (unknownProduct) {
+    return `« ${unknownProduct[1]} » n'appartient pas à cet établissement. Retirez-le du panier — vente non enregistrée.`;
+  }
   // Revendeur d'un autre établissement ou supprimé (migration 190)
   if (/REVENDEUR_INVALIDE/i.test(raw)) {
     return 'Ce revendeur n\'existe plus dans cet établissement. Choisissez-en un autre — vente non enregistrée.';
