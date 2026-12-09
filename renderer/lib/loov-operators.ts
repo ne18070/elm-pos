@@ -42,14 +42,15 @@ export function operatorProvider(code: string): string | undefined {
 
 /**
  * Frais à ajouter au prix pour que le marchand reçoive `amount` net : Loov prélève son
- * pourcentage sur le total débité, d'où total = amount / (1 − taux), arrondi au franc supérieur.
- * Ex. 8 000 F à 2,5 % → 206 F de frais, 8 206 F débités, 8 000 F reçus.
+ * pourcentage sur le total débité, d'où total = amount / (1 − taux), arrondi aux 5 F les
+ * plus proches (pas de pièce de 1 F en franc CFA : un total en …1 F ou …6 F n'a pas de sens).
+ * Ex. 8 000 F à 2,5 % → 205,13 F → 205 F de frais, 8 205 F débités.
  */
 export function customerFee(amount: number, operator: string): number {
   const op  = LOOV_OPERATORS.find((o) => o.code === operator);
   const bps = op && 'customerFeeBps' in op ? op.customerFeeBps : 0;
   if (!bps || amount <= 0) return 0;
-  return Math.ceil((amount * bps) / (10_000 - bps));
+  return Math.round((amount * bps) / (10_000 - bps) / 5) * 5;
 }
 
 export function loovOperatorLabel(code: string | null | undefined): string {
