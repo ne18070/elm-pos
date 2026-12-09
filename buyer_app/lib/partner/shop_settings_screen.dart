@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
 import '../widgets/common.dart';
+import 'partner_drawer.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -13,18 +14,18 @@ import '../widgets/review_widgets.dart';
 import 'partner_reviews_screen.dart';
 
 /// Onglet « Ma boutique » : ce que les clients voient (logo, nom, contact, adresse),
-/// présence dans l'annuaire de l'app, liens et QR à partager, puis le compte.
+/// présence dans l'annuaire de l'app, liens et QR à partager. Le compte
+/// (notifications, déconnexion, suppression) est dans le menu latéral.
 class ShopSettingsTab extends StatefulWidget {
   const ShopSettingsTab({
     super.key,
     required this.repository,
     required this.business,
     required this.onBusinessChanged,
-    required this.onContact,
-    required this.onNotifications,
-    required this.onSignOut,
-    required this.onDeleteAccount,
-    this.onSwitchBusiness,
+    this.setupSteps = const [],
+    this.onOpenSetupTarget,
+    this.onShowAllTabs,
+    this.onSetupChanged,
   });
 
   final PartnerRepository repository;
@@ -32,11 +33,17 @@ class ShopSettingsTab extends StatefulWidget {
 
   /// Nom ou logo modifié : l'en-tête et le sélecteur de boutique suivent
   final ValueChanged<PartnerBusiness> onBusinessChanged;
-  final VoidCallback onContact;
-  final VoidCallback onNotifications;
-  final VoidCallback onSignOut;
-  final VoidCallback onDeleteAccount;
-  final VoidCallback? onSwitchBusiness;
+
+  /// Mise en route en cours (boutique neuve) : étapes à afficher en haut de
+  /// l'onglet. Vide une fois la boutique prête — la carte disparaît.
+  final List<PartnerSetupStep> setupSteps;
+
+  /// Étape à faire dans un autre onglet (produit, prestation)
+  final ValueChanged<SetupTarget>? onOpenSetupTarget;
+  final VoidCallback? onShowAllTabs;
+
+  /// Profil, logo ou annuaire modifié ici : les étapes sont à relire
+  final VoidCallback? onSetupChanged;
 
   @override
   State<ShopSettingsTab> createState() => _ShopSettingsTabState();
@@ -119,6 +126,7 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
         context,
         value ? 'Votre boutique apparaît dans l’annuaire de l’app' : 'Votre boutique est retirée de l’annuaire',
       );
+      widget.onSetupChanged?.call();
     } catch (e) {
       if (!mounted) return;
       setState(() => _profile = before);
@@ -138,6 +146,7 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
     setState(() => _profile = saved);
     widget.onBusinessChanged(_business.copyWith(name: saved.name));
     showPartnerToast(context, 'Boutique mise à jour');
+    widget.onSetupChanged?.call();
   }
 
   Future<void> _changeLogo() async {
@@ -197,10 +206,27 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
       setState(() => _profile = _profile!.copyWith(logoUrl: url, clearLogo: url == null));
       widget.onBusinessChanged(_business.copyWith(logoUrl: url, clearLogo: url == null));
       showPartnerToast(context, url == null ? 'Logo retiré' : 'Logo mis à jour');
+      widget.onSetupChanged?.call();
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {
       if (mounted) setState(() => _savingLogo = false);
+    }
+  }
+
+  /// Étape touchée : celles de cet onglet ouvrent directement la bonne action
+  void _openSetupStep(PartnerSetupStep step) {
+    if (step.target != SetupTarget.shop) {
+      widget.onOpenSetupTarget?.call(step.target);
+      return;
+    }
+    switch (step.id) {
+      case 'logo':
+        if (!_savingLogo) _changeLogo();
+      case 'directory':
+        if (!_savingListed) _setListed(true);
+      default:
+        if (_profile != null) _editProfile();
     }
   }
 
@@ -230,6 +256,15 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
+          // ── Mise en route (boutique neuve) ──
+          if (widget.setupSteps.any((s) => !s.done))
+            PartnerSetupCard(
+              steps: widget.setupSteps,
+              onOpen: _openSetupStep,
+              onShowAllTabs: widget.onShowAllTabs,
+              margin: const EdgeInsets.only(bottom: 20),
+            ),
+
           // ── Ce que voient les clients ──
           const _SectionTitle('Ce que voient vos clients'),
           Card(
@@ -395,42 +430,6 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
               onTap: () => _shareWhatsApp(_servicesUrl),
             ),
           ],
-
-          // ── Compte ──
-          const SizedBox(height: 20),
-          const _SectionTitle('Compte'),
-          if (widget.onSwitchBusiness != null)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.swap_horiz_rounded),
-              title: const Text('Changer de boutique'),
-              onTap: widget.onSwitchBusiness,
-            ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Notifications'),
-            subtitle: const Text('Vérifier et tester sur ce téléphone'),
-            onTap: widget.onNotifications,
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.support_agent_outlined),
-            title: const Text('Nous contacter'),
-            onTap: widget.onContact,
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.logout_rounded),
-            title: const Text('Se déconnecter'),
-            onTap: widget.onSignOut,
-          ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.person_remove_outlined, color: scheme.error),
-            title: Text('Supprimer mon compte', style: TextStyle(color: scheme.error)),
-            onTap: widget.onDeleteAccount,
-          ),
         ],
       ),
     );

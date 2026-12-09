@@ -1,0 +1,591 @@
+import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+
+import '../config.dart';
+import '../widgets/common.dart';
+import 'partner_models.dart';
+import 'partner_widgets.dart';
+
+// ─── Rôles ────────────────────────────────────────────────────────────────────
+
+/// Libellé du rôle sur la boutique active, comme sur le web
+String partnerRoleLabel(String role) => switch (role) {
+      'owner' => 'Propriétaire',
+      'admin' => 'Administrateur',
+      'manager' => 'Gérant',
+      _ => 'Membre',
+    };
+
+/// Ce que le rôle voit dans le menu. Les droits réels restent vérifiés par la
+/// base (RLS) : ceci évite seulement de montrer une entrée qui serait refusée.
+class PartnerMenuAccess {
+  const PartnerMenuAccess(this.role);
+
+  final String role;
+
+  /// L'abonnement est payé par le propriétaire (subscriptions.owner_id)
+  bool get canManageSubscription => role == 'owner';
+
+  /// La mise en route (logo, coordonnées, annuaire) relève des responsables ;
+  /// un gérant travaille sur une boutique déjà configurée
+  bool get seesSetupGuide => role == 'owner' || role == 'admin';
+}
+
+// ─── Mise en route ────────────────────────────────────────────────────────────
+
+/// Onglet de l'espace partenaire où se fait une étape
+enum SetupTarget { shop, products, catalog }
+
+class PartnerSetupStep {
+  const PartnerSetupStep({
+    required this.id,
+    required this.label,
+    required this.done,
+    required this.target,
+    this.essential = false,
+  });
+
+  final String id;
+  final String label;
+  final bool done;
+  final SetupTarget target;
+
+  /// Indispensable pour recevoir des clients : un moyen de joindre la boutique
+  /// et une première offre en ligne. Le reste (logo, adresse…) améliore la
+  /// vitrine sans bloquer la suite.
+  final bool essential;
+}
+
+/// La boutique peut recevoir des clients : téléphone ET au moins une offre
+/// publiée, tous deux connus (lus) et faits. Débloque la navigation complète.
+bool partnerSetupEssentialsDone(List<PartnerSetupStep> steps) {
+  final ids = steps.map((s) => s.id).toSet();
+  final hasOffer = ids.contains('product') || ids.contains('service');
+  return ids.contains('phone') && hasOffer && steps.where((s) => s.essential).every((s) => s.done);
+}
+
+/// Étapes pour qu'une boutique soit prête à recevoir des clients, selon son
+/// activité. [profile] null = pas encore chargé : on ne liste alors que ce qui
+/// est connu, sans annoncer de faux « à faire ».
+List<PartnerSetupStep> partnerSetupSteps({
+  required PartnerBusiness business,
+  required ShopProfile? profile,
+  required int activeProducts,
+  required int? activeServices,
+}) {
+  bool filled(String? v) => (v ?? '').trim().isNotEmpty;
+  return [
+    if (profile != null) ...[
+      PartnerSetupStep(
+        id: 'logo',
+        label: 'Ajouter votre logo',
+        done: filled(profile.logoUrl),
+        target: SetupTarget.shop,
+      ),
+      PartnerSetupStep(
+        id: 'phone',
+        label: 'Indiquer votre téléphone',
+        done: filled(profile.phone),
+        target: SetupTarget.shop,
+        essential: true,
+      ),
+      PartnerSetupStep(
+        id: 'address',
+        label: 'Indiquer votre adresse',
+        done: filled(profile.address),
+        target: SetupTarget.shop,
+      ),
+    ],
+    if (business.sellsProducts)
+      PartnerSetupStep(
+        id: 'product',
+        label: 'Mettre un produit en ligne',
+        done: activeProducts > 0,
+        target: SetupTarget.products,
+        essential: true,
+      ),
+    if (business.hasServices && activeServices != null)
+      PartnerSetupStep(
+        id: 'service',
+        label: 'Publier une prestation',
+        done: activeServices > 0,
+        target: SetupTarget.catalog,
+        essential: true,
+      ),
+    if (profile != null)
+      PartnerSetupStep(
+        id: 'directory',
+        label: 'Apparaître dans l’annuaire',
+        done: profile.directoryListed,
+        target: SetupTarget.shop,
+      ),
+  ];
+}
+
+// ─── Tiroir ───────────────────────────────────────────────────────────────────
+
+/// Menu latéral de l'espace partenaire : compte, réglages, aide, déconnexion
+/// toujours visible en bas. [business] null tant qu'aucune boutique n'est prête
+/// (chargement, aucune boutique, abonnement expiré) : seules les entrées qui ne
+/// dépendent pas d'elle restent.
+class PartnerDrawer extends StatelessWidget {
+  const PartnerDrawer({
+    super.key,
+    required this.user,
+    required this.business,
+    required this.businessCount,
+    required this.subscription,
+    required this.setupSteps,
+    required this.unansweredReviews,
+    required this.onSwitchBusiness,
+    required this.onOpenTarget,
+    required this.onOpenReviews,
+    required this.onNotifications,
+    required this.onContact,
+    required this.onDeleteAccount,
+    required this.onSignOut,
+    this.onLeave,
+    this.onShowAllTabs,
+    this.canRenewInApp = true,
+    this.onRenew,
+  });
+
+  final User? user;
+  final PartnerBusiness? business;
+  final int businessCount;
+  final PartnerSubscription? subscription;
+  final List<PartnerSetupStep> setupSteps;
+  final int unansweredReviews;
+  final VoidCallback onSwitchBusiness;
+  final ValueChanged<SetupTarget> onOpenTarget;
+  final VoidCallback onOpenReviews;
+  final VoidCallback onNotifications;
+  final VoidCallback onContact;
+  final VoidCallback onDeleteAccount;
+  final VoidCallback onSignOut;
+
+  /// Retour à l'annuaire (l'espace est ouvert par-dessus) : sur iPhone, le
+  /// balayage depuis le bord ouvre ce menu au lieu de revenir en arrière
+  final VoidCallback? onLeave;
+
+  /// Navigation réduite de la mise en route : afficher tout de suite tous les
+  /// onglets, sans attendre la fin des étapes
+  final VoidCallback? onShowAllTabs;
+
+  /// Paiement de l'abonnement sur le site (pas sur iOS : règles de l'App Store)
+  final bool canRenewInApp;
+  final VoidCallback? onRenew;
+
+  /// Ferme le tiroir, puis lance l'action (sinon une page poussée s'ouvrirait
+  /// sous le tiroir encore visible)
+  VoidCallback _closeThen(BuildContext context, VoidCallback action) => () {
+        Navigator.of(context).pop();
+        action();
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final b = business;
+    final access = PartnerMenuAccess(b?.role ?? '');
+    final scheme = Theme.of(context).colorScheme;
+    final showSetup = b != null &&
+        access.seesSetupGuide &&
+        setupSteps.isNotEmpty &&
+        setupSteps.any((s) => !s.done);
+
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          children: [
+            _Header(
+              user: user,
+              business: b,
+              businessCount: businessCount,
+              onSwitchBusiness: _closeThen(context, onSwitchBusiness),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 8),
+                children: [
+                  if (showSetup)
+                    PartnerSetupCard(
+                      steps: setupSteps,
+                      onOpen: (step) => _closeThen(context, () => onOpenTarget(step.target))(),
+                      onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
+                    ),
+
+                  // ── Compte ──
+                  const _GroupTitle('Compte'),
+                  if (businessCount > 1)
+                    _Item(
+                      icon: Icons.swap_horiz_rounded,
+                      label: 'Changer de boutique',
+                      onTap: _closeThen(context, onSwitchBusiness),
+                    ),
+                  if (b != null && access.canManageSubscription)
+                    _SubscriptionItem(
+                      subscription: subscription,
+                      onTap: canRenewInApp && onRenew != null ? _closeThen(context, onRenew!) : null,
+                    ),
+                  _Item(
+                    icon: Icons.person_remove_outlined,
+                    label: 'Supprimer mon compte',
+                    color: scheme.error,
+                    onTap: _closeThen(context, onDeleteAccount),
+                  ),
+
+                  // ── Paramètres ──
+                  const _GroupTitle('Paramètres'),
+                  if (b != null) ...[
+                    _Item(
+                      icon: Icons.storefront_outlined,
+                      label: 'Ma boutique',
+                      subtitle: 'Logo, coordonnées, lien à partager',
+                      onTap: _closeThen(context, () => onOpenTarget(SetupTarget.shop)),
+                    ),
+                    _Item(
+                      icon: Icons.star_outline_rounded,
+                      label: 'Avis clients',
+                      badge: unansweredReviews,
+                      onTap: _closeThen(context, onOpenReviews),
+                    ),
+                  ],
+                  _Item(
+                    icon: Icons.notifications_outlined,
+                    label: 'Notifications',
+                    subtitle: 'Vérifier et tester sur ce téléphone',
+                    onTap: _closeThen(context, onNotifications),
+                  ),
+
+                  // ── Aide ──
+                  const _GroupTitle('Aide'),
+                  _Item(
+                    icon: Icons.support_agent_outlined,
+                    label: 'Nous contacter',
+                    onTap: _closeThen(context, onContact),
+                  ),
+                  _Item(
+                    icon: Icons.description_outlined,
+                    label: 'Conditions d’utilisation',
+                    onTap: () => openExternal(context, Uri.parse(AppConfig.termsUrl)),
+                  ),
+                  _Item(
+                    icon: Icons.privacy_tip_outlined,
+                    label: 'Confidentialité',
+                    onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
+                  ),
+                ],
+              ),
+            ),
+
+            // ── Bas du menu, toujours visible ──
+            const Divider(height: 1),
+            if (onLeave != null)
+              _Item(
+                icon: Icons.arrow_back_rounded,
+                label: 'Retour à l’annuaire',
+                onTap: _closeThen(context, onLeave!),
+              ),
+            _Item(
+              icon: Icons.logout_rounded,
+              label: 'Se déconnecter',
+              color: scheme.error,
+              onTap: _closeThen(context, onSignOut),
+            ),
+            const SizedBox(height: 4),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── En-tête ──────────────────────────────────────────────────────────────────
+
+/// Nom affiché : celui du compte, sinon le début de l'adresse email
+String partnerDisplayName(User? user) {
+  final meta = user?.userMetadata ?? const {};
+  final name = '${meta['full_name'] ?? meta['name'] ?? ''}'.trim();
+  if (name.isNotEmpty) return name;
+  final email = user?.email ?? '';
+  return email.contains('@') ? email.split('@').first : (email.isEmpty ? 'Mon compte' : email);
+}
+
+/// Initiales de l'avatar : « Awa Diop » → « AD », « moussa » → « M »
+String partnerInitials(String name) {
+  final parts = name.trim().split(RegExp(r'[\s._-]+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  final first = parts.first.characters.first;
+  final second = parts.length > 1 ? parts[1].characters.first : '';
+  return (first + second).toUpperCase();
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.user,
+    required this.business,
+    required this.businessCount,
+    required this.onSwitchBusiness,
+  });
+
+  final User? user;
+  final PartnerBusiness? business;
+  final int businessCount;
+  final VoidCallback onSwitchBusiness;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final name = partnerDisplayName(user);
+    final avatarUrl = '${user?.userMetadata?['avatar_url'] ?? ''}'.trim();
+    final b = business;
+    return Container(
+      width: double.infinity,
+      color: scheme.primaryContainer,
+      padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 28,
+            backgroundColor: scheme.primary,
+            foregroundColor: scheme.onPrimary,
+            foregroundImage: avatarUrl.isEmpty ? null : NetworkImage(avatarUrl),
+            child: Text(partnerInitials(name), style: theme.textTheme.titleMedium?.copyWith(color: scheme.onPrimary)),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium?.copyWith(color: scheme.onPrimaryContainer),
+          ),
+          if ((user?.email ?? '').isNotEmpty)
+            Text(
+              user!.email!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer.withValues(alpha: 0.8)),
+            ),
+          if (b != null) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: scheme.surface.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: businessCount > 1 ? onSwitchBusiness : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      BoutiqueLogo(url: b.logoUrl, size: 32),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
+                            Text(
+                              partnerRoleLabel(b.role),
+                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (businessCount > 1) const Icon(Icons.unfold_more_rounded, size: 20),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ─── Carte de mise en route ───────────────────────────────────────────────────
+
+/// Étapes restantes de la mise en route, avec la progression. Affichée dans le
+/// menu latéral et en haut de l'onglet Ma boutique ; rien quand tout est fait.
+class PartnerSetupCard extends StatelessWidget {
+  const PartnerSetupCard({
+    super.key,
+    required this.steps,
+    required this.onOpen,
+    this.onShowAllTabs,
+    this.margin = const EdgeInsets.fromLTRB(12, 12, 12, 4),
+  });
+
+  final List<PartnerSetupStep> steps;
+  final ValueChanged<PartnerSetupStep> onOpen;
+  final VoidCallback? onShowAllTabs;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final done = steps.where((s) => s.done).length;
+    final todo = steps.where((s) => !s.done).toList();
+    if (todo.isEmpty) return const SizedBox.shrink();
+    final next = todo.first;
+    return Card(
+      margin: margin,
+      elevation: 0,
+      color: scheme.secondaryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.rocket_launch_outlined, size: 20, color: scheme.onSecondaryContainer),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Mise en route',
+                    style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSecondaryContainer),
+                  ),
+                ),
+                Text(
+                  '$done / ${steps.length}',
+                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSecondaryContainer),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: done / steps.length,
+                minHeight: 6,
+                backgroundColor: scheme.surface.withValues(alpha: 0.5),
+              ),
+            ),
+            const SizedBox(height: 4),
+            for (final step in todo)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                minLeadingWidth: 24,
+                leading: Icon(
+                  step == next ? Icons.arrow_forward_rounded : Icons.radio_button_unchecked_rounded,
+                  size: 20,
+                  color: scheme.onSecondaryContainer,
+                ),
+                title: Text(
+                  step.label,
+                  style: TextStyle(
+                    color: scheme.onSecondaryContainer,
+                    fontWeight: step == next ? FontWeight.w600 : null,
+                  ),
+                ),
+                onTap: () => onOpen(step),
+              ),
+            if (onShowAllTabs != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: onShowAllTabs,
+                  style: TextButton.styleFrom(foregroundColor: scheme.onSecondaryContainer),
+                  child: const Text('Afficher tous les onglets'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Éléments ─────────────────────────────────────────────────────────────────
+
+class _GroupTitle extends StatelessWidget {
+  const _GroupTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+      child: Text(
+        text.toUpperCase(),
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          letterSpacing: 1.1,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _Item extends StatelessWidget {
+  const _Item({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.subtitle,
+    this.color,
+    this.badge = 0,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? subtitle;
+  final VoidCallback? onTap;
+  final Color? color;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+      leading: Icon(icon, color: color),
+      title: Text(label, style: color == null ? null : TextStyle(color: color)),
+      subtitle: subtitle == null ? null : Text(subtitle!),
+      trailing: badge > 0 ? Badge(label: Text(badge > 99 ? '99+' : '$badge')) : null,
+      onTap: onTap,
+    );
+  }
+}
+
+/// Résumé de l'abonnement, visible du seul propriétaire
+class _SubscriptionItem extends StatelessWidget {
+  const _SubscriptionItem({required this.subscription, required this.onTap});
+
+  final PartnerSubscription? subscription;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final sub = subscription;
+    final status = PartnerSubscription.effectiveStatus(sub);
+    final days = sub?.daysRemaining();
+    final end = sub?.endsAt?.toLocal();
+    String two(int v) => v.toString().padLeft(2, '0');
+    final until = end == null ? '' : ' jusqu’au ${two(end.day)}/${two(end.month)}/${end.year}';
+    final summary = switch (status) {
+      SubscriptionStatus.trial => days == null ? 'Essai gratuit' : 'Essai gratuit — $days j restant${days > 1 ? 's' : ''}',
+      SubscriptionStatus.active => 'Actif$until',
+      SubscriptionStatus.expired => 'Expiré',
+      SubscriptionStatus.none => 'Aucun abonnement',
+    };
+    final subtitle = onTap == null ? '$summary · à gérer depuis ordinateur' : summary;
+    return _Item(
+      icon: Icons.workspace_premium_outlined,
+      label: 'Abonnement',
+      subtitle: subtitle,
+      onTap: onTap,
+    );
+  }
+}

@@ -15,9 +15,12 @@ import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
 import 'orders_tab.dart';
+import 'partner_drawer.dart';
 import 'partner_login_screen.dart';
+import 'partner_nav.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
+import 'partner_reviews_screen.dart';
 import 'partner_session.dart';
 import 'partner_signup_screen.dart'
     show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
@@ -70,8 +73,6 @@ class _PartnerScreenState extends State<PartnerScreen> {
 
 enum _Visibility { online, hidden }
 
-enum _Tab { products, orders, workshop, catalog, shop }
-
 class _ProductsHome extends StatefulWidget {
   const _ProductsHome({super.key, required this.session, this.openAppointmentsFor});
 
@@ -104,7 +105,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
   String? _error;
   String _search = '';
   _Visibility _visibility = _Visibility.online;
-  _Tab _tab = _Tab.shop;
+  PartnerTab _tab = PartnerTab.shop;
 
   /// Pages des onglets du bas : balayage gauche ↔ droite, synchronisé avec la barre
   late final _pages = PageController()..addListener(_onPageScroll);
@@ -121,14 +122,27 @@ class _ProductsHomeState extends State<_ProductsHome> {
     if (!_pages.position.isScrollingNotifier.value) return;
     final tabs = _tabs;
     final index = (_pages.page ?? 0).round().clamp(0, tabs.length - 1);
-    if (tabs[index] != _tab) setState(() => _tab = tabs[index]);
+    if (tabs[index] != _tab) _showTab(tabs[index]);
+  }
+
+  /// Onglet affiché : un onglet nouveau cesse de pulser à sa première visite ;
+  /// pendant la mise en route, chaque changement revérifie les étapes (téléphone
+  /// saisi dans Ma boutique, prestation publiée…)
+  void _showTab(PartnerTab tab) {
+    setState(() => _tab = tab);
+    final business = _business;
+    if (business != null && _newTabs.remove(tab)) {
+      unawaited(SharedPreferences.getInstance()
+          .then((prefs) => PartnerNavStore(prefs).setNewTabs(business.id, _newTabs)));
+    }
+    if (_navPhase == PartnerNavPhase.onboarding) unawaited(_checkOnboarding());
   }
 
   /// Toucher d'un onglet de la barre : la page glisse jusqu'à lui
-  Future<void> _goToTab(_Tab tab) async {
+  Future<void> _goToTab(PartnerTab tab) async {
     final index = _tabs.indexOf(tab);
     if (index < 0) return;
-    setState(() => _tab = tab);
+    _showTab(tab);
     if (!_pages.hasClients) return;
     _animatingToTab = true;
     try {
@@ -155,6 +169,65 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   /// Atelier ouvert sur « Rendez-vous » (alerte touchée)
   bool _openAppointments = false;
+
+  /// État du menu latéral, relu à chaque ouverture : profil public (mise en
+  /// route), prestations publiées, avis sans réponse. null = pas encore lu.
+  ShopProfile? _setupProfile;
+  int? _activeServices;
+  int _unansweredReviews = 0;
+
+  Future<void> _loadMenuState() async {
+    final business = _business;
+    if (business == null || !_ready) return;
+    final access = PartnerMenuAccess(business.role);
+    try {
+      final results = await Future.wait<Object?>([
+        access.seesSetupGuide ? _repository.shopProfile(business.id) : Future.value(null),
+        access.seesSetupGuide && business.hasServices
+            ? _repository.serviceItems(business.id)
+            : Future.value(null),
+        _repository.unansweredReviewCount(business.id).catchError((_) => 0),
+      ]);
+      if (!_isCurrent(business)) return;
+      final services = results[1] as List<PartnerServiceItem>?;
+      setState(() {
+        _setupProfile = results[0] as ShopProfile?;
+        _activeServices = services?.where((s) => s.isActive).length;
+        _unansweredReviews = results[2] as int;
+      });
+    } catch (_) {
+      // Hors ligne : le menu reste utilisable, sans la carte de mise en route
+    }
+  }
+
+  List<PartnerSetupStep> get _setupSteps {
+    final business = _business;
+    if (business == null) return const [];
+    return partnerSetupSteps(
+      business: business,
+      profile: _setupProfile,
+      activeProducts: _products.where((p) => p.isActive).length,
+      activeServices: _activeServices,
+    );
+  }
+
+  Future<void> _openReviews() async {
+    final business = _business;
+    if (business == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => PartnerReviewsScreen(repository: _repository, business: business)),
+    );
+    await _loadMenuState();
+  }
+
+  void _openSetupTarget(SetupTarget target) {
+    final tab = switch (target) {
+      SetupTarget.shop => PartnerTab.shop,
+      SetupTarget.products => PartnerTab.products,
+      SetupTarget.catalog => PartnerTab.catalog,
+    };
+    if (_tabs.contains(tab)) unawaited(_goToTab(tab));
+  }
 
   /// Ce téléphone reçoit les alertes de la boutique choisie (nouvelle demande de
   /// rendez-vous). Permission demandée ici : l'espace partenaire est le bon moment.
@@ -204,25 +277,105 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// Atelier + Prestations (avant Produits si c'est l'activité principale). Ma boutique
   /// toujours en premier : c'est l'accueil de l'espace (ce que voient les clients).
   /// 5 au plus : la barre du bas reste lisible.
-  List<_Tab> get _tabs {
+  ///
+  /// Boutique neuve (mise en route) : seulement les onglets qui la préparent ;
+  /// Commandes et Atelier arrivent quand elle peut recevoir des clients, ou dès
+  /// qu'ils ont quelque chose à traiter.
+  List<PartnerTab> get _tabs {
     final b = _business;
-    final shop = [
-      if (b?.sellsProducts ?? true) ...[_Tab.products, _Tab.orders],
-    ];
-    final services = [
-      if (b?.hasServices ?? false) ...[_Tab.workshop, _Tab.catalog],
-    ];
-    return [
-      _Tab.shop,
-      ...((b?.isServiceFirst ?? false) ? [...services, ...shop] : [...shop, ...services]),
-    ];
+    return partnerTabs(
+      sellsProducts: b?.sellsProducts ?? true,
+      hasServices: b?.hasServices ?? false,
+      serviceFirst: b?.isServiceFirst ?? false,
+      onboarding: _navPhase == PartnerNavPhase.onboarding,
+      pendingWork: {
+        if (_ordersTodo > 0) PartnerTab.orders,
+        if (_appointmentsTodo > 0 || _workshopOpen > 0) PartnerTab.workshop,
+      },
+    );
+  }
+
+  /// Étape de navigation de la boutique active (mémorisée sur ce téléphone)
+  PartnerNavPhase _navPhase = PartnerNavPhase.full;
+
+  /// Onglets apparus récemment : ils pulsent jusqu'à leur première visite
+  Set<PartnerTab> _newTabs = {};
+
+  /// Ordres de travail ouverts (créés depuis le web) : rendent l'Atelier visible
+  /// même pendant la mise en route
+  int _workshopOpen = 0;
+
+  bool _checkingOnboarding = false;
+
+  /// Mise en route : relit les étapes et le travail en attente ; débloque la
+  /// navigation complète quand l'essentiel est fait
+  Future<void> _checkOnboarding() async {
+    final business = _business;
+    if (business == null || _navPhase != PartnerNavPhase.onboarding || _checkingOnboarding) return;
+    _checkingOnboarding = true;
+    final before = _tabs.toSet();
+    try {
+      await _loadMenuState();
+      final results = await Future.wait<int>([
+        business.sellsProducts
+            ? _repository.boutiqueOrders(business.id, limit: 50).then((o) => o.where((x) => x.needsAction).length)
+            : Future.value(0),
+        business.hasServices
+            ? _repository.appointments(business.id).then((a) => a.where((x) => x.status == 'requested').length)
+            : Future.value(0),
+        business.hasServices
+            ? _repository.openServiceOrders(business.id).then((o) => o.length)
+            : Future.value(0),
+      ].map((f) => f.catchError((_) => 0)));
+      if (!_isCurrent(business) || _navPhase != PartnerNavPhase.onboarding) return;
+      setState(() {
+        _ordersTodo = results[0];
+        _appointmentsTodo = results[1];
+        _workshopOpen = results[2];
+      });
+      if (partnerSetupEssentialsDone(_setupSteps)) {
+        await _unlockFullNav(announce: true);
+      } else {
+        // Onglet apparu pour du travail en attente : le faire remarquer aussi
+        final appeared = _tabs.toSet().difference(before);
+        if (appeared.isNotEmpty) await _markNew(business, appeared);
+      }
+    } finally {
+      _checkingOnboarding = false;
+    }
+  }
+
+  Future<void> _markNew(PartnerBusiness business, Set<PartnerTab> tabs) async {
+    if (!_isCurrent(business)) return;
+    setState(() => _newTabs = {..._newTabs, ...tabs});
+    final prefs = await SharedPreferences.getInstance();
+    await PartnerNavStore(prefs).setNewTabs(business.id, _newTabs);
+  }
+
+  /// Passe à la navigation complète. L'onglet affiché reste le même (les
+  /// nouveaux s'insèrent autour, l'ordre ne change pas) ; les ajoutés pulsent.
+  Future<void> _unlockFullNav({required bool announce}) async {
+    final business = _business;
+    if (business == null || _navPhase == PartnerNavPhase.full) return;
+    final before = _tabs.toSet();
+    setState(() => _navPhase = PartnerNavPhase.full);
+    final added = _tabs.toSet().difference(before);
+    final prefs = await SharedPreferences.getInstance();
+    await PartnerNavStore(prefs).setPhase(business.id, PartnerNavPhase.full);
+    if (added.isNotEmpty) await _markNew(business, added);
+    if (!announce || added.isEmpty || !mounted) return;
+    final names = added.map((t) => t == PartnerTab.orders ? 'Commandes' : 'Atelier').join(' et ');
+    _toast('Votre boutique est prête à recevoir des clients : $names ${added.length > 1 ? 'sont' : 'est'} maintenant dans la barre du bas.');
   }
 
   @override
   void initState() {
     super.initState();
     CrashReporting.setPartnerMode(true);
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_checkSubscription()));
+    _lifecycle = AppLifecycleListener(onResume: () {
+      unawaited(_checkSubscription());
+      unawaited(_checkOnboarding());
+    });
     _loadBusinesses();
   }
 
@@ -308,9 +461,13 @@ class _ProductsHomeState extends State<_ProductsHome> {
       final initial = manageable.firstWhere((b) => b.id == lastId, orElse: () => manageable.first);
       await _selectBusiness(initial);
       // Ouvert par une alerte de rendez-vous : directement l'onglet Atelier
-      if (mounted && widget.openAppointmentsFor == initial.id && _tabs.contains(_Tab.workshop)) {
+      // Une demande de rendez-vous arrive : la boutique reçoit déjà des clients
+      if (mounted && widget.openAppointmentsFor == initial.id && _business?.hasServices == true) {
+        await _unlockFullNav(announce: false);
+      }
+      if (mounted && widget.openAppointmentsFor == initial.id && _tabs.contains(PartnerTab.workshop)) {
         setState(() {
-          _tab = _Tab.workshop;
+          _tab = PartnerTab.workshop;
           _openAppointments = true;
         });
       }
@@ -381,6 +538,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _error = null;
       _ordersTodo = 0;
       _appointmentsTodo = 0;
+      _workshopOpen = 0;
+      if (changed) {
+        _setupProfile = null;
+        _activeServices = null;
+        _unansweredReviews = 0;
+      }
       // Autre boutique : on ouvre sur son accueil (Ma boutique)
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
     });
@@ -396,12 +559,17 @@ class _ProductsHomeState extends State<_ProductsHome> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastBusinessKey, business.id);
       unawaited(_registerAlerts(business));
+      final products = results[0] as List<PartnerProduct>;
+      final phase = await _navPhaseFor(business, PartnerNavStore(prefs), products.length);
       if (!mounted || !_isCurrent(business)) return;
       setState(() {
-        _products = results[0] as List<PartnerProduct>;
+        _products = products;
         _categories = results[1] as List<PartnerCategory>;
         _applySubscription(results[2] as PartnerSubscription?);
+        _navPhase = phase;
+        _newTabs = PartnerNavStore(prefs).newTabs(business.id);
       });
+      if (phase == PartnerNavPhase.onboarding) unawaited(_checkOnboarding());
     } on AuthException {
       await widget.session.signOut();
     } on PartnerException catch (e) {
@@ -414,6 +582,26 @@ class _ProductsHomeState extends State<_ProductsHome> {
     } finally {
       if (_isCurrent(business)) setState(() => _loading = false);
     }
+  }
+
+  /// Étape de navigation : mémorisée, sinon décidée une fois (boutique neuve ou
+  /// non). Un gérant a toujours la navigation complète.
+  Future<PartnerNavPhase> _navPhaseFor(PartnerBusiness business, PartnerNavStore nav, int productCount) async {
+    if (!PartnerMenuAccess(business.role).seesSetupGuide) return PartnerNavPhase.full;
+    final known = nav.phase(business.id);
+    if (known != null) return known;
+    int? services;
+    if (business.hasServices) {
+      try {
+        services = (await _repository.serviceItems(business.id)).length;
+      } catch (_) {
+        // Hors ligne : dans le doute, navigation complète (et rien de mémorisé)
+        return PartnerNavPhase.full;
+      }
+    }
+    final phase = initialNavPhase(role: business.role, productCount: productCount, serviceCount: services);
+    await nav.setPhase(business.id, phase);
+    return phase;
   }
 
   /// [business] est toujours la boutique affichée (pas d'autre choix entre-temps)
@@ -433,6 +621,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
           _products = results[0] as List<PartnerProduct>;
           _categories = results[1] as List<PartnerCategory>;
         });
+        if (_navPhase == PartnerNavPhase.onboarding) unawaited(_checkOnboarding());
       }
     } catch (_) {
       if (_isCurrent(business)) _toast('Actualisation impossible. Vérifiez votre connexion.');
@@ -535,26 +724,36 @@ class _ProductsHomeState extends State<_ProductsHome> {
               icon: const Icon(Icons.qr_code_scanner_rounded),
               onPressed: _openScanClient,
             ),
-          PopupMenuButton<String>(
-            onSelected: (value) => switch (value) {
-              'logout' => _signOut(),
-              'delete' => _openAccountDeletion(),
-              'contact' => showContactSheet(context),
-              'notifications' => _openNotifications(),
-              _ => _chooseBusiness(),
-            },
-            itemBuilder: (_) => [
-              if (_businesses.length > 1) const PopupMenuItem(value: 'switch', child: Text('Changer de boutique')),
-              const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
-              const PopupMenuItem(value: 'contact', child: Text('Nous contacter')),
-              const PopupMenuItem(value: 'logout', child: Text('Se déconnecter')),
-              const PopupMenuDivider(),
-              const PopupMenuItem(value: 'delete', child: Text('Supprimer mon compte')),
-            ],
-          ),
         ],
       ),
-      floatingActionButton: !_ready || _tab != _Tab.products
+      drawer: PartnerDrawer(
+        user: widget.session.user,
+        // Boutique prête seulement : chargement, abonnement expiré ou aucune
+        // boutique → menu réduit au compte, à l'aide et à la déconnexion
+        business: _ready ? business : null,
+        businessCount: _businesses.length,
+        subscription: _subscription,
+        setupSteps: _ready ? _setupSteps : const [],
+        unansweredReviews: _unansweredReviews,
+        onSwitchBusiness: _chooseBusiness,
+        onOpenTarget: _openSetupTarget,
+        onOpenReviews: _openReviews,
+        onNotifications: _openNotifications,
+        onContact: () => showContactSheet(context),
+        onDeleteAccount: _openAccountDeletion,
+        onSignOut: _signOut,
+        onLeave: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+        onShowAllTabs: _ready && _navPhase == PartnerNavPhase.onboarding
+            ? () => unawaited(_unlockFullNav(announce: true))
+            : null,
+        canRenewInApp: _canLinkToBilling,
+        onRenew: _openBilling,
+      ),
+      onDrawerChanged: (open) {
+        if (!open) return;
+        unawaited(_navPhase == PartnerNavPhase.onboarding ? _checkOnboarding() : _loadMenuState());
+      },
+      floatingActionButton: !_ready || _tab != PartnerTab.products
           ? null
           : FloatingActionButton.extended(
               onPressed: () => _openForm(),
@@ -577,53 +776,36 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   Widget _buildNavigationBar() {
     final tabs = _tabs;
+    // Mêmes icônes, libellés et ordre en mise en route et en navigation complète :
+    // seuls des onglets s'ajoutent, et les nouveaux pulsent jusqu'à leur visite
+    Widget icon(PartnerTab tab, IconData data, {int badge = 0}) => PulseHighlight(
+          active: _newTabs.contains(tab),
+          child: Badge(isLabelVisible: badge > 0, label: Text('$badge'), child: Icon(data)),
+        );
+    NavigationDestination destination(PartnerTab tab, IconData outlined, IconData filled, String label,
+            {int badge = 0}) =>
+        NavigationDestination(
+          icon: icon(tab, outlined, badge: badge),
+          selectedIcon: icon(tab, filled, badge: badge),
+          label: label,
+        );
     return NavigationBar(
       selectedIndex: tabs.indexOf(_tab).clamp(0, tabs.length - 1),
       onDestinationSelected: (index) => _goToTab(tabs[index]),
       destinations: [
         for (final tab in tabs)
           switch (tab) {
-            _Tab.products => const NavigationDestination(
-                icon: Icon(Icons.inventory_2_outlined),
-                selectedIcon: Icon(Icons.inventory_2_rounded),
-                label: 'Produits',
-              ),
-            _Tab.orders => NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: _ordersTodo > 0,
-                  label: Text('$_ordersTodo'),
-                  child: const Icon(Icons.receipt_long_outlined),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: _ordersTodo > 0,
-                  label: Text('$_ordersTodo'),
-                  child: const Icon(Icons.receipt_long_rounded),
-                ),
-                label: 'Commandes',
-              ),
-            _Tab.workshop => NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: _appointmentsTodo > 0,
-                  label: Text('$_appointmentsTodo'),
-                  child: const Icon(Icons.handyman_outlined),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: _appointmentsTodo > 0,
-                  label: Text('$_appointmentsTodo'),
-                  child: const Icon(Icons.handyman_rounded),
-                ),
-                label: 'Atelier',
-              ),
-            _Tab.catalog => const NavigationDestination(
-                icon: Icon(Icons.design_services_outlined),
-                selectedIcon: Icon(Icons.design_services_rounded),
-                label: 'Prestations',
-              ),
-            _Tab.shop => const NavigationDestination(
-                icon: Icon(Icons.storefront_outlined),
-                selectedIcon: Icon(Icons.storefront_rounded),
-                label: 'Ma boutique',
-              ),
+            PartnerTab.products =>
+              destination(tab, Icons.inventory_2_outlined, Icons.inventory_2_rounded, 'Produits'),
+            PartnerTab.orders => destination(
+                tab, Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'Commandes',
+                badge: _ordersTodo),
+            PartnerTab.workshop => destination(
+                tab, Icons.handyman_outlined, Icons.handyman_rounded, 'Atelier',
+                badge: _appointmentsTodo),
+            PartnerTab.catalog =>
+              destination(tab, Icons.design_services_outlined, Icons.design_services_rounded, 'Prestations'),
+            PartnerTab.shop => destination(tab, Icons.storefront_outlined, Icons.storefront_rounded, 'Ma boutique'),
           },
       ],
     );
@@ -639,8 +821,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
     final pages = <Widget>[
         for (final tab in tabs)
           switch (tab) {
-            _Tab.products => _buildBody(),
-            _Tab.orders => PartnerOrdersTab(
+            PartnerTab.products => _buildBody(),
+            PartnerTab.orders => PartnerOrdersTab(
                 key: ValueKey('orders-${business.id}'),
                 repository: _repository,
                 business: business,
@@ -648,7 +830,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
                   if (mounted && count != _ordersTodo) setState(() => _ordersTodo = count);
                 },
               ),
-            _Tab.workshop => PartnerWorkshopTab(
+            PartnerTab.workshop => PartnerWorkshopTab(
                 key: ValueKey('workshop-${business.id}'),
                 repository: _repository,
                 business: business,
@@ -657,21 +839,25 @@ class _ProductsHomeState extends State<_ProductsHome> {
                   if (mounted && count != _appointmentsTodo) setState(() => _appointmentsTodo = count);
                 },
               ),
-            _Tab.catalog => PartnerServiceCatalogTab(
+            PartnerTab.catalog => PartnerServiceCatalogTab(
                 key: ValueKey('catalog-${business.id}'),
                 repository: _repository,
                 business: business,
               ),
-            _Tab.shop => ShopSettingsTab(
+            PartnerTab.shop => ShopSettingsTab(
                 key: ValueKey('shop-${business.id}'),
                 repository: _repository,
                 business: business,
                 onBusinessChanged: _onBusinessChanged,
-                onContact: () => showContactSheet(context),
-                onNotifications: _openNotifications,
-                onSignOut: _signOut,
-                onDeleteAccount: _openAccountDeletion,
-                onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,
+                setupSteps: _navPhase == PartnerNavPhase.onboarding &&
+                        PartnerMenuAccess(business.role).seesSetupGuide
+                    ? _setupSteps
+                    : const [],
+                onOpenSetupTarget: _openSetupTarget,
+                onShowAllTabs: _navPhase == PartnerNavPhase.onboarding
+                    ? () => unawaited(_unlockFullNav(announce: true))
+                    : null,
+                onSetupChanged: () => unawaited(_checkOnboarding()),
               ),
           },
     ];
@@ -682,7 +868,11 @@ class _ProductsHomeState extends State<_ProductsHome> {
       scrollCacheExtent: ScrollCacheExtent.viewport(tabs.length.toDouble()),
       slivers: [
         SliverFillViewport(
-          delegate: SliverChildListDelegate([for (final page in pages) _KeepAlivePage(child: page)]),
+          // Clé par onglet : quand des onglets s'insèrent (fin de la mise en route),
+          // chaque page garde son état au lieu de le céder à sa voisine
+          delegate: SliverChildListDelegate([
+            for (var i = 0; i < pages.length; i++) _KeepAlivePage(key: ValueKey(tabs[i]), child: pages[i]),
+          ]),
         ),
       ],
     );
@@ -1123,7 +1313,7 @@ class _CreateBoutiqueState extends State<_CreateBoutique> {
 /// Garde une page des onglets du bas en mémoire (liste, position de défilement)
 /// quand elle sort de l'écran.
 class _KeepAlivePage extends StatefulWidget {
-  const _KeepAlivePage({required this.child});
+  const _KeepAlivePage({super.key, required this.child});
 
   final Widget child;
 
