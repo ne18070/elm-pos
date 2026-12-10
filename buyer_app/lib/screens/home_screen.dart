@@ -229,6 +229,17 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       );
       return;
     }
+    // Alerte de sécurité du compte (/mon-compte, migration 201) : « Mon code
+    // client », où s'affiche « Ce n'est pas moi »
+    if (uri.path.startsWith('/mon-compte')) {
+      await Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute<void>(
+          builder: (_) => ClientAccountScreen(store: widget.store, repository: widget.repository),
+        ),
+        (route) => route.isFirst,
+      );
+      return;
+    }
     // Notification d'une commande (/mon-espace/commandes) : « Mon espace › Commandes »
     if (uri.path.startsWith('/mon-espace')) {
       await Navigator.of(context).pushAndRemoveUntil(

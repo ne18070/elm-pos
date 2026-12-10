@@ -37,6 +37,7 @@ dependencies:
   firebase_crashlytics: ^6.1.0
   cached_network_image: ^4.1.1
   path_provider: ^2.1.6
+  passkeys: ^2.24.2
 
 dev_dependencies:
   flutter_test:

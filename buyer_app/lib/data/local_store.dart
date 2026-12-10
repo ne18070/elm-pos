@@ -137,8 +137,35 @@ class BlockedBusiness {
       };
 }
 
-/// Données gardées uniquement sur le téléphone (aucun compte acheteur en v1).
+/// Genre d'élément de « Mon espace » gardé aussi sur le compte client
+/// (client_account_items, migration 199)
+enum AccountItemKind { order, tracking, appointment }
+
+/// Élément de « Mon espace » relu depuis le compte client : [meta] est le JSON
+/// local de l'élément (MyOrder, TrackedRequest, Appointment)
+class AccountItem {
+  const AccountItem({required this.kind, required this.token, required this.meta});
+
+  final AccountItemKind kind;
+  final String token;
+  final Map<String, dynamic> meta;
+}
+
+/// Reçoit les ajouts et retraits de « Mon espace » pour les copier sur le
+/// compte client (branché par ClientAccount). Appels sans attente : le
+/// téléphone reste la source immédiate, le compte suit.
+abstract class AccountItemSync {
+  void itemSaved(AccountItemKind kind, String token, Map<String, Object?> meta);
+  void itemRemoved(AccountItemKind kind, String token);
+}
+
+/// Données gardées sur le téléphone. Avec un compte client, « Mon espace »
+/// (commandes passées dans l'app, suivis ouverts par lien, rendez-vous) est
+/// aussi copié sur le compte, pour le retrouver sur un autre téléphone.
 class LocalStore {
+  /// Copie sur le compte client (null tant qu'aucun compte n'est branché)
+  AccountItemSync? sync;
+
   static const _recentKey = 'recent_boutiques';
   static const _customerKey = 'customer_details';
   static const _recentMax = 20;
@@ -365,6 +392,20 @@ class LocalStore {
       _myOrdersKey,
       jsonEncode(next.take(_myOrdersMax).map((o) => o.toJson()).toList()),
     );
+    // Nouvelle commande seulement : son statut est relu par jeton sur tout téléphone
+    final token = order.token;
+    if (index < 0 && order.placedInApp && token != null) {
+      sync?.itemSaved(AccountItemKind.order, token, orderMeta(order));
+    }
+  }
+
+  /// JSON d'une commande pour le compte : 5 articles au plus (taille bornée
+  /// côté serveur), le détail complet se relit par le jeton
+  static Map<String, Object?> orderMeta(MyOrder order) {
+    final json = order.toJson();
+    final items = json['items'];
+    if (items is List && items.length > 5) json['items'] = items.take(5).toList();
+    return json;
   }
 
   /// Rendez-vous demandés depuis ce téléphone (dernier état connu)
@@ -389,6 +430,7 @@ class LocalStore {
     final next = index < 0 ? [appointment, ...current] : ([...current]..[index] = appointment);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_appointmentsKey, jsonEncode(next.take(30).map((a) => a.toJson()).toList()));
+    if (index < 0) sync?.itemSaved(AccountItemKind.appointment, appointment.token, appointment.toJson());
   }
 
   Future<void> forgetAppointment(String token) async {
@@ -398,6 +440,7 @@ class LocalStore {
       _appointmentsKey,
       jsonEncode(current.where((a) => a.token != token).map((a) => a.toJson()).toList()),
     );
+    sync?.itemRemoved(AccountItemKind.appointment, token);
   }
 
   /// Commandes retirées de « Mon espace » par le client (clé MyOrder.key)
@@ -412,6 +455,8 @@ class LocalStore {
     if (hidden.contains(key)) return;
     // Les plus anciennes sortent : la liste du serveur est plafonnée de toute façon
     await prefs.setStringList(_hiddenOrdersKey, [key, ...hidden].take(200).toList());
+    // Commande passée dans l'app : sa clé est son jeton (sans effet sinon)
+    sync?.itemRemoved(AccountItemKind.order, key);
   }
 
   Future<List<TrackedRequest>> trackedRequests() async {
@@ -448,6 +493,11 @@ class LocalStore {
     final next = [entry, ...current.where((r) => r.token != request.token)].take(_trackedMax).toList();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_trackedKey, jsonEncode(next.map((r) => r.toJson()).toList()));
+    // Suivi ouvert par l'utilisateur : les ordres des boutiques liées reviennent
+    // déjà par la liaison
+    if (previous == null && !entry.fromAccount) {
+      sync?.itemSaved(AccountItemKind.tracking, entry.token, entry.toJson());
+    }
     return entry;
   }
 
@@ -537,6 +587,122 @@ class LocalStore {
     final dismissed = prefs.getStringList(_dismissedKey) ?? [];
     await prefs.setStringList(_dismissedKey, [token, ...dismissed.where((t) => t != token)].take(200).toList());
     await prefs.setString(_trackedKey, jsonEncode(next.map((r) => r.toJson()).toList()));
+    sync?.itemRemoved(AccountItemKind.tracking, token);
     return next;
+  }
+
+  // ── Compte client : copie de « Mon espace » ─────────────────────────────
+
+  /// Tout ce que ce téléphone peut copier sur le compte (premier envoi après
+  /// la création du compte ou l'arrivée sur un compte existant)
+  Future<List<({AccountItemKind kind, String token, Map<String, Object?> meta})>> syncableItems() async {
+    return [
+      for (final o in await myOrders())
+        if (o.placedInApp && o.token != null) (kind: AccountItemKind.order, token: o.token!, meta: orderMeta(o)),
+      for (final r in await trackedRequests())
+        if (!r.fromAccount) (kind: AccountItemKind.tracking, token: r.token, meta: r.toJson()),
+      for (final a in await myAppointments()) (kind: AccountItemKind.appointment, token: a.token, meta: a.toJson()),
+    ];
+  }
+
+  /// Ajoute les éléments du compte absents de ce téléphone (nouveau téléphone,
+  /// autre téléphone du compte), sans les renvoyer au compte. Les éléments
+  /// déjà présents gardent leur état local. Renvoie le nombre d'ajouts.
+  Future<int> restoreAccountItems(List<AccountItem> items) async {
+    final prefs = await SharedPreferences.getInstance();
+    var added = 0;
+
+    final orders = await myOrders();
+    final orderKeys = orders.map((o) => o.key).toSet();
+    final hidden = await hiddenOrders();
+    final newOrders = <MyOrder>[];
+    final trackings = await trackedRequests();
+    final trackingTokens = trackings.map((t) => t.token).toSet();
+    final dismissed = {...?prefs.getStringList(_dismissedKey)};
+    final newTrackings = <TrackedRequest>[];
+    final appointments = await myAppointments();
+    final appointmentTokens = appointments.map((a) => a.token).toSet();
+    final newAppointments = <Appointment>[];
+
+    for (final item in items) {
+      try {
+        switch (item.kind) {
+          case AccountItemKind.order:
+            if (orderKeys.contains(item.token) || hidden.contains(item.token)) continue;
+            newOrders.add(MyOrder.fromJson(item.meta));
+          case AccountItemKind.tracking:
+            if (trackingTokens.contains(item.token) || dismissed.contains(item.token)) continue;
+            final request = TrackedRequest.fromJson(item.meta);
+            // Toujours un suivi « utilisateur » : la liaison n'y est pour rien
+            newTrackings.add(TrackedRequest(
+              token: item.token,
+              businessName: request.businessName,
+              label: request.label,
+              createdAt: request.createdAt,
+            ));
+          case AccountItemKind.appointment:
+            if (appointmentTokens.contains(item.token)) continue;
+            newAppointments.add(Appointment.fromJson(item.meta));
+        }
+      } catch (_) {
+        // meta illisible (version plus récente de l'app) : élément ignoré
+      }
+    }
+
+    int byDateDesc(DateTime a, DateTime b) => b.compareTo(a);
+    if (newOrders.isNotEmpty) {
+      final next = [...orders, ...newOrders]..sort((a, b) => byDateDesc(a.createdAt, b.createdAt));
+      await prefs.setString(_myOrdersKey, jsonEncode(next.take(_myOrdersMax).map((o) => o.toJson()).toList()));
+      added += newOrders.length;
+    }
+    if (newTrackings.isNotEmpty) {
+      final next = [...trackings, ...newTrackings]..sort((a, b) => byDateDesc(a.createdAt, b.createdAt));
+      await prefs.setString(_trackedKey, jsonEncode(next.take(_trackedMax).map((r) => r.toJson()).toList()));
+      added += newTrackings.length;
+    }
+    if (newAppointments.isNotEmpty) {
+      final next = [...appointments, ...newAppointments]..sort((a, b) => byDateDesc(a.createdAt, b.createdAt));
+      await prefs.setString(_appointmentsKey, jsonEncode(next.take(30).map((a) => a.toJson()).toList()));
+      added += newAppointments.length;
+    }
+    return added;
+  }
+
+  /// Efface de ce téléphone ce qui appartient au client (déconnexion,
+  /// suppression du compte) : coordonnées, commandes, suivis, rendez-vous.
+  /// Les boutiques visitées, les favoris et les boutiques bloquées restent : ils
+  /// concernent le téléphone, pas le compte.
+  /// [keepTokens] : commandes, suivis et rendez-vous à garder (jamais arrivés
+  /// sur le compte : ils n'existent que sur ce téléphone).
+  Future<void> clearAccountData({Set<String> keepTokens = const {}}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final orders = keepTokens.isEmpty
+        ? const <MyOrder>[]
+        : (await myOrders()).where((o) => o.placedInApp && keepTokens.contains(o.token)).toList();
+    final trackings = keepTokens.isEmpty
+        ? const <TrackedRequest>[]
+        : (await trackedRequests()).where((r) => !r.fromAccount && keepTokens.contains(r.token)).toList();
+    final appointments = keepTokens.isEmpty
+        ? const <Appointment>[]
+        : (await myAppointments()).where((a) => keepTokens.contains(a.token)).toList();
+    for (final key in [
+      _customerKey,
+      _myOrdersKey,
+      _hiddenOrdersKey,
+      _trackedKey,
+      _dismissedKey,
+      _appointmentsKey,
+    ]) {
+      await prefs.remove(key);
+    }
+    if (orders.isNotEmpty) {
+      await prefs.setString(_myOrdersKey, jsonEncode(orders.map((o) => o.toJson()).toList()));
+    }
+    if (trackings.isNotEmpty) {
+      await prefs.setString(_trackedKey, jsonEncode(trackings.map((r) => r.toJson()).toList()));
+    }
+    if (appointments.isNotEmpty) {
+      await prefs.setString(_appointmentsKey, jsonEncode(appointments.map((a) => a.toJson()).toList()));
+    }
   }
 }

@@ -72,6 +72,9 @@ class PushService {
 
       FirebaseMessaging.onMessage.listen((message) {
         if (message.data['kind'] == 'test') lastTestReceived.value = DateTime.now();
+        // Ce téléphone vient d'être déconnecté de son compte (récupération sur un
+        // autre téléphone) : l'avis s'affiche tout de suite, pas au prochain appel
+        if (message.data['kind'] == 'signed_out') unawaited(ClientAccount.instance.checkConnection());
         _showInApp(message);
         // App ouverte : la notification est vue, pas de pastille
         unawaited(clearBadge());
@@ -228,6 +231,19 @@ class PushService {
       if (token != null) await _repository.clearPushBadge(token);
     } catch (error) {
       debugPrint('Compteur de notifications non remis à zéro : $error');
+    }
+  }
+
+  /// Réabonne ce téléphone à tout « Mon espace » (éléments récupérés du compte
+  /// client), sans demander la permission : rien si elle n'est pas accordée.
+  Future<void> refreshSubscriptions() async {
+    if (!_ready) return;
+    try {
+      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      if (!_isAuthorized(settings.authorizationStatus)) return;
+      await _registerAllTracked();
+    } catch (error) {
+      debugPrint('Réabonnement des notifications impossible : $error');
     }
   }
 

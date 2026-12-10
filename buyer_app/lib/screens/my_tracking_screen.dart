@@ -98,6 +98,10 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     // Fidélité à part : une erreur ici ne doit pas masquer les commandes
     unawaited(_loadLoyalty());
     try {
+      // « Mon espace » du compte (autre téléphone, réinstallation) : ce qui manque
+      // ici est ajouté avant d'afficher, puis réabonné aux notifications
+      final restored = await ClientAccount.instance.syncItems().catchError((Object _) => 0);
+      if (restored > 0) unawaited(PushService.instance.refreshSubscriptions());
       final results = await Future.wait([
         ClientAccount.instance.overview(),
         ClientAccount.instance.purchases(),
@@ -105,10 +109,12 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
       final purchases = results[1] as List<MyOrder>;
       final synced = await widget.store.trackedRequests();
       final freshLocal = await widget.store.myOrders();
+      final appointments = await widget.store.myAppointments();
       if (!mounted) return;
       setState(() {
         _requests = synced;
         _orders = mergeMyOrders(freshLocal, purchases, hidden: hidden);
+        _appointments = appointments;
       });
     } catch (_) {
       // Hors ligne : les listes du téléphone restent affichées

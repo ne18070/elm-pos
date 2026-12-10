@@ -19,5 +19,7 @@ export function GET() {
         },
       ],
     },
+    // Clés d'accès (passkeys) du compte client (lib/client-passkey.ts)
+    webcredentials: { apps: [appID] },
   });
 }

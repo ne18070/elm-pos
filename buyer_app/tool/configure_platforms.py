@@ -20,6 +20,9 @@ APP_NAME = 'ELM Boutique'
 
 # Liens profonds (Universal Links / App Links) — garder aligné avec renderer/lib/mobile-app.ts
 LINK_HOSTS = ['www.elm-app.click', 'elm-app.click']
+# Domaine des clés d'accès du compte client (relying party WebAuthn) : l'hôte
+# principal du site, celui qui sert /.well-known sans redirection
+PASSKEY_RP_ID = 'www.elm-app.click'
 LINK_PATH_PREFIXES = ['/boutique/', '/services/', '/track/']
 
 # Notifications push iOS : seulement quand l'App ID et le profil de provisioning ont la
@@ -275,8 +278,12 @@ def configure_ios() -> None:
     # Universal Links : nécessite la capability « Associated Domains » sur l'App ID
     # et un profil de provisioning régénéré après l'avoir activée.
     # Push (IOS_PUSH_ENABLED=true) : idem avec la capability « Push Notifications ».
+    # webcredentials : clés d'accès (passkeys) du compte client, rattachées à
+    # PASSKEY_RP_ID (même valeur que CLIENT_PASSKEY_RP_ID côté web) ; le fichier
+    # apple-app-site-association du site déclare l'app pour ce domaine.
     entitlement_values = {
-        'com.apple.developer.associated-domains': [f'applinks:{host}' for host in LINK_HOSTS],
+        'com.apple.developer.associated-domains': [f'applinks:{host}' for host in LINK_HOSTS]
+        + [f'webcredentials:{PASSKEY_RP_ID}'],
     }
     if IOS_PUSH_ENABLED:
         entitlement_values['aps-environment'] = 'production'

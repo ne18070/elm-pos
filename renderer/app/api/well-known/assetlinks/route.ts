@@ -21,7 +21,9 @@ export function GET() {
 
   return NextResponse.json([
     {
-      relation: ['delegate_permission/common.handle_all_urls'],
+      // get_login_creds : l'app peut utiliser les clés d'accès (passkeys) du
+      // compte client rattachées à ce domaine (lib/client-passkey.ts)
+      relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
       target: {
         namespace: 'android_app',
         package_name: MOBILE_APP_BUNDLE_ID,
