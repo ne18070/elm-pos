@@ -70,12 +70,7 @@ class _DemoClientAccount extends ClientAccount {
   Future<void> updatePushToken(String fcmToken, String platform) async {}
 
   @override
-  Future<PairingCode> pairingCode() async =>
-      PairingCode(code: 'K7MQ3XPA', expiresAt: DateTime.now().add(const Duration(minutes: 9, seconds: 42)));
-
-  @override
-  Future<({Set<String> ids, bool codeUsed})> linkIds() async =>
-      (ids: {'demo-link-1', 'demo-link-2'}, codeUsed: false);
+  Future<Set<String>> linkIds() async => {'demo-link-1', 'demo-link-2'};
 
   @override
   Future<ClientOverview> overview() async {

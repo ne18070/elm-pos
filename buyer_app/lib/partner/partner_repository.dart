@@ -32,17 +32,6 @@ class PartnerActionError implements Exception {
 class PartnerRepository {
   PartnerRepository(this._db);
 
-  /// Les RPC du code client renvoient leurs refus au lieu de les lever : une
-  /// exception annulerait le compteur anti force brute côté serveur.
-  static Map<String, dynamic> _checked(dynamic data) {
-    final map = Map<String, dynamic>.from(data as Map);
-    final code = map['error'];
-    if (code != null) {
-      throw PartnerActionError('$code', '${map['message'] ?? 'Action refusée.'}');
-    }
-    return map;
-  }
-
   final SupabaseClient _db;
 
   static const _productColumns =
@@ -260,71 +249,6 @@ class PartnerRepository {
           fileOptions: FileOptions(upsert: true, contentType: ext == 'png' ? 'image/png' : 'image/jpeg'),
         );
     return _db.storage.from('product-images').getPublicUrl(path);
-  }
-
-  // ── Code client scanné au comptoir (migration 178) ─────────────────────────
-
-  /// Code scanné ou saisi → client déclaré et ordres ouverts avec son numéro.
-  Future<ScannedClient> resolveClientCode(String businessId, String code) async {
-    final data = await _db.rpc('partner_resolve_client_code', params: {'p_business_id': businessId, 'p_code': code});
-    return ScannedClient.fromJson(code, _checked(data));
-  }
-
-  /// Code d'invitation à lier l'app à distance, pour [phone] (migration 191). Il
-  /// est ensuite envoyé à ce numéro (WhatsApp, SMS) ou dicté — jamais de lien.
-  Future<ClientInvite> createClientInvite(String businessId, String phone, {String? name}) async {
-    final data = await _db.rpc('partner_create_client_invite', params: {
-      'p_business_id': businessId,
-      'p_phone': phone,
-      'p_name': name,
-    });
-    return ClientInvite.fromJson(Map<String, dynamic>.from(data as Map));
-  }
-
-  /// Ordres ouverts par numéro d'OT, nom, téléphone ou référence.
-  Future<List<OpenServiceOrder>> searchServiceOrders(String businessId, String query) async {
-    final data = await _db.rpc('partner_search_service_orders', params: {'p_business_id': businessId, 'p_query': query});
-    return (data as List).whereType<Map>().map((e) => OpenServiceOrder.fromJson(Map<String, dynamic>.from(e))).toList();
-  }
-
-  /// Lie l'app du client à (boutique, [phone]). [fixOrderIds] : ordres dont le
-  /// numéro est corrigé en [phone]. [identityChecked] : le technicien confirme avoir
-  /// vérifié l'identité du client — toujours exigé par le serveur (un ordre ouvert
-  /// à ce numéro ne prouve rien, le numéro est déclaré). Envoie ensuite la
-  /// notification « App liée ».
-  Future<ClientLinkResult> linkClientApp(
-    String businessId,
-    String code,
-    String phone, {
-    List<String> fixOrderIds = const [],
-    bool identityChecked = false,
-  }) async {
-    final data = await _db.rpc('partner_link_client_app', params: {
-      'p_business_id': businessId,
-      'p_code': code,
-      'p_phone': phone,
-      'p_fix_order_ids': fixOrderIds,
-      'p_identity_checked': identityChecked,
-    });
-    final result = ClientLinkResult.fromJson(_checked(data));
-    await _notifyLinked(result.linkId);
-    return result;
-  }
-
-  Future<void> _notifyLinked(String linkId) async {
-    final token = _db.auth.currentSession?.accessToken;
-    if (token == null) return;
-    try {
-      await http
-          .post(
-            Uri.parse('${AppConfig.siteUrl}/api/client-app/linked'),
-            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'linkId': linkId}),
-          )
-          .timeout(const Duration(seconds: 10));
-    } catch (_) {
-      // La liaison est faite ; seule la notification de confirmation manque
-    }
   }
 
   // ── Catégories ──────────────────────────────────────────────────────────

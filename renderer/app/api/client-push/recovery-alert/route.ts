@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
  * - `account_recovery` ({ recoveryId }) : un autre téléphone récupère le compte
  *   par SMS. Si ce n'est pas le client (carte SIM détournée, numéro réattribué),
  *   il a le délai de sécurité (24 h ou 72 h) pour l'annuler depuis l'app
- *   (« Mon code client », lien /mon-compte).
+ *   (« Mon compte client », lien /mon-compte).
  * - `phone_reassigned` ({ accountIds }) : le numéro de ces comptes a été vérifié
  *   par SMS sur un autre compte ; leurs liaisons boutique sur ce numéro sont
  *   déliées (l'ancien titulaire d'un numéro réattribué ne reçoit plus les

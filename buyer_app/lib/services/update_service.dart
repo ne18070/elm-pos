@@ -36,6 +36,44 @@ class UpdateService {
   static DateTime? _lastCheck;
   static bool _busy = false;
 
+  /// Mise à jour trouvée par la dernière vérification, même reportée par
+  /// « Plus tard » : affichée en bannière dans les menus latéraux (UpdateBanner)
+  /// jusqu'à son installation. Null = à jour ou inconnu (iOS, hors ligne).
+  static final ValueNotifier<AvailableUpdate?> available = ValueNotifier(null);
+
+  /// Bouton « Mettre à jour » / « Redémarrer » de la bannière
+  static Future<void> installAvailable(BuildContext context) async {
+    final update = available.value;
+    if (update == null || _busy) return;
+    _busy = true;
+    try {
+      switch (update.kind) {
+        case UpdateKind.apk:
+          await _install(context, update._release!, mandatory: false);
+        case UpdateKind.playReady:
+          await InAppUpdate.completeFlexibleUpdate();
+        case UpdateKind.play:
+          final info = await InAppUpdate.checkForUpdate();
+          if (info.installStatus == InstallStatus.downloaded) {
+            await InAppUpdate.completeFlexibleUpdate();
+          } else if (info.updateAvailability != UpdateAvailability.updateAvailable) {
+            available.value = null;
+          } else if (info.flexibleUpdateAllowed) {
+            if (await InAppUpdate.startFlexibleUpdate() == AppUpdateResult.success) {
+              available.value = const AvailableUpdate._(UpdateKind.playReady);
+              if (context.mounted) await _promptRestart(context);
+            }
+          } else if (info.immediateUpdateAllowed) {
+            await InAppUpdate.performImmediateUpdate();
+          }
+      }
+    } catch (error) {
+      debugPrint('Mise à jour impossible : $error');
+    } finally {
+      _busy = false;
+    }
+  }
+
   static Future<void> checkForUpdate(BuildContext context) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || _busy) return;
     final now = DateTime.now();
@@ -53,7 +91,11 @@ class UpdateService {
       final current = package.version;
       // Version X.Y.Z et non numéro de build : les APK par architecture (--split-per-abi)
       // ont un versionCode préfixé (arm64 : 2000 + build), différent de latest.json.
-      if (compareVersions(release.version, current) <= 0) return;
+      if (compareVersions(release.version, current) <= 0) {
+        available.value = null;
+        return;
+      }
+      available.value = AvailableUpdate._(UpdateKind.apk, release);
       final mandatory = release.minVersion != null && compareVersions(current, release.minVersion!) < 0;
 
       final prefs = await SharedPreferences.getInstance();
@@ -125,6 +167,7 @@ class UpdateService {
   static Future<void> _checkPlay(BuildContext context, String current) async {
     final info = await InAppUpdate.checkForUpdate();
     if (info.installStatus == InstallStatus.downloaded) {
+      available.value = const AvailableUpdate._(UpdateKind.playReady);
       if (context.mounted) await _promptRestart(context);
       return;
     }
@@ -133,7 +176,11 @@ class UpdateService {
       if (info.immediateUpdateAllowed) await InAppUpdate.performImmediateUpdate();
       return;
     }
-    if (info.updateAvailability != UpdateAvailability.updateAvailable) return;
+    if (info.updateAvailability != UpdateAvailability.updateAvailable) {
+      available.value = null;
+      return;
+    }
+    available.value = const AvailableUpdate._(UpdateKind.play);
 
     String? minVersion;
     try {
@@ -160,6 +207,7 @@ class UpdateService {
     }
     final result = await InAppUpdate.startFlexibleUpdate();
     if (result == AppUpdateResult.success) {
+      available.value = const AvailableUpdate._(UpdateKind.playReady);
       if (context.mounted) await _promptRestart(context);
     } else if (result == AppUpdateResult.userDeniedUpdate) {
       await prefs.setString(_remindVersionKey, versionKey);
@@ -247,6 +295,23 @@ class UpdateService {
         return false;
     }
   }
+}
+
+/// apk = APK du site à télécharger ; play = proposée par Google Play ;
+/// playReady = téléchargée par Play, appliquée au redémarrage
+enum UpdateKind { apk, play, playReady }
+
+class AvailableUpdate {
+  const AvailableUpdate._(this.kind, [this._release]);
+
+  final UpdateKind kind;
+  final _Release? _release;
+
+  /// « 1.4.0 » (APK du site) ; null pour Play, qui ne donne que le numéro de build
+  String? get version => _release?.version;
+
+  /// « 32 Mo » si latest.json le donne
+  String? get sizeLabel => _release?.sizeLabel;
 }
 
 /// Architecture du téléphone, lue dans Platform.version (« … on "android_arm64" ») :

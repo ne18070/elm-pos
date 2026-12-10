@@ -647,29 +647,6 @@ export async function hasClientApp(serviceOrderId: string): Promise<boolean | nu
 }
 
 /**
- * Code d'invitation à lier l'app ELM Boutique à distance (migration 191) pour le
- * numéro de l'OT : le client qui ne peut pas venir montrer son code au comptoir le
- * saisit dans l'app (« Mon code client › J'ai un code boutique »). Jamais de lien.
- * Owner / admin / manager seulement (vérifié en base). 8 caractères, 7 jours,
- * usage unique.
- */
-export async function createClientAppInvite(
-  businessId: string,
-  phone: string,
-  name?: string | null,
-): Promise<string> {
-  const { data, error } = await supabase.rpc('partner_create_client_invite', {
-    p_business_id: businessId,
-    p_phone: phone,
-    p_name: name ?? undefined,
-  });
-  if (error) throw new Error(error.message.replace(/^ACCES_REFUSE:\s*/, ''));
-  const code = (data as { code?: string } | null)?.code;
-  if (!code) throw new Error('Invitation indisponible');
-  return code;
-}
-
-/**
  * Un lien de suivi valide existe-t-il pour cet OT (envoyé par WhatsApp/SMS ou
  * créé par une demande publique) ? Les jetons créés automatiquement pour une app
  * liée (auto_created) ne comptent pas : ils n'ont jamais été envoyés au client.

@@ -9,6 +9,46 @@ import '../data/client_account.dart';
 import '../services/push_service.dart';
 import 'sms_code_screen.dart';
 
+/// Issue de la vérification du numéro par SMS (« Vérifier mon numéro »)
+enum PhoneVerifyResult { verified, inUse }
+
+/// Vérifie le numéro du compte avec le code reçu. Numéro déjà vérifié sur un
+/// autre compte utilisé récemment (`phone_in_use`, migration 201) :
+/// [PhoneVerifyResult.inUse], pour proposer de rejoindre ce compte
+/// ([confirmJoinPhoneInUse]) ; les autres refus remontent à [SmsCodeScreen].
+Future<PhoneVerifyResult> verifyAccountPhone(String code) async {
+  try {
+    await ClientAccount.instance.verifyPhone(code);
+    return PhoneVerifyResult.verified;
+  } on ClientCodeException catch (e) {
+    if (e.phoneInUse) return PhoneVerifyResult.inUse;
+    rethrow;
+  }
+}
+
+/// Le numéro appartient déjà à un compte ELM utilisé sur un autre téléphone :
+/// ce téléphone doit rejoindre ce compte (« J'ai déjà un compte »), pas en
+/// garder un second. Renvoie true si le client accepte d'ouvrir cet écran.
+Future<bool> confirmJoinPhoneInUse(BuildContext context, String phone) async {
+  final join = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Ce numéro a déjà un compte'),
+      content: Text(
+        'Le $phone est déjà vérifié sur un compte ELM utilisé sur un autre téléphone. '
+        'Rejoignez ce compte : vous retrouvez vos boutiques et « Mon espace » sur ce téléphone.\n\n'
+        'Il vous faut le code affiché par l’autre téléphone (« Mon compte client › Ajouter un téléphone »), '
+        'votre code de secours, votre clé d’accès, ou à défaut un SMS.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annuler')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Rejoindre mon compte')),
+      ],
+    ),
+  );
+  return join == true;
+}
+
 /// « J'ai déjà un compte » (migration 199) : ce téléphone rejoint le compte
 /// client avec le code de TRANSFERT affiché par un autre téléphone du compte
 /// (8 caractères, 10 min) ou le code de SECOURS noté par le client
@@ -269,7 +309,7 @@ class _JoinAccountScreenState extends State<JoinAccountScreen> {
             ],
             const SizedBox(height: 8),
             Text(
-              'Sur votre ancien téléphone : « Mon code client › Ajouter un téléphone » affiche un code '
+              'Sur votre ancien téléphone : « Mon compte client › Ajouter un téléphone » affiche un code '
               'de 8 caractères. Ancien téléphone perdu : saisissez votre code de secours.',
               style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),

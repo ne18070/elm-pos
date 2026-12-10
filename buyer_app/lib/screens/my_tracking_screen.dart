@@ -282,7 +282,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           title: const Text('Mon espace'),
           actions: [
             IconButton(
-              tooltip: 'Mon code client',
+              tooltip: 'Mon compte client',
               icon: const Icon(Icons.qr_code_2_rounded),
               onPressed: _openClientAccount,
             ),
@@ -330,8 +330,8 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           if (!hasAccount)
             _ClientCodeBanner(
               title: 'Retrouvez aussi vos achats en boutique',
-              body: 'Créez votre code client et montrez-le au comptoir : vos achats et commandes '
-                  'de cette boutique arriveront ici.',
+              body: 'Créez votre compte client et vérifiez votre numéro : vos boutiques sont liées dès votre '
+                  'première commande, et leurs achats arrivent ici.',
               onOpen: _openClientAccount,
             ),
           if (orders.isEmpty)
@@ -391,8 +391,8 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           if (!hasAccount)
             _ClientCodeBanner(
               title: 'Suivez vos réparations et services',
-              body: 'Créez votre code client et montrez-le au comptoir : vous serez prévenu ici à chaque étape, '
-                  'sans avoir à appeler.',
+              body: 'Créez votre compte client et vérifiez votre numéro : vos boutiques sont liées dès votre '
+                  'première commande, et vous êtes prévenu ici à chaque étape.',
               onOpen: _openClientAccount,
             ),
           if (requests.isEmpty && _appointments.isEmpty)
@@ -437,7 +437,7 @@ extension on _MyTrackingScreenState {
           if (!hasAccount)
             _ClientCodeBanner(
               title: 'Cumulez des points chez vos boutiques',
-              body: 'Créez votre code client et montrez-le au comptoir : vos points de fidélité '
+              body: 'Créez votre compte client et vérifiez votre numéro : vos points de fidélité '
                   's’affichent ici, avec ce qu’il vous manque pour en profiter.',
               onOpen: _openClientAccount,
             ),

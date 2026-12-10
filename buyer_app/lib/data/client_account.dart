@@ -11,6 +11,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../models/loyalty.dart';
 import '../models/my_order.dart';
+import '../partner/partner_session.dart';
 import 'local_store.dart';
 
 /// Compte client de cette installation (migration 178), sans mot de passe ni OTP.
@@ -87,6 +88,18 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     notifyListeners();
   }
 
+  /// Espace partenaire connecté sur ce téléphone : pas de compte client (ni
+  /// création, ni reprise d'un compte existant). Un téléphone est soit celui
+  /// d'une boutique, soit celui d'un client.
+  static Future<void> assertNoPartnerSession() async {
+    if (await PartnerSession.hasSavedSession()) {
+      throw const ClientCodeException(
+        'L’espace partenaire est connecté sur ce téléphone. Déconnectez-vous de l’espace partenaire '
+        'pour utiliser un compte client.',
+      );
+    }
+  }
+
   Future<String> _secret() async {
     final prefs = await SharedPreferences.getInstance();
     final existing = prefs.getString(_secretKey);
@@ -118,6 +131,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     // Compte déjà là (profil, jeton) : le serveur ne doit PAS en créer un autre
     // si ce téléphone a été déconnecté entre-temps
     final create = _profile == null;
+    if (create) await assertNoPartnerSession();
     final params = <String, dynamic>{
       'p_secret': await _secret(),
       'p_name': name.trim(),
@@ -206,7 +220,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
 
   /// Le serveur a déconnecté ce téléphone : plus de notifications, données du
   /// client effacées du téléphone (elles restent sur le compte et reviennent à
-  /// la reconnexion), avis gardé pour l'écran « Mon code client ».
+  /// la reconnexion), avis gardé pour l'écran « Mon compte client ».
   Future<ClientCodeException> _onDisconnected() async {
     final prefs = await SharedPreferences.getInstance();
     final fcm = _fcmToken ?? prefs.getString(_sentTokenKey);
@@ -254,30 +268,11 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     notifyListeners();
   }
 
-  /// Code client à montrer au comptoir (valable 10 minutes).
-  Future<PairingCode> pairingCode() async {
-    final data = await _call('client_app_pairing_code');
-    return PairingCode.fromJson(Map<String, dynamic>.from(data as Map));
-  }
-
-  /// Code donné par une boutique (« J'ai un code boutique », migration 191) :
-  /// boutique et 4 derniers chiffres du numéro invité, lisibles sans compte.
-  /// Code refusé (inconnu, utilisé, expiré, trop d'essais) : [ClientCodeException].
-  Future<ClientInviteInfo> inviteInfo(String code) async {
-    final data = await _db.rpc('client_app_invite_info', params: {'p_code': code});
-    return ClientInviteInfo.fromJson(_checked(data));
-  }
-
-  /// Accepte le code : la boutique est liée à ce téléphone, pour le numéro que
-  /// la boutique a enregistré. Le compte doit exister (register avant).
-  Future<AcceptedInvite> acceptInvite(String code) async {
-    final data = await _call('client_app_accept_invite', {'p_code': code});
-    return AcceptedInvite.fromJson(_checked(data));
-  }
-
   static Map<String, dynamic> _checked(dynamic data) {
     final map = Map<String, dynamic>.from(data as Map);
-    if (map['error'] != null) throw ClientCodeException('${map['message'] ?? 'Code refusé.'}');
+    if (map['error'] != null) {
+      throw ClientCodeException('${map['message'] ?? 'Code refusé.'}', code: '${map['error']}');
+    }
     return map;
   }
 
@@ -412,6 +407,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// téléphone peut être neuf ou avoir déjà son compte (fusionné s'il en était
   /// le seul téléphone). Code refusé : [ClientCodeException].
   Future<void> joinAccount(String code, {String? fcmToken, String? platform}) async {
+    await assertNoPartnerSession();
     if (fcmToken != null) {
       _fcmToken = fcmToken;
       _platform = platform ?? _platform;
@@ -519,6 +515,27 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     return 'SMS indisponible pour le moment. Réessayez plus tard.';
   }
 
+  /// Commande, demande de service ou de rendez-vous passée avec le numéro
+  /// vérifié du compte : la boutique est liée au compte (migration 202), sans
+  /// scan ni code. Renvoie le nom de la boutique si la liaison vient d'être
+  /// créée ; null sinon (déjà liée, déliée par le client, numéro non vérifié ou
+  /// différent, hors ligne…), sans jamais lever.
+  Future<String?> linkAfterRequest(LinkSource kind, String token) async {
+    if (_profile == null) return null;
+    try {
+      final data = await _call('client_app_link_after_request', {'p_kind': kind.name, 'p_token': token});
+      if (data is Map && data['new'] == true) {
+        notifyListeners();
+        return data['business_name'] as String?;
+      }
+    } catch (error) {
+      debugPrint('Liaison après demande impossible : $error');
+    }
+    return null;
+  }
+
+  Future<String?> linkAfterOrder(String orderToken) => linkAfterRequest(LinkSource.order, orderToken);
+
   /// Prouve le numéro du compte avec le code reçu par SMS
   Future<void> verifyPhone(String code) async {
     final profile = _profile;
@@ -534,6 +551,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// Récupère le compte dont ce numéro est vérifié. Renvoie null si c'est fait,
   /// sinon le délai de sécurité restant (un autre téléphone du compte est actif).
   Future<Duration?> recoverBySms(String phone, String code, {String? fcmToken, String? platform}) async {
+    await assertNoPartnerSession();
     if (fcmToken != null) {
       _fcmToken = fcmToken;
       _platform = platform ?? _platform;
@@ -573,6 +591,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
 
   /// Délai écoulé : ce téléphone rejoint le compte (les autres sont déconnectés)
   Future<void> completeRecovery() async {
+    await assertNoPartnerSession();
     final data = await _db.rpc('client_app_complete_recovery', params: {'p_secret': await _secret()});
     await _adoptAccount(_checked(data), _fcmToken);
   }
@@ -675,6 +694,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// Ce téléphone rejoint le compte de la clé d'accès choisie (proposée par le
   /// gestionnaire du téléphone, ou scannée depuis l'ancien téléphone).
   Future<void> joinWithPasskey({String? fcmToken, String? platform}) async {
+    await assertNoPartnerSession();
     if (fcmToken != null) {
       _fcmToken = fcmToken;
       _platform = platform ?? _platform;
@@ -822,16 +842,12 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     });
   }
 
-  /// Identifiants des boutiques liées et état du code (appel léger, pour voir
-  /// arriver une liaison). [codeUsed] : le code a servi (liaison ou re-liaison
-  /// d'une boutique déjà liée) et n'est plus valable.
-  Future<({Set<String> ids, bool codeUsed})> linkIds() async {
+  /// Identifiants des boutiques liées (appel léger, pour voir arriver une
+  /// liaison créée par une commande, migration 202)
+  Future<Set<String>> linkIds() async {
     final data = await _call('client_app_link_ids');
     final map = data is Map ? data : const {};
-    return (
-      ids: {for (final id in (map['ids'] as List? ?? [])) '$id'},
-      codeUsed: map['code_used'] == true,
-    );
+    return {for (final id in (map['ids'] as List? ?? [])) '$id'};
   }
 
   /// Délie une boutique : ses ordres ne sont plus notifiés (le serveur ne trouve
@@ -865,6 +881,13 @@ String? e164Phone(String phone) {
   if (digits.length == 9 && RegExp(r'^[37]').hasMatch(digits)) digits = '221$digits';
   return digits.length < 8 ? null : '+$digits';
 }
+
+/// Ce qui vient d'être passé dans l'app et lie la boutique (migration 202) :
+/// commande de la vitrine, demande de service (jeton de suivi), rendez-vous
+/// Ce qui a déclenché la liaison automatique (migrations 202 et 203) :
+/// commande, demande de service ou de rendez-vous passée dans l'app, ou lien de
+/// suivi /track d'un ordre de travail créé au comptoir (jusqu'à 30 jours)
+enum LinkSource { order, service, appointment, tracking }
 
 /// Numéro du compte vu par le serveur (migration 201)
 class PhoneStatus {
@@ -949,10 +972,7 @@ class PairingCode {
   final String code;
   final DateTime expiresAt;
 
-  /// Contenu du QR, reconnu par le scanner de l'espace partenaire
-  String get qrData => 'elm-client:$code';
-
-  /// « ABCD-EFGH » : plus facile à dicter si le scan échoue
+  /// « ABCD-EFGH » : plus facile à lire et à recopier
   String get display => code.length == 8 ? '${code.substring(0, 4)}-${code.substring(4)}' : code;
 }
 
@@ -1072,53 +1092,19 @@ class ClientOverview {
 
 /// Code refusé par le serveur : message à afficher tel quel
 class ClientCodeException implements Exception {
-  const ClientCodeException(this.message);
+  const ClientCodeException(this.message, {this.code});
 
   final String message;
+
+  /// Code d'erreur du serveur (`phone_in_use`, `under_watch`…), null si l'erreur
+  /// vient de l'app
+  final String? code;
+
+  /// Numéro déjà vérifié sur un autre compte utilisé récemment (migration 201) :
+  /// ce téléphone doit rejoindre ce compte au lieu d'en garder un second
+  bool get phoneInUse => code == 'phone_in_use';
 
   @override
   String toString() => message;
 }
 
-/// Code d'invitation d'une boutique, pour lier l'app à distance (migration 191)
-class ClientInviteInfo {
-  const ClientInviteInfo({
-    required this.businessId,
-    required this.businessName,
-    this.logoUrl,
-    this.clientName,
-    this.phoneHint,
-  });
-
-  factory ClientInviteInfo.fromJson(Map<String, dynamic> json) => ClientInviteInfo(
-        businessId: '${json['business_id']}',
-        businessName: '${json['business_name'] ?? ''}',
-        logoUrl: json['logo_url'] as String?,
-        clientName: json['client_name'] as String?,
-        phoneHint: json['phone_hint'] as String?,
-      );
-
-  final String businessId;
-  final String businessName;
-  final String? logoUrl;
-
-  /// Nom saisi par la boutique (pré-remplit la création du compte)
-  final String? clientName;
-
-  /// 4 derniers chiffres du numéro invité (le numéro complet n'est pas révélé)
-  final String? phoneHint;
-}
-
-class AcceptedInvite {
-  const AcceptedInvite({required this.businessId, required this.businessName, required this.openOrders});
-
-  factory AcceptedInvite.fromJson(Map<String, dynamic> json) => AcceptedInvite(
-        businessId: '${json['business_id']}',
-        businessName: '${json['business_name'] ?? ''}',
-        openOrders: json['open_orders'] is num ? (json['open_orders'] as num).toInt() : 0,
-      );
-
-  final String businessId;
-  final String businessName;
-  final int openOrders;
-}

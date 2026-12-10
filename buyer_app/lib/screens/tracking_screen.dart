@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
+import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/tracking.dart';
 import '../services/push_service.dart';
@@ -37,6 +40,8 @@ class _TrackingScreenState extends State<TrackingScreen> {
   /// survivrait à une correction de ce numéro ou à une déliaison.
   bool _fromAccount = false;
 
+  bool _linkTried = false;
+
   @override
   void initState() {
     super.initState();
@@ -63,6 +68,13 @@ class _TrackingScreenState extends State<TrackingScreen> {
           _data = data;
           _fromAccount = entry.fromAccount;
         });
+      }
+      // Ordre créé au comptoir, lien reçu de la boutique : client au numéro
+      // vérifié → boutique liée (le serveur exige le même numéro, migration 203).
+      // Une fois par écran ; inutile pour un ordre déjà arrivé par une liaison.
+      if (!_linkTried && !entry.fromAccount) {
+        _linkTried = true;
+        unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.tracking, widget.token));
       }
     } on TrackingException catch (e) {
       if (mounted) setState(() => _error = e.message);

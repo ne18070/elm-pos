@@ -93,8 +93,8 @@ export function buildAppPosterHtml(o: AppPosterOptions): string {
   const steps = o.audience === 'service'
     ? [
         ['Scannez et installez', 'l’app ELM Boutique, gratuite'],
-        ['Ouvrez « Mon code client »', 'et indiquez votre numéro'],
-        ['Montrez-le au comptoir', 'une seule fois : c’est tout'],
+        ['Ouvrez « Mon compte client »', 'et vérifiez votre numéro'],
+        ['Faites votre demande', 'dans l’app : vous êtes prévenu à chaque étape'],
       ]
     : [
         ['Scannez et installez', 'l’app ELM Boutique, gratuite'],

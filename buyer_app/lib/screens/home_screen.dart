@@ -3,9 +3,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../config.dart';
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/directory.dart';
@@ -13,6 +11,7 @@ import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/client_drawer.dart';
 import '../widgets/contact_sheet.dart';
 import '../widgets/moderation.dart';
 import '../services/push_service.dart';
@@ -153,28 +152,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     await _loadBlocked();
   }
 
-  void _onMenu(String value) {
-    switch (value) {
-      case 'contact':
-        showContactSheet(context);
-      case 'client':
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => ClientAccountScreen(store: widget.store, repository: widget.repository),
-          ),
-        );
-      case 'partner':
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PartnerScreen()));
-      case 'terms':
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TermsScreen()));
-      case 'notifications':
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()));
-      case 'blocked':
-        _openBlocked();
-      case 'privacy':
-        launchUrl(Uri.parse(AppConfig.privacyUrl), mode: LaunchMode.externalApplication);
-    }
-  }
+  void _push(Widget screen) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+
+  void _openClientAccount({bool signOut = false}) => _push(
+        ClientAccountScreen(store: widget.store, repository: widget.repository, signOutOnOpen: signOut),
+      );
+
+  Widget _buildDrawer() => ClientDrawer(
+        onOpenTracking: _openMyTracking,
+        onOpenAccount: _openClientAccount,
+        onOpenPartner: () => _push(const PartnerScreen()),
+        onNotifications: () => _push(const NotificationsScreen()),
+        onBlocked: _openBlocked,
+        onContact: () => showContactSheet(context),
+        onTerms: () => _push(const TermsScreen()),
+        onSignOut: () => _openClientAccount(signOut: true),
+      );
 
   Future<void> _openMyTracking() async {
     await Navigator.of(context).push(
@@ -372,6 +366,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       // Icônes de la barre d'état en clair sur le bandeau marine
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
+        drawer: _buildDrawer(),
         body: Column(
           children: [
             // Bande marine sous la barre d'état, toujours visible au défilement
@@ -388,7 +383,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         onSearchChanged: _onSearchChanged,
                         onOpenTracking: _openMyTracking,
                         onOpenLink: _openLinkSheet,
-                        onMenu: _onMenu,
                       ),
                     ),
                     // Onglets épinglés : l'absorbeur indique aux pages la hauteur masquée
@@ -753,14 +747,12 @@ class _HomeHeader extends StatelessWidget {
     required this.onSearchChanged,
     required this.onOpenTracking,
     required this.onOpenLink,
-    required this.onMenu,
   });
 
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onOpenTracking;
   final VoidCallback onOpenLink;
-  final ValueChanged<String> onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -768,12 +760,20 @@ class _HomeHeader extends StatelessWidget {
     const onBand = Colors.white;
     return Container(
       color: _bandColor(theme),
-      padding: const EdgeInsets.fromLTRB(20, 4, 8, 20),
+      padding: const EdgeInsets.fromLTRB(4, 4, 8, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              // Menu latéral (compte, réglages, aide), comme dans l'espace partenaire
+              IconButton(
+                tooltip: 'Menu',
+                color: onBand,
+                icon: const Icon(Icons.menu_rounded),
+                onPressed: () => Scaffold.of(context).openDrawer(),
+              ),
+              const SizedBox(width: 2),
               Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(9)),
@@ -797,26 +797,11 @@ class _HomeHeader extends StatelessWidget {
                 icon: const Icon(Icons.link_rounded),
                 onPressed: onOpenLink,
               ),
-              PopupMenuButton<String>(
-                iconColor: onBand,
-                onSelected: onMenu,
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'client', child: Text('Mon code client')),
-                  PopupMenuItem(value: 'partner', child: Text('Espace partenaire')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'notifications', child: Text('Notifications')),
-                  PopupMenuItem(value: 'blocked', child: Text('Boutiques bloquées')),
-                  PopupMenuItem(value: 'terms', child: Text('Conditions d’utilisation')),
-                  PopupMenuItem(value: 'privacy', child: Text('Politique de confidentialité')),
-                  PopupMenuDivider(),
-                  PopupMenuItem(value: 'contact', child: Text('Nous contacter')),
-                ],
-              ),
             ],
           ),
           const SizedBox(height: 14),
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(left: 16, right: 12),
             child: TextField(
               controller: searchController,
               onChanged: onSearchChanged,

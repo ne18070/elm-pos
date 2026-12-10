@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart' show User;
 
 import '../config.dart';
 import '../widgets/common.dart';
+import '../widgets/drawer_items.dart';
+import '../widgets/update_banner.dart';
 import 'partner_models.dart';
 import 'partner_widgets.dart';
 
@@ -207,6 +209,7 @@ class PartnerDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 8),
                 children: [
+                  const UpdateBanner(),
                   if (showSetup)
                     PartnerSetupCard(
                       steps: setupSteps,
@@ -215,9 +218,9 @@ class PartnerDrawer extends StatelessWidget {
                     ),
 
                   // ── Compte ──
-                  const _GroupTitle('Compte'),
+                  const DrawerGroupTitle('Compte'),
                   if (businessCount > 1)
-                    _Item(
+                    DrawerItem(
                       icon: Icons.swap_horiz_rounded,
                       label: 'Changer de boutique',
                       onTap: _closeThen(context, onSwitchBusiness),
@@ -227,7 +230,7 @@ class PartnerDrawer extends StatelessWidget {
                       subscription: subscription,
                       onTap: canRenewInApp && onRenew != null ? _closeThen(context, onRenew!) : null,
                     ),
-                  _Item(
+                  DrawerItem(
                     icon: Icons.person_remove_outlined,
                     label: 'Supprimer mon compte',
                     color: scheme.error,
@@ -235,22 +238,22 @@ class PartnerDrawer extends StatelessWidget {
                   ),
 
                   // ── Paramètres ──
-                  const _GroupTitle('Paramètres'),
+                  const DrawerGroupTitle('Paramètres'),
                   if (b != null) ...[
-                    _Item(
+                    DrawerItem(
                       icon: Icons.storefront_outlined,
                       label: 'Ma boutique',
                       subtitle: 'Logo, coordonnées, lien à partager',
                       onTap: _closeThen(context, () => onOpenTarget(SetupTarget.shop)),
                     ),
-                    _Item(
+                    DrawerItem(
                       icon: Icons.star_outline_rounded,
                       label: 'Avis clients',
                       badge: unansweredReviews,
                       onTap: _closeThen(context, onOpenReviews),
                     ),
                   ],
-                  _Item(
+                  DrawerItem(
                     icon: Icons.notifications_outlined,
                     label: 'Notifications',
                     subtitle: 'Vérifier et tester sur ce téléphone',
@@ -258,18 +261,18 @@ class PartnerDrawer extends StatelessWidget {
                   ),
 
                   // ── Aide ──
-                  const _GroupTitle('Aide'),
-                  _Item(
+                  const DrawerGroupTitle('Aide'),
+                  DrawerItem(
                     icon: Icons.support_agent_outlined,
                     label: 'Nous contacter',
                     onTap: _closeThen(context, onContact),
                   ),
-                  _Item(
+                  DrawerItem(
                     icon: Icons.description_outlined,
                     label: 'Conditions d’utilisation',
                     onTap: () => openExternal(context, Uri.parse(AppConfig.termsUrl)),
                   ),
-                  _Item(
+                  DrawerItem(
                     icon: Icons.privacy_tip_outlined,
                     label: 'Confidentialité',
                     onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
@@ -281,12 +284,12 @@ class PartnerDrawer extends StatelessWidget {
             // ── Bas du menu, toujours visible ──
             const Divider(height: 1),
             if (onLeave != null)
-              _Item(
+              DrawerItem(
                 icon: Icons.arrow_back_rounded,
                 label: 'Retour à l’annuaire',
                 onTap: _closeThen(context, onLeave!),
               ),
-            _Item(
+            DrawerItem(
               icon: Icons.logout_rounded,
               label: 'Se déconnecter',
               color: scheme.error,
@@ -312,13 +315,7 @@ String partnerDisplayName(User? user) {
 }
 
 /// Initiales de l'avatar : « Awa Diop » → « AD », « moussa » → « M »
-String partnerInitials(String name) {
-  final parts = name.trim().split(RegExp(r'[\s._-]+')).where((p) => p.isNotEmpty).toList();
-  if (parts.isEmpty) return '?';
-  final first = parts.first.characters.first;
-  final second = parts.length > 1 ? parts[1].characters.first : '';
-  return (first + second).toUpperCase();
-}
+String partnerInitials(String name) => drawerInitials(name);
 
 class _Header extends StatelessWidget {
   const _Header({
@@ -507,58 +504,6 @@ class PartnerSetupCard extends StatelessWidget {
 
 // ─── Éléments ─────────────────────────────────────────────────────────────────
 
-class _GroupTitle extends StatelessWidget {
-  const _GroupTitle(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
-      child: Text(
-        text.toUpperCase(),
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          letterSpacing: 1.1,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
-class _Item extends StatelessWidget {
-  const _Item({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.subtitle,
-    this.color,
-    this.badge = 0,
-  });
-
-  final IconData icon;
-  final String label;
-  final String? subtitle;
-  final VoidCallback? onTap;
-  final Color? color;
-  final int badge;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-      leading: Icon(icon, color: color),
-      title: Text(label, style: color == null ? null : TextStyle(color: color)),
-      subtitle: subtitle == null ? null : Text(subtitle!),
-      trailing: badge > 0 ? Badge(label: Text(badge > 99 ? '99+' : '$badge')) : null,
-      onTap: onTap,
-    );
-  }
-}
-
 /// Résumé de l'abonnement, visible du seul propriétaire
 class _SubscriptionItem extends StatelessWidget {
   const _SubscriptionItem({required this.subscription, required this.onTap});
@@ -581,7 +526,7 @@ class _SubscriptionItem extends StatelessWidget {
       SubscriptionStatus.none => 'Aucun abonnement',
     };
     final subtitle = onTap == null ? '$summary · à gérer depuis ordinateur' : summary;
-    return _Item(
+    return DrawerItem(
       icon: Icons.workspace_premium_outlined,
       label: 'Abonnement',
       subtitle: subtitle,

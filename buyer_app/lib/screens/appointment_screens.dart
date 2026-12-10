@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
+import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/appointment.dart';
 import '../models/boutique.dart';
@@ -58,9 +59,11 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
   void initState() {
     super.initState();
     widget.store.customerDetails().then((saved) {
-      if (saved == null || !mounted) return;
-      if (_name.text.isEmpty) _name.text = saved.name;
-      if (_phone.text.isEmpty) _phone.text = saved.phone;
+      if (!mounted) return;
+      // Numéro du compte client d'abord : vérifié, il lie la boutique (migration 202)
+      final profile = ClientAccount.instance.profile;
+      if (_name.text.isEmpty) _name.text = saved?.name ?? profile?.name ?? '';
+      if (_phone.text.isEmpty) _phone.text = profile?.phone ?? saved?.phone ?? '';
     });
   }
 
@@ -117,6 +120,8 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       );
       // Prévenu de la réponse : permission demandée ici, au moment où elle a du sens
       unawaited(PushService.instance.subscribeAppointment(appointment.token));
+      // Numéro vérifié du compte : la boutique est liée dès cette demande
+      unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.appointment, appointment.token));
       if (!mounted) return;
       await Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(

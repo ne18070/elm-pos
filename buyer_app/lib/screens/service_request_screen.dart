@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
+import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
@@ -65,9 +68,11 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
 
   Future<void> _prefill() async {
     final saved = await widget.store.customerDetails();
-    if (saved == null || !mounted) return;
-    if (_name.text.isEmpty) _name.text = saved.name;
-    if (_phone.text.isEmpty) _phone.text = saved.phone;
+    if (!mounted) return;
+    // Numéro du compte client d'abord : vérifié, il lie la boutique (migration 202)
+    final profile = ClientAccount.instance.profile;
+    if (_name.text.isEmpty) _name.text = saved?.name ?? profile?.name ?? '';
+    if (_phone.text.isEmpty) _phone.text = profile?.phone ?? saved?.phone ?? '';
   }
 
   String? _optional(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
@@ -104,6 +109,8 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
           ),
         );
         await PushService.instance.subscribe(trackingToken);
+        // Numéro vérifié du compte : la boutique est liée dès cette demande
+        unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.service, trackingToken));
       }
       if (!mounted) return;
       setState(() {

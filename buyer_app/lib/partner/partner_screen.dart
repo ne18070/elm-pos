@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../data/client_account.dart';
 import '../screens/notifications_screen.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
@@ -25,7 +26,6 @@ import 'partner_session.dart';
 import 'partner_signup_screen.dart'
     show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
 import 'product_form_screen.dart';
-import 'scan_client_screen.dart';
 import 'appointments_tab.dart';
 import 'service_catalog_tab.dart';
 import 'shop_settings_screen.dart';
@@ -56,7 +56,13 @@ class _PartnerScreenState extends State<PartnerScreen> {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
         return ListenableBuilder(
-          listenable: _session,
+          listenable: Listenable.merge([_session, ClientAccount.instance]),
+          // Un téléphone est soit celui d'un client, soit celui d'une boutique :
+          // avec un compte client, pas de NOUVELLE connexion partenaire. Une
+          // session partenaire déjà ouverte (téléphones qui avaient les deux
+          // avant cette règle) reste prioritaire : le commerçant ne perd pas
+          // son espace, et n'a pas à déconnecter son compte client (ce qui le
+          // supprimerait sans moyen de le retrouver)
           builder: (context, _) => _session.isSignedIn
               ? _ProductsHome(
                   // Nouvelle instance à chaque compte : rien ne reste du précédent
@@ -64,9 +70,116 @@ class _PartnerScreenState extends State<PartnerScreen> {
                   session: _session,
                   openAppointmentsFor: widget.openAppointmentsFor,
                 )
+              // Hors ligne au rafraîchissement du jeton : la session existe
+              // toujours. Ne pas afficher l'écran de blocage, qui pousserait à
+              // déconnecter le compte client
+              : _session.restorePending
+              ? _RestoreFailedView(session: _session)
+              : ClientAccount.instance.hasAccount
+              ? const _ClientConnectedView()
               : PartnerLoginScreen(session: _session),
         );
       },
+    );
+  }
+}
+
+/// Session partenaire enregistrée, mais jeton pas rafraîchi (réseau) : on
+/// retente, sans rien effacer
+class _RestoreFailedView extends StatefulWidget {
+  const _RestoreFailedView({required this.session});
+
+  final PartnerSession session;
+
+  @override
+  State<_RestoreFailedView> createState() => _RestoreFailedViewState();
+}
+
+class _RestoreFailedViewState extends State<_RestoreFailedView> {
+  bool _retrying = false;
+
+  Future<void> _retry() async {
+    setState(() => _retrying = true);
+    await widget.session.restore();
+    // Toujours hors ligne : le bouton redevient actif ; sinon l'écran est remplacé
+    if (mounted) setState(() => _retrying = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Espace partenaire')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 56, color: scheme.primary),
+            const SizedBox(height: 16),
+            Text('Connexion impossible', textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
+            const SizedBox(height: 12),
+            Text(
+              'Votre espace partenaire est toujours connecté, mais le réseau ne répond pas. '
+              'Vérifiez votre connexion et réessayez.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 28),
+            FilledButton(
+              onPressed: _retrying ? null : _retry,
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              child: _retrying
+                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : const Text('Réessayer'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Connexion à l'espace partenaire refusée : un compte client est connecté sur
+/// ce téléphone (une session partenaire déjà ouverte, elle, reste utilisable)
+class _ClientConnectedView extends StatelessWidget {
+  const _ClientConnectedView();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Espace partenaire')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+          children: [
+            Icon(Icons.storefront_outlined, size: 56, color: scheme.primary),
+            const SizedBox(height: 16),
+            Text(
+              'Ce téléphone est connecté à un compte client',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'L’espace partenaire et le compte client ne peuvent pas être utilisés sur le même téléphone. '
+              'Pour gérer votre boutique ici, déconnectez d’abord le compte client : accueil, menu ☰, '
+              '« Se déconnecter de ce téléphone ». Avant cela, créez un code de secours dans '
+              '« Mon compte client » pour pouvoir le retrouver.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 28),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+              child: const Text('Retour à l’accueil'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -506,16 +619,6 @@ class _ProductsHomeState extends State<_ProductsHome> {
     }
   }
 
-  /// Code client montré au comptoir ou dicté au téléphone (migration 178) : lie
-  /// l'app du client à la boutique
-  Future<void> _openScanClient() async {
-    final business = _business;
-    if (business == null) return;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ScanClientScreen(repository: _repository, business: business)),
-    );
-  }
-
   /// Nom ou logo modifié dans « Ma boutique »
   void _onBusinessChanged(PartnerBusiness updated) {
     setState(() {
@@ -717,14 +820,6 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 ),
               )
             : Text(business?.name ?? 'Espace partenaire'),
-        actions: [
-          if (_ready)
-            IconButton(
-              tooltip: 'Scanner un client',
-              icon: const Icon(Icons.qr_code_scanner_rounded),
-              onPressed: _openScanClient,
-            ),
-        ],
       ),
       drawer: PartnerDrawer(
         user: widget.session.user,

@@ -4,17 +4,28 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/boutique_repository.dart';
+import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../partner/partner_session.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import 'client_account_screen.dart';
 import 'confirmation_screen.dart';
+import 'join_account_screen.dart';
+import 'sms_code_screen.dart';
 
 /// Panier + coordonnées + réception + paiement → create_boutique_order.
+///
+/// Commander exige un numéro VÉRIFIÉ (SMS / WhatsApp, migration 201) : le
+/// numéro de la commande est celui du compte client. Sans compte, il est créé
+/// avec le nom et le numéro saisis, puis vérifié ; une fois vérifié, le client
+/// commande directement. Pas de commande avec l'espace partenaire connecté (un
+/// téléphone est soit celui d'une boutique, soit celui d'un client).
 class CheckoutScreen extends StatefulWidget {
   const CheckoutScreen({
     super.key,
@@ -47,10 +58,113 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _ordered = false;
   String? _submitError;
 
+  final _account = ClientAccount.instance;
+
+  /// Numéro du compte vérifié (valable) ; null = pas encore su
+  bool? _phoneVerified;
+  bool _partnerConnected = false;
+
   @override
   void initState() {
     super.initState();
     _prefill();
+    _loadVerification();
+  }
+
+  Future<void> _loadVerification() async {
+    final partner = await PartnerSession.hasSavedSession();
+    bool? verified = false;
+    if (_account.hasAccount) {
+      try {
+        final status = await _account.phoneStatus();
+        // null : serveur sans migration 201, la vérification n'existe pas
+        verified = status == null || status.valid;
+      } catch (_) {
+        verified = null; // Réseau : revérifié au moment de commander
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      // Bloquant seulement s'il faudrait CRÉER le compte client : un téléphone
+      // qui avait déjà les deux (avant la règle d'exclusion) commande normalement
+      _partnerConnected = partner && !_account.hasAccount;
+      _phoneVerified = verified;
+    });
+  }
+
+  /// Numéro vérifié avant la commande. Sans compte : création avec le nom et
+  /// le numéro saisis. Non vérifié : code par SMS ou WhatsApp. Renvoie false si
+  /// le client a renoncé ; les erreurs remontent à [_submit].
+  Future<bool> _ensureVerified() async {
+    if (_partnerConnected) throw const ClientCodeException(_partnerMessage);
+    if (!_account.hasAccount) {
+      final push = PushService.instance;
+      final token = await push.deviceToken();
+      await _account.register(_name.text.trim(), _phone.text.trim(),
+          fcmToken: token, platform: token == null ? null : push.platform);
+    } else {
+      final status = await _account.phoneStatus();
+      if (status == null || status.valid) {
+        if (mounted) setState(() => _phoneVerified = true);
+        return true;
+      }
+    }
+    if (!mounted) return false;
+    final phone = _account.profile!.phone;
+    _phone.text = phone;
+    final result = await Navigator.of(context).push<PhoneVerifyResult>(
+      MaterialPageRoute(
+        builder: (_) => SmsCodeScreen<PhoneVerifyResult>(
+          title: 'Vérifier mon numéro',
+          phone: phone,
+          intro: 'Pour commander, confirmez votre numéro $phone avec un code reçu par SMS ou WhatsApp. '
+              'Une seule fois : ensuite, vous commandez directement.',
+          submitLabel: 'Vérifier et commander',
+          onCode: (_, code) => verifyAccountPhone(code),
+        ),
+      ),
+    );
+    if (!mounted) return false;
+    if (result == PhoneVerifyResult.inUse) {
+      await _joinExistingAccount(phone);
+      return false;
+    }
+    if (result == PhoneVerifyResult.verified) setState(() => _phoneVerified = true);
+    return result == PhoneVerifyResult.verified;
+  }
+
+  /// Numéro déjà vérifié sur un compte d'un autre téléphone (téléphone changé,
+  /// app réinstallée) : ce téléphone rejoint ce compte. La commande n'est pas
+  /// passée tout de suite : le client revoit le formulaire avec le numéro du
+  /// compte rejoint, puis touche « Commander ».
+  Future<void> _joinExistingAccount(String phone) async {
+    if (!await confirmJoinPhoneInUse(context, phone) || !mounted) return;
+    final joined = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const JoinAccountScreen()),
+    );
+    if (joined != true || !mounted) return;
+    final profile = _account.profile;
+    if (profile != null) _phone.text = profile.phone;
+    setState(() => _phoneVerified = null);
+    await _loadVerification();
+  }
+
+  static const _partnerMessage = 'L’espace partenaire est connecté sur ce téléphone : déconnectez-vous de '
+      'l’espace partenaire pour commander comme client.';
+
+  /// Changer de numéro : dans « Mon compte client » (le numéro du compte suit
+  /// toutes les boutiques), puis retour ici avec le nouveau numéro
+  Future<void> _changePhone() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ClientAccountScreen(store: widget.store, repository: widget.repository),
+      ),
+    );
+    if (!mounted) return;
+    final profile = _account.profile;
+    if (profile != null) _phone.text = profile.phone;
+    setState(() => _phoneVerified = null);
+    await _loadVerification();
   }
 
   @override
@@ -65,7 +179,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// Coordonnées de la dernière commande : l'acheteur n'a pas à les retaper.
   Future<void> _prefill() async {
     final saved = await widget.store.customerDetails();
-    if (saved == null || !mounted) return;
+    if (!mounted) return;
+    // Compte client : son numéro, le seul accepté pour commander
+    final profile = _account.profile;
+    if (profile != null) {
+      _phone.text = profile.phone;
+      if (_name.text.isEmpty) _name.text = saved?.name ?? profile.name;
+    }
+    if (saved == null) return;
     if (_name.text.isEmpty) _name.text = saved.name;
     if (_phone.text.isEmpty) _phone.text = saved.phone;
     if (_address.text.isEmpty) _address.text = saved.address ?? '';
@@ -79,6 +200,36 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       _submitting = true;
       _submitError = null;
     });
+    try {
+      if (!await _ensureVerified()) {
+        if (mounted) setState(() => _submitting = false);
+        return;
+      }
+    } on ClientCodeException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitError = e.message;
+          _submitting = false;
+        });
+      }
+      return;
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitError = e.message;
+          _submitting = false;
+        });
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _submitError = 'Vérification du numéro impossible. Vérifiez votre connexion et réessayez.';
+          _submitting = false;
+        });
+      }
+      return;
+    }
     final isDelivery = _delivery == DeliveryType.delivery;
     final items = widget.cart.toOrderItems();
     final String token;
@@ -86,7 +237,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       token = await widget.repository.createOrder(
         businessId: widget.info.id,
         customerName: _name.text.trim(),
-        customerPhone: _phone.text.trim(),
+        // Numéro vérifié du compte, jamais un autre
+        customerPhone: _account.profile?.phone ?? _phone.text.trim(),
         deliveryType: _delivery,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
@@ -158,6 +310,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     // Prévenu à chaque étape (paiement, préparation, remise) : permission demandée ici
     unawaited(PushService.instance.subscribeOrder(token));
+    // Numéro vérifié : la boutique est liée au compte dès cette commande
+    // (achats, services et fidélité chez elle dans « Mon espace »)
+    unawaited(_account.linkAfterOrder(token));
     if (!mounted) {
       widget.cart.clear();
       return;
@@ -214,12 +369,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _phone,
+                  // Numéro du compte : il se change dans « Mon compte client »
+                  readOnly: _account.hasAccount,
                   keyboardType: TextInputType.phone,
                   textInputAction: TextInputAction.next,
                   autofillHints: const [AutofillHints.telephoneNumber],
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Téléphone (WhatsApp)',
                     hintText: 'Ex : 77 000 00 00',
+                    helperText: !_account.hasAccount
+                        ? 'Confirmé par un code SMS ou WhatsApp avant la commande'
+                        : _phoneVerified == true
+                            ? 'Numéro vérifié'
+                            : 'À confirmer par un code SMS ou WhatsApp avant la commande',
+                    helperMaxLines: 2,
+                    suffixIcon: _account.hasAccount
+                        ? TextButton(onPressed: _submitting ? null : _changePhone, child: const Text('Changer'))
+                        : null,
+                    prefixIcon: _phoneVerified == true
+                        ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary)
+                        : null,
                   ),
                   validator: (v) => digitsOnly(v ?? '').length < 9
                       ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
@@ -278,6 +447,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     hintText: 'Instructions spéciales, horaires…',
                   ),
                 ),
+                if (_partnerConnected) ...[
+                  const SizedBox(height: 16),
+                  Card(
+                    margin: EdgeInsets.zero,
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Text(
+                        _partnerMessage,
+                        style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
+                      ),
+                    ),
+                  ),
+                ],
                 if (_submitError != null) ...[
                   const SizedBox(height: 16),
                   Text(_submitError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
@@ -296,7 +479,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FilledButton(
-                onPressed: _submitting ? null : _submit,
+                onPressed: _submitting || _partnerConnected ? null : _submit,
                 child: _submitting
                     ? const SizedBox.square(
                         dimension: 22,
@@ -304,7 +487,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       )
                     : Row(
                         children: [
-                          const Text('Commander'),
+                          Text(_phoneVerified == true ? 'Commander' : 'Vérifier et commander'),
                           const Spacer(),
                           Text(formatCurrency(widget.cart.total, currency)),
                         ],

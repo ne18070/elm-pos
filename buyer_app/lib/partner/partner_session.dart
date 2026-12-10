@@ -40,7 +40,22 @@ class PartnerSession extends ChangeNotifier {
   User? get user => client.auth.currentUser;
   bool get isSignedIn => client.auth.currentSession != null;
 
+  /// Un compte partenaire est connecté sur ce téléphone (session ouverte ou
+  /// enregistrée), sans créer le client Supabase. Espace partenaire et compte
+  /// client s'excluent : un téléphone est soit celui d'une boutique, soit celui
+  /// d'un client.
+  static Future<bool> hasSavedSession() async {
+    if (_instance?.isSignedIn ?? false) return true;
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_storageKey) != null;
+  }
+
   Future<void>? _restoring;
+
+  /// Session enregistrée mais pas encore restaurée (échec réseau au
+  /// rafraîchissement du jeton) : le compte partenaire est toujours là, seule la
+  /// connexion manque. À distinguer d'une session absente ou révoquée.
+  bool get restorePending => !_restored && !isSignedIn;
 
   /// Restaure la session enregistrée (rafraîchit le jeton s'il a expiré).
   /// Appelée à chaque ouverture de l'espace partenaire : après un échec réseau, la
