@@ -223,14 +223,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// la reconnexion), avis gardé pour l'écran « Mon compte client ».
   Future<ClientCodeException> _onDisconnected() async {
     final prefs = await SharedPreferences.getInstance();
-    final fcm = _fcmToken ?? prefs.getString(_sentTokenKey);
-    if (fcm != null) {
-      try {
-        await _db.rpc('client_push_forget_device', params: {'p_fcm_token': fcm});
-      } catch (_) {
-        // Hors ligne : les abonnements par jeton expireront avec leurs jetons
-      }
-    }
+    await _forgetPushDevice(prefs);
     await prefs.setString(_disconnectedKey, DateTime.now().toIso8601String());
     _disconnected = true;
     // Ce qui vient du compte part ; ce qui n'y est jamais arrivé reste ici
@@ -349,7 +342,20 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     if (secret != null) {
       await _db.rpc('client_app_delete', params: {'p_secret': secret});
     }
+    await _forgetPushDevice(prefs);
     await _forgetThisPhone();
+  }
+
+  /// Plus aucune notification de suivi, commande ou rendez-vous sur ce
+  /// téléphone (abonnements par jeton FCM, hors compte)
+  Future<void> _forgetPushDevice(SharedPreferences prefs) async {
+    final fcm = _fcmToken ?? prefs.getString(_sentTokenKey);
+    if (fcm == null) return;
+    try {
+      await _db.rpc('client_push_forget_device', params: {'p_fcm_token': fcm});
+    } catch (_) {
+      // Hors ligne ou migration 199 absente : les abonnements expireront avec leurs jetons
+    }
   }
 
   /// Déconnecte CE téléphone : il quitte le compte et n'en reçoit plus rien ; ce
@@ -360,6 +366,10 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     // Ce qui n'est pas encore sur le compte y part d'abord (rien ne se perd)
     try {
       await _uploadItems(force: true);
+    } on ClientCodeException {
+      // Déjà déconnecté par le serveur : _onDisconnected a tout fait, en gardant
+      // ici les éléments jamais arrivés sur le compte. Surtout ne pas les effacer.
+      if (_disconnected && _profile == null) return false;
     } catch (_) {
       // Hors ligne : la déconnexion échouera plus bas de toute façon
     }
@@ -370,15 +380,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
       final data = await _db.rpc('client_app_sign_out', params: {'p_secret': secret});
       deleted = data is Map && data['account_deleted'] == true;
     }
-    // Plus aucune notification de suivi, commande ou rendez-vous sur ce téléphone
-    final fcm = _fcmToken ?? prefs.getString(_sentTokenKey);
-    if (fcm != null) {
-      try {
-        await _db.rpc('client_push_forget_device', params: {'p_fcm_token': fcm});
-      } catch (_) {
-        // Migration 199 absente : les abonnements par jeton expireront avec leurs jetons
-      }
-    }
+    await _forgetPushDevice(prefs);
     await _forgetThisPhone();
     return deleted;
   }
@@ -567,7 +569,14 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     } finally {
       await _endSms();
     }
-    if (result['pending'] == true) return Duration(seconds: _int(result['wait_seconds']));
+    if (result['pending'] == true) {
+      final wait = Duration(seconds: _int(result['wait_seconds']));
+      // Même téléphone qui redemande après la fin du délai : la demande déjà
+      // en place est mûre (le serveur garde son échéance), on la termine
+      if (wait > Duration.zero) return wait;
+      await completeRecovery();
+      return null;
+    }
     await _adoptAccount(result, fcmToken);
     return null;
   }
@@ -882,8 +891,6 @@ String? e164Phone(String phone) {
   return digits.length < 8 ? null : '+$digits';
 }
 
-/// Ce qui vient d'être passé dans l'app et lie la boutique (migration 202) :
-/// commande de la vitrine, demande de service (jeton de suivi), rendez-vous
 /// Ce qui a déclenché la liaison automatique (migrations 202 et 203) :
 /// commande, demande de service ou de rendez-vous passée dans l'app, ou lien de
 /// suivi /track d'un ordre de travail créé au comptoir (jusqu'à 30 jours)

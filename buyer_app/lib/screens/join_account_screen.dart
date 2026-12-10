@@ -113,7 +113,11 @@ class _JoinAccountScreenState extends State<JoinAccountScreen> {
         _smsWait = status.status == 'pending' ? status.wait : null;
         _smsWaitCheckedAt = DateTime.now();
       });
-      if (complete && status.status == 'pending' && status.wait == Duration.zero) await _completeSms();
+      // Délai fini (ou presque, l'horloge du téléphone peut avancer) : le
+      // serveur tranche, et explique s'il faut encore patienter
+      if (complete && status.status == 'pending' && status.wait < const Duration(minutes: 1)) {
+        await _completeSms();
+      }
     } catch (_) {
       // Hors ligne : l'état sera relu à la prochaine ouverture
     }
@@ -139,9 +143,10 @@ class _JoinAccountScreenState extends State<JoinAccountScreen> {
     final push = PushService.instance;
     final token = await push.deviceToken();
     if (!mounted) return;
-    final wait = await Navigator.of(context).push<Duration>(
+    // null : écran fermé sans code ; joined : compte repris ; sinon délai restant
+    final outcome = await Navigator.of(context).push<({bool joined, Duration wait})>(
       MaterialPageRoute(
-        builder: (_) => SmsCodeScreen<Duration>(
+        builder: (_) => SmsCodeScreen<({bool joined, Duration wait})>(
           title: 'Retrouver par SMS',
           intro: 'Saisissez le numéro que vous aviez vérifié dans votre compte ELM. '
               'Vous recevez un code par SMS.',
@@ -149,17 +154,18 @@ class _JoinAccountScreenState extends State<JoinAccountScreen> {
           onCode: (phone, code) async {
             final wait = await ClientAccount.instance
                 .recoverBySms(phone, code, fcmToken: token, platform: token == null ? null : push.platform);
-            return wait ?? Duration.zero;
+            return (joined: wait == null, wait: wait ?? Duration.zero);
           },
         ),
       ),
     );
-    if (wait == null || !mounted) return;
-    if (wait == Duration.zero) {
+    if (outcome == null || !mounted) return;
+    if (outcome.joined) {
       await PushService.instance.refreshSubscriptions();
       if (mounted) Navigator.of(context).pop(true);
       return;
     }
+    final wait = outcome.wait;
     setState(() {
       _smsCancelled = false;
       _smsWait = wait;
