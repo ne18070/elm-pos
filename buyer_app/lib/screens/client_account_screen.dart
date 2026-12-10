@@ -10,6 +10,7 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../services/push_service.dart';
+import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import 'boutique_screen.dart';
 import 'join_account_screen.dart';
@@ -553,7 +554,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
     if (choice != 'signout') return;
     _stop();
     try {
-      final deleted = await _account.signOut();
+      final deleted = await runWithBusyDialog(context, 'Déconnexion…', _account.signOut);
       if (!mounted) return;
       _toast(deleted ? 'Compte client supprimé.' : 'Déconnecté de ce téléphone.');
       Navigator.of(context).pop();
@@ -595,10 +596,10 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     _stop();
     try {
-      await _account.deleteAccount();
+      await runWithBusyDialog(context, 'Suppression du compte…', _account.deleteAccount);
       if (!mounted) return;
       _toast('Compte client supprimé.');
       Navigator.of(context).pop();

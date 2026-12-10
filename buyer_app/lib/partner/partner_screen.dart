@@ -12,6 +12,7 @@ import '../data/client_account.dart';
 import '../screens/notifications_screen.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
+import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
@@ -766,7 +767,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         ],
       ),
     );
-    if (confirmed == true) await widget.session.signOut();
+    if (confirmed != true || !mounted) return;
+    await runWithBusyDialog(context, 'Déconnexion…', widget.session.signOut);
   }
 
   Future<void> _openForm([PartnerProduct? product]) async {
@@ -1003,7 +1005,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
       );
     }
     if (_businesses.isEmpty) {
-      return _NoAccess(email: widget.session.user?.email, onSignOut: widget.session.signOut);
+      // Même déconnexion que le menu : confirmation, puis « Déconnexion… »
+      return _NoAccess(email: widget.session.user?.email, onSignOut: _signOut);
     }
     if (_blocked && _business != null) {
       return _SubscriptionExpired(
@@ -1316,7 +1319,10 @@ class _NoAccess extends StatelessWidget {
               style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
-            OutlinedButton(onPressed: onSignOut, child: const Text('Se connecter avec un autre compte')),
+            OutlinedButton(
+              onPressed: onSignOut,
+              child: const Text('Se connecter avec un autre compte'),
+            ),
           ],
         ),
       ),
