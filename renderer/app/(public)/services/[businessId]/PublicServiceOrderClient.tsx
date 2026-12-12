@@ -12,6 +12,7 @@ import { getPublicServiceCatalog, createPublicServiceOrder } from '@services/sup
 import { formatCurrency, cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
+import { SERVICE_PARAM } from '@/lib/boutique-routes';
 
 type CatalogItem = {
   id: string; name: string; description?: string; price: number;
@@ -19,6 +20,78 @@ type CatalogItem = {
   category?: { id: string; name: string; color?: string } | null;
 };
 type CartEntry = { item: CatalogItem; quantity: number };
+
+/** « 45 min », « 1 h 30 » — comme durationLabel de l'app */
+function formatDuration(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h} h` : `${h} h ${String(m).padStart(2, '0')}`;
+}
+
+// ── Fiche prestation (lien partagé …/services/<ref>?prestation=<id>) ──────────────
+function ServiceDetailModal({
+  item, currency, quantity, onAdd, onClose,
+}: {
+  item: CatalogItem;
+  currency: string;
+  quantity: number;
+  onAdd: (item: CatalogItem) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={item.name}
+        className="bg-surface-card w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-surface-border shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-3 p-5 border-b border-surface-border">
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 bg-surface-hover"
+            style={{ backgroundColor: item.category?.color ? item.category.color + '22' : undefined }}>
+            <Wrench className="w-5 h-5" style={{ color: item.category?.color ?? 'var(--brand-600)' }} />
+          </div>
+          <div className="flex-1 min-w-0">
+            <h2 className="text-lg font-bold text-content-primary leading-snug">{item.name}</h2>
+            {item.category && (
+              <p className="text-xs font-semibold text-content-muted uppercase tracking-wide mt-0.5">{item.category.name}</p>
+            )}
+          </div>
+          <button onClick={onClose} aria-label="Fermer"
+            className="w-11 h-11 -m-2 rounded-xl hover:bg-surface-hover flex items-center justify-center text-content-muted">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-xl font-black text-brand-600">
+              {item.price > 0 ? formatCurrency(item.price, currency) : 'Prix sur devis'}
+            </span>
+            {item.duration_min ? (
+              <span className="flex items-center gap-1 px-2.5 py-1 bg-surface-hover rounded-full text-xs text-content-secondary font-semibold">
+                <Clock className="w-3.5 h-3.5" /> {formatDuration(item.duration_min)}
+              </span>
+            ) : null}
+          </div>
+          {item.description && (
+            <p className="text-sm text-content-secondary whitespace-pre-line leading-relaxed">{item.description}</p>
+          )}
+          <button onClick={() => onAdd(item)}
+            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold transition-all active:scale-[0.98]">
+            <Plus className="w-4 h-4" />
+            {quantity > 0 ? `Ajouter encore (${quantity} sélectionné${quantity > 1 ? 's' : ''})` : 'Ajouter à ma demande'}
+          </button>
+          <button onClick={onClose}
+            className="w-full min-h-[44px] text-sm font-semibold text-content-secondary hover:text-content-primary">
+            Voir tous les services
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function PublicServiceOrderPage() {
   const { businessId } = useParams();
@@ -46,6 +119,12 @@ export default function PublicServiceOrderPage() {
   const [success,     setSuccess]     = useState(false);
   const [orderId,     setOrderId]     = useState<string | null>(null);
 
+  // Lien prestation (?prestation=<id>) : fiche ouverte à l'arrivée. Lu dans
+  // window.location (page pré-rendue : useSearchParams exigerait un Suspense)
+  const [detailItem,     setDetailItem]     = useState<CatalogItem | null>(null);
+  const [serviceMissing, setServiceMissing] = useState(false);
+  const [linkHandled,    setLinkHandled]    = useState(false);
+
   useEffect(() => {
     if (!businessId) return;
     async function load() {
@@ -62,6 +141,28 @@ export default function PublicServiceOrderPage() {
     }
     load();
   }, [businessId]);
+
+  useEffect(() => {
+    if (linkHandled || loading) return;
+    setLinkHandled(true);
+    const wanted = new URLSearchParams(window.location.search).get(SERVICE_PARAM)?.toLowerCase();
+    if (!wanted) return;
+    const linked = catalog.find(i => i.id.toLowerCase() === wanted);
+    if (linked) setDetailItem(linked);
+    else if (info) setServiceMissing(true);
+  }, [linkHandled, loading, catalog, info]);
+
+  /** Retire ?prestation= de l'adresse : un rechargement montre tous les services */
+  function closeDetail() {
+    setDetailItem(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has(SERVICE_PARAM)) {
+        url.searchParams.delete(SERVICE_PARAM);
+        window.history.replaceState(window.history.state, '', url.toString());
+      }
+    } catch { /* adresse non modifiable : sans conséquence */ }
+  }
 
   const categories = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; color?: string }>();
@@ -339,6 +440,17 @@ export default function PublicServiceOrderPage() {
         {/* ══ ÉTAPE 1 : Catalogue ══ */}
         {step === 'catalog' && (
           <>
+            {serviceMissing && (
+              <div role="status" className="flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
+                <p className="flex-1 text-sm text-content-primary">
+                  La prestation de ce lien n&apos;est plus proposée. Voici les autres services.
+                </p>
+                <button onClick={() => setServiceMissing(false)} aria-label="Fermer" className="p-1 -m-1 rounded-full hover:bg-surface-hover">
+                  <X className="w-4 h-4 text-content-muted" />
+                </button>
+              </div>
+            )}
             {/* Filtres catégories — scroll horizontal */}
             {categories.length > 0 && (
               <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1 -mx-4 px-4">
@@ -657,6 +769,17 @@ export default function PublicServiceOrderPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* ══ Fiche prestation ouverte par un lien partagé ══ */}
+      {detailItem && (
+        <ServiceDetailModal
+          item={detailItem}
+          currency={info?.currency ?? 'XOF'}
+          quantity={cart[detailItem.id]?.quantity ?? 0}
+          onAdd={(i) => { addToCart(i); closeDetail(); }}
+          onClose={closeDetail}
+        />
       )}
 
       {/* ══ Drawer panier ══ */}

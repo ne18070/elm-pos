@@ -6,6 +6,7 @@ import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'product_form_screen.dart' show NewCategoryDialog;
+import 'product_share_action.dart';
 
 enum _Visibility { online, hidden }
 
@@ -178,6 +179,10 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
                   item: items[index],
                   currency: widget.business.currency,
                   onTap: () => _openForm(items[index]),
+                  // Prestation masquée : absente de la vitrine, rien à partager
+                  onShare: items[index].isActive
+                      ? (shareContext) => shareServiceOf(shareContext, widget.business, items[index])
+                      : null,
                 ),
               ),
             ),
@@ -195,11 +200,14 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
 }
 
 class _ServiceItemRow extends StatelessWidget {
-  const _ServiceItemRow({required this.item, required this.currency, required this.onTap});
+  const _ServiceItemRow({required this.item, required this.currency, required this.onTap, this.onShare});
 
   final PartnerServiceItem item;
   final String currency;
   final VoidCallback onTap;
+
+  /// Partage de la prestation (Statut WhatsApp, réseaux sociaux) — reçoit le contexte du bouton
+  final void Function(BuildContext buttonContext)? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -232,6 +240,14 @@ class _ServiceItemRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onShare != null)
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: 'Partager (WhatsApp, Statut…)',
+                  icon: Icon(Icons.share_outlined, color: scheme.primary),
+                  onPressed: () => onShare!(buttonContext),
+                ),
+              ),
             Icon(Icons.chevron_right_rounded, color: scheme.outline),
           ],
         ),
@@ -401,7 +417,20 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
     final currencyLabel =
         formatCurrency(0, widget.business.currency).replaceAll(RegExp(r'^[\d,.\s  -]+'), '');
     return Scaffold(
-      appBar: AppBar(title: Text(_isNew ? 'Nouvelle prestation' : 'Modifier la prestation')),
+      appBar: AppBar(
+        title: Text(_isNew ? 'Nouvelle prestation' : 'Modifier la prestation'),
+        actions: [
+          // Partage la version enregistrée (en ligne), pas les modifications en cours
+          if (item != null && item.isActive)
+            Builder(
+              builder: (buttonContext) => IconButton(
+                tooltip: 'Partager (WhatsApp, Statut…)',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: _saving ? null : () => shareServiceOf(buttonContext, widget.business, item),
+              ),
+            ),
+        ],
+      ),
       body: Form(
         key: _formKey,
         autovalidateMode: AutovalidateMode.onUserInteraction,

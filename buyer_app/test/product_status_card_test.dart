@@ -29,8 +29,7 @@ void main() {
     await tester.runAsync(() async {
       final png = await ProductStatusCard.render(
         name: 'Robe wax en coton, coupe ample, taille unique — modèle Awa',
-        price: 15000,
-        currency: 'XOF',
+        priceText: '15 000 FCFA',
         shopName: 'Chez Awa Couture',
         shopUrl: 'https://www.elm-app.click/boutique/chez-awa-couture',
         description: 'Tissu wax 100 % coton, cousu main à Dakar. Livraison en 24 h.',
@@ -49,14 +48,30 @@ void main() {
     await tester.runAsync(() async {
       final png = await ProductStatusCard.render(
         name: 'Savon',
-        price: 500,
-        currency: 'XOF',
+        priceText: '500 FCFA',
         shopName: 'B',
         shopUrl: 'https://www.elm-app.click/boutique/b',
         photo: Uint8List.fromList([1, 2, 3]),
       );
       final image = await decode(png);
       expect(image.width, 1080);
+    });
+  });
+
+  testWidgets('prestation : logo de l\'établissement entier, durée', (tester) async {
+    await tester.runAsync(() async {
+      final png = await ProductStatusCard.render(
+        name: 'Vidange complète',
+        priceText: 'Prix sur devis',
+        detail: 'Durée : 1 h 30',
+        callToAction: 'Faites votre demande en ligne',
+        shopName: 'Garage Diallo',
+        shopUrl: 'https://www.elm-app.click/services/garage-diallo',
+        photo: await _photo(),
+        photoIsLogo: true,
+        placeholderIcon: Icons.handyman_outlined,
+      );
+      expect((await decode(png)).height, 1920);
     });
   });
 }
