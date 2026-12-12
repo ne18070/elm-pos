@@ -6,6 +6,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
+import '../services/product_share.dart';
 import '../state/reorder.dart';
 import '../state/cart.dart';
 import '../theme.dart';
@@ -325,6 +326,15 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
               label: Text(product.outOfStock ? 'Épuisé' : 'Ajouter au panier'),
             ),
             const SizedBox(height: 8),
+            // Builder : le contexte du bouton sert d'ancre à la feuille de partage (iPad)
+            Builder(
+              builder: (buttonContext) => OutlinedButton.icon(
+                onPressed: () => _shareProduct(buttonContext, product),
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Partager (WhatsApp, Statut…)'),
+              ),
+            ),
+            const SizedBox(height: 8),
             Center(
               child: TextButton.icon(
                 onPressed: () {
@@ -338,6 +348,23 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Photo + description + lien de la boutique, vers WhatsApp (Statut ou discussion),
+  /// Facebook, Instagram… — même partage que depuis l'espace partenaire.
+  Future<void> _shareProduct(BuildContext buttonContext, BoutiqueProduct product) {
+    final info = _info!;
+    return ProductShare.share(
+      buttonContext,
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      currency: info.currency,
+      description: product.description,
+      imageUrl: product.imageUrl,
+      shopName: info.name,
+      shopUrl: ProductShare.boutiqueUrl(info.id),
     );
   }
 

@@ -268,6 +268,11 @@ def configure_ios() -> None:
     info['NSPhotoLibraryUsageDescription'] = (
         'Choisissez la photo d’un produit à afficher dans votre boutique ELM.'
     )
+    # Partage d'un produit : « Enregistrer l'image » de la feuille de partage iOS
+    # ferme l'app sans ce texte
+    info['NSPhotoLibraryAddUsageDescription'] = (
+        'Enregistrez la photo d’un produit partagé dans vos photos.'
+    )
     if IOS_PUSH_ENABLED:
         modes = info.setdefault('UIBackgroundModes', [])
         if 'remote-notification' not in modes:

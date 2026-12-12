@@ -6,6 +6,7 @@ import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
+import 'product_share_action.dart';
 
 /// Ajout / modification d'un produit. Renvoie (pop) le message à afficher une fois enregistré.
 class ProductFormScreen extends StatefulWidget {
@@ -244,7 +245,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final currencyLabel = formatCurrency(0, widget.business.currency).replaceAll(RegExp(r'^[\d,.\s  -]+'), '');
 
     return Scaffold(
-      appBar: AppBar(title: Text(_isNew ? 'Nouveau produit' : 'Modifier le produit')),
+      appBar: AppBar(
+        title: Text(_isNew ? 'Nouveau produit' : 'Modifier le produit'),
+        actions: [
+          // Partage la version enregistrée (en ligne) du produit, pas les modifications en cours
+          if (product != null && product.isActive)
+            Builder(
+              builder: (buttonContext) => IconButton(
+                tooltip: 'Partager (WhatsApp, Statut…)',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: _saving ? null : () => shareProductOf(buttonContext, widget.business, product),
+              ),
+            ),
+        ],
+      ),
       body: Form(
         key: _formKey,
         autovalidateMode: AutovalidateMode.onUserInteraction,
