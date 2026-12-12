@@ -1,6 +1,6 @@
 import {
   ShoppingCart, ClipboardList, Package, LayoutGrid, Warehouse, Store, BedDouble,
-  Truck, UserCheck, MapPin, Scale, Receipt, BarChart2, TrendingDown, BookOpen,
+  Truck, Bike, UserCheck, MapPin, Scale, Receipt, BarChart2, TrendingDown, BookOpen,
   Users, Tag, MessageCircle, UsersRound, ScrollText, Settings, Wrench, FileSignature, Car, CalendarDays, Vault, History, PackageCheck, ClipboardCheck,
   GraduationCap, DatabaseZap, Bot, Ticket, Zap, UserCircle, Megaphone
 } from 'lucide-react';
@@ -53,6 +53,7 @@ const S_HEBERGEMENT: NavSection = {
 const S_LIVRAISON: NavSection = {
   label: 'Livraison & Terrain',
   items: [
+    { href: '/mes-livraisons', icon: Bike,    label: 'Mes livraisons',   permission: 'view_my_deliveries' },
     { href: '/livraison',     icon: Truck,    label: 'Suivi Livraisons', permission: 'view_livraisons'    },
     { href: '/livreurs',      icon: UserCheck, label: 'Gestion Livreurs', permission: 'view_livreurs'      },
     { href: '/team-tracking', icon: MapPin,   label: 'Tracking Terrain', permission: 'view_team_tracking' },
@@ -176,13 +177,14 @@ export const NAV_ITEMS: NavItem[] = Object.values(NAV_BY_TYPE)
 // menus de TOUS les métiers (un cabinet atterrissait sur le tableau de bord).
 
 export const PRIMARY_NAV_BY_TYPE: Record<BusinessType, readonly string[]> = {
-  retail:     ['/pos', '/orders', '/products', '/analytics'],
-  restaurant: ['/pos', '/orders', '/products', '/analytics'],
+  // « Mes livraisons » n'est ouvert qu'au rôle livreur (son accueil) : sauté pour les autres
+  retail:     ['/mes-livraisons', '/pos', '/orders', '/products', '/analytics'],
+  restaurant: ['/mes-livraisons', '/pos', '/orders', '/products', '/analytics'],
   // Hôtel : le planning des chambres d'abord, la caisse (bar, room service) ensuite
   hotel:      ['/hotel', '/pos', '/orders', '/analytics'],
   // 'service' regroupe la location (contrats + flotte) et les ateliers : pour un
   // atelier, qui n'a pas ces modules, contrats et voitures sont sautés.
-  service:    ['/contrats', '/voitures', '/services', '/clients', '/analytics'],
+  service:    ['/mes-livraisons', '/contrats', '/voitures', '/services', '/clients', '/analytics'],
   juridique:  ['/dossiers', '/honoraires', '/clients', '/analytics'],
   education:  ['/eleves', '/classes', '/scolarite', '/bulletins'],
   rh:         ['/staff', '/mon-espace-rh', '/analytics'],
@@ -211,6 +213,7 @@ const SHORT_LABELS: Record<string, string> = {
   '/staff':              'Équipe',
   '/mon-espace-rh':      'Mon RH',
   '/livraison':          'Livraisons',
+  '/mes-livraisons':     'Livraisons',
   '/settings':           'Réglages',
 };
 

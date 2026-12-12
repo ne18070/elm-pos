@@ -3,15 +3,17 @@ import { confirmAsync } from '@/components/shared/ConfirmDialog';
 import { toUserError } from '@/lib/user-error';
 
 import { useState, useEffect } from 'react';
-import { Plus, Phone, Pencil, Trash2, UserCheck, Check } from 'lucide-react';
+import { Plus, Phone, Pencil, Trash2, UserCheck, Check, Smartphone } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
 import {
-  getAllLivreurs, createLivreur, updateLivreur, deleteLivreur,
+  getAllLivreurs, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount,
   type Livreur, type LivreurForm,
 } from '@services/supabase/livreurs';
+import { getTeamMembers } from '@services/supabase/users';
+import type { User } from '@pos-types';
 
 const EMPTY_FORM: LivreurForm = { name: '', phone: '', is_active: true, notes: '' };
 
@@ -26,6 +28,9 @@ export default function LivreursPage() {
 
   const [panel, setPanel] = useState<{ item: Livreur | null } | null>(null);
   const [form, setForm]   = useState<LivreurForm>(EMPTY_FORM);
+  // Comptes de l'équipe au rôle Livreur (migration 204) — rattachables à une fiche
+  const [accounts, setAccounts] = useState<User[]>([]);
+  const [accountId, setAccountId] = useState('');
 
   useEffect(() => {
     if (!business) return;
@@ -37,6 +42,9 @@ export default function LivreursPage() {
     setLoading(true);
     try {
       setLivreurs(await getAllLivreurs(business.id));
+      getTeamMembers(business.id)
+        .then((members) => setAccounts(members.filter((m) => m.role === 'livreur')))
+        .catch(() => {});
     } catch (e) { notifError(toUserError(e)); }
     finally { setLoading(false); }
   }
@@ -46,6 +54,7 @@ export default function LivreursPage() {
       ? { name: item.name, phone: item.phone, is_active: item.is_active, notes: item.notes ?? '' }
       : EMPTY_FORM
     );
+    setAccountId(item?.user_id ?? '');
     setPanel({ item });
   }
 
@@ -54,8 +63,12 @@ export default function LivreursPage() {
     setSaving(true);
     try {
       if (panel?.item) {
-        const updated = await updateLivreur(panel.item.id, form);
-        setLivreurs((prev) => prev.map((l) => l.id === updated.id ? updated : l));
+        await updateLivreur(panel.item.id, form);
+        if ((panel.item.user_id ?? '') !== accountId) {
+          // Rattache la fiche au compte (l'autre fiche de ce compte est désactivée)
+          await linkLivreurAccount(panel.item.id, accountId || null);
+        }
+        await load();
         success('Livreur mis à jour');
       } else {
         const created = await createLivreur(business.id, form);
@@ -143,12 +156,22 @@ export default function LivreursPage() {
                       {l.is_active ? 'Actif' : 'Inactif'}
                     </span>
                   </div>
-                  <a
-                    href={`tel:${l.phone}`}
-                    className="text-xs text-content-secondary flex items-center gap-1 hover:text-content-brand transition-colors"
-                  >
-                    <Phone className="w-3 h-3 shrink-0" /> {l.phone}
-                  </a>
+                  {l.phone ? (
+                    <a
+                      href={`tel:${l.phone}`}
+                      className="text-xs text-content-secondary flex items-center gap-1 hover:text-content-brand transition-colors"
+                    >
+                      <Phone className="w-3 h-3 shrink-0" /> {l.phone}
+                    </a>
+                  ) : (
+                    <p className="text-xs text-status-warning">Téléphone à compléter</p>
+                  )}
+                  {l.user_id && (
+                    <p className="text-xs text-content-brand flex items-center gap-1">
+                      <Smartphone className="w-3 h-3 shrink-0" />
+                      Compte : {accounts.find((a) => a.id === l.user_id)?.full_name ?? 'livreur'} — voit ses livraisons
+                    </p>
+                  )}
                   {l.notes && (
                     <p className="text-xs text-content-muted truncate">{l.notes}</p>
                   )}
@@ -209,6 +232,27 @@ export default function LivreursPage() {
               placeholder="+221 77 000 00 00"
             />
           </div>
+          {panel?.item && (
+            <div>
+              <label className="label" htmlFor="livreur-account">Compte livreur</label>
+              <select
+                id="livreur-account"
+                className="input"
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+              >
+                <option value="">Aucun compte (contact seulement)</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.full_name} — {a.email}</option>
+                ))}
+              </select>
+              <p className="text-xs text-content-muted mt-1">
+                {accounts.length === 0
+                  ? 'Invitez un membre avec le rôle « Livreur » (Administration › Équipe) pour qu\'il voie ses livraisons.'
+                  : 'Le livreur voit et traite les commandes qui lui sont attribuées, sur le web et dans l\'appli ELM Boutique.'}
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <label className="label mb-0">Actif</label>
             <button

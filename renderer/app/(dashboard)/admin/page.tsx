@@ -34,6 +34,7 @@ const ROLE_LABELS: Record<UserRole, { label: string; color: string }> = {
   admin:   { label: 'Administrateur', color: 'text-content-brand bg-badge-brand border-status-brand/40' },
   manager: { label: 'Manager',        color: 'text-status-teal bg-badge-teal border-status-teal/40' },
   staff:   { label: 'Caissier',       color: 'text-content-secondary bg-surface-card border-surface-border' },
+  livreur: { label: 'Livreur',        color: 'text-status-info bg-badge-info border-status-info/40' },
 };
 
 const ROLE_LEGENDS: Record<string, Record<UserRole, string>> = {
@@ -42,42 +43,49 @@ const ROLE_LEGENDS: Record<string, Record<UserRole, string>> = {
     admin:   "Gestion complète : menu, stocks, personnel, remises et statistiques financières.",
     manager: "Responsable de salle/cuisine : gestion des tables, stocks et clôture de caisse.",
     staff:   "Serveur / Caissier : prise de commande, encaissement et livraisons.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   retail: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Gestion complète : catalogue produits, prix, fournisseurs et statistiques.",
     manager: "Responsable magasin : approvisionnements, inventaires et clôture de caisse.",
     staff:   "Vendeur / Caissier : ventes, recherche produits et historique client.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   hotel: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Gestion complète : configuration des chambres, tarifs, équipe et rapports.",
     manager: "Réceptionniste principal : réservations, check-in/out, facturation et maintenance.",
     staff:   "Employé réception / Étage : vue des chambres, réservations simples et services.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   juridique: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Associé / Administrateur : gestion des dossiers, honoraires, équipe et comptabilité.",
     manager: "Clerc de notaire / Juriste : suivi des procédures, processus et pièces jointes.",
     staff:   "Secrétaire : consultation des dossiers, saisie simple et accueil.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   education: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Gestion complète : classes, bulletins, scolarité, personnel et statistiques.",
     manager: "Direction : suivi des classes, validation des bulletins et discipline.",
     staff:   "Enseignant : saisie des notes, appel et suivi des élèves.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   rh: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Gestion complète : employés, paie, congés et permissions.",
     manager: "Responsable RH : présences, congés et suivi de l'équipe.",
     staff:   "Employé : consultation de son espace RH (bulletins, congés, documents).",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
   service: {
     owner:   "Accès total : gestion de l'abonnement, suppression et réglages critiques.",
     admin:   "Gestion complète : clients, factures, devis et statistiques financières.",
     manager: "Responsable : suivi des prestations, devis et facturation.",
     staff:   "Collaborateur : saisie des prestations et suivi client.",
+    livreur: "Livreur : uniquement les commandes qui lui sont attribuées (sortie, encaissement à la livraison, livrée).",
   },
 };
 
@@ -567,7 +575,7 @@ export default function AdminPage() {
             {/* Role Counts */}
             {!loadingTeam && (
               <div className="flex flex-wrap gap-2">
-                {(['owner', 'admin', 'manager', 'staff'] as UserRole[]).map((role) => {
+                {(['owner', 'admin', 'manager', 'staff', 'livreur'] as UserRole[]).map((role) => {
                   const count = members.filter((m) => m.role === role).length;
                   if (count === 0 && role !== 'staff') return null;
                   const label = ROLE_LABELS[role];
@@ -633,6 +641,7 @@ export default function AdminPage() {
                               <option value="staff">{getContextualRoleLabel('staff', business?.type || 'retail')}</option>
                               <option value="manager">{getContextualRoleLabel('manager', business?.type || 'retail')}</option>
                               <option value="admin">Administrateur</option>
+                              <option value="livreur">Livreur</option>
                             </select>
                             <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 opacity-60" />
                           </div>

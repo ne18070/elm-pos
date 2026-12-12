@@ -24,6 +24,8 @@ const PERMISSIONS_MAP = {
   view_all_orders:        { label: 'Voir toutes les factures (sinon : ses ventes des 30 derniers jours)', group: 'navigation', defaultRoles: ['manager', 'admin', 'owner'], feature: ['pos', 'retail'] },
   view_services:          { label: 'Accès prestations service',    group: 'navigation', defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: 'service' },
   view_livraisons:        { label: 'Accès suivi livraisons',       group: 'navigation', defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: ['livraison', 'delivery'] },
+  // Compte livreur (migration 204) : ses livraisons uniquement (RLS + RPC le limitent aux commandes qui lui sont attribuées)
+  view_my_deliveries:     { label: 'Accès « Mes livraisons » (livreur)', group: 'navigation', defaultRoles: ['livreur'] },
   view_livreurs:          { label: 'Accès gestion livreurs',       group: 'navigation', defaultRoles: ['manager', 'admin', 'owner'], feature: ['livraison', 'delivery'] },
   view_clients:           { label: 'Accès base clients',           group: 'navigation', defaultRoles: ['manager', 'admin', 'owner'] }, 
   view_products:          { label: 'Accès catalogue produits',     group: 'navigation', defaultRoles: ['manager', 'admin', 'owner'], feature: ['stock', 'retail'] },
@@ -198,6 +200,7 @@ export const PERMISSION_GROUPS: Record<PermissionGroup, string> = {
 // --- Helpers -----------------------------------------------------------------
 
 const ROLE_RANK: Record<UserRole, number> = {
+  livreur: -1,
   staff:   0,
   manager: 1,
   admin:   2,
@@ -281,6 +284,7 @@ export const ROLE_LABEL: Record<UserRole, string> = {
   admin:   'Administrateur',
   manager: 'Manager',
   staff:   'Caissier',
+  livreur: 'Livreur',
 };
 
 export function getRoleLabel(role: UserRole | undefined | null): string {
@@ -289,6 +293,7 @@ export function getRoleLabel(role: UserRole | undefined | null): string {
 
 export function getContextualRoleLabel(role: UserRole | undefined | null, businessType: string | undefined): string {
   const r = role ?? 'staff';
+  if (r === 'livreur') return 'Livreur';
   if (businessType === 'juridique') {
     if (r === 'manager') return 'Clerc / Juriste';
     if (r === 'staff') return 'Secrétaire';

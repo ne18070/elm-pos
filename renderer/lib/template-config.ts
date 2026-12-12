@@ -1,4 +1,5 @@
 import type { Order, Business, LoyaltyReceiptData } from '../../types';
+import { receiptDeliveryAddressHtml } from './receipt-delivery';
 import { generateDistributeurInvoice, echeance, type DistributeurInvoiceType } from './invoice-templates';
 
 // --- Block types --------------------------------------------------------------
@@ -575,8 +576,14 @@ function renderPayment(ctx: RenderCtx, isThermal: boolean): string {
 
 function renderFooter(ctx: RenderCtx, isThermal: boolean): string {
   const { order, business: biz, config } = ctx;
+  const deliveryAddress = receiptDeliveryAddressHtml(order);
   if (isThermal) {
     return `
+      ${deliveryAddress ? `
+      <hr class="divider">
+      <div style="line-height:1.4" data-section="delivery">
+        <span class="bold">Livraison sur :</span> ${deliveryAddress}
+      </div>` : ''}
       <hr class="divider">
       <div class="center small" style="margin-top:4px" data-section="footer">
         ${config.footerText || (biz.receipt_footer ?? 'Merci de votre visite !')}
@@ -597,6 +604,7 @@ function renderFooter(ctx: RenderCtx, isThermal: boolean): string {
   return `
     ${couponNoteHtml}
     ${orderNoteHtml}
+    ${deliveryAddress ? `<div class="delivery-note" data-section="delivery"><strong>Livraison sur :</strong> ${deliveryAddress}</div>` : ''}
     ${config.showSignatures ? `
     <div class="signatures" data-section="footer">
       <div class="sig-box"><div class="sig-label">Signature caissier</div><div class="sig-line"></div></div>
@@ -747,6 +755,7 @@ function a4Css(config: TemplateConfig, isTwoCols: boolean): string {
     .copy-label { text-align: center; font-size: 9px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; border: 1.5px solid #000; border-radius: 3px; padding: 2px 6px; align-self: center; color: #000; }
     .coupon-note { font-size: 9px; color: #000; border: 1px solid #000; border-radius: 3px; padding: 2px 6px; }
     .order-note { font-size: 9px; color: #000; font-style: italic; }
+    .delivery-note { font-size: 10px; color: #000; border: 1px solid #000; border-radius: 3px; padding: 3px 6px; }
     .footer-text { font-size: 9px; color: #000; text-align: center; }
   `;
 }

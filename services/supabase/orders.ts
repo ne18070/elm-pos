@@ -615,6 +615,31 @@ export async function getOrdersForDelivery(
   );
 }
 
+/**
+ * « Mes livraisons » d'un compte livreur (migration 204) : commandes attribuées à
+ * ses fiches livreur, à sortir ou en route, + celles livrées depuis 24 h.
+ * La RLS (orders_select → is_my_livreur) ne lui renvoie de toute façon que les siennes.
+ */
+export async function getMyDeliveries(businessId: string, userId: string): Promise<Order[]> {
+  const mine = await q<{ id: string }[]>(
+    supabase.from('livreurs').select('id').eq('business_id', businessId).eq('user_id', userId) as never,
+  );
+  const ids = (mine ?? []).map((l) => l.id);
+  if (ids.length === 0) return [];
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  return q<Order[]>(
+    supabase
+      .from('orders')
+      .select('*, items:order_items(*), payments(*)')
+      .eq('business_id', businessId)
+      .in('livreur_id', ids)
+      .in('status', ['paid', 'pending'])
+      .or(`delivery_status.in.(assigned,out_for_delivery,pending,picking),delivered_at.gte.${since}`)
+      .order('created_at', { ascending: true })
+      .limit(200) as never,
+  );
+}
+
 export async function startOrderPicking(orderId: string): Promise<void> {
   await q(supabase.rpc('start_order_picking', { p_order_id: orderId }));
 }

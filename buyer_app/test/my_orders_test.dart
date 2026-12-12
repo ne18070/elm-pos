@@ -31,7 +31,12 @@ void main() {
     expect(order(status: 'paid', source: 'pos').stage, MyOrderStage.done);
     expect(order(status: 'refunded').stage, MyOrderStage.cancelled);
     expect(order(status: 'refunded').stageLabel, 'Remboursée');
-    expect(order(status: 'paid', delivery: 'pending', deliveryType: 'delivery').stageLabel, 'Payée · en livraison');
+    expect(order(status: 'paid', delivery: 'pending', deliveryType: 'delivery').stageLabel, 'Payée · à livrer');
+    expect(order(status: 'paid', delivery: 'assigned', deliveryType: 'delivery').stageLabel, 'Payée · à livrer');
+    expect(order(status: 'paid', delivery: 'out_for_delivery', deliveryType: 'delivery').stageLabel,
+        'Payée · en cours de livraison');
+    // Paiement à la livraison : le livreur est parti, le client règle à la remise
+    expect(order(delivery: 'out_for_delivery', deliveryType: 'delivery').stageLabel, 'En route · à régler au livreur');
   });
 
   test('une commande passée dans l’app est complétée par le serveur, sans doublon', () {

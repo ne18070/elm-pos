@@ -155,6 +155,8 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   if (order.isCancelled) return ('Annulée', StatusTone.neutral);
   if (order.isPaid && order.isHandedOver) return ('Terminée', StatusTone.success);
   if (order.isHandedOver) return ('À encaisser', StatusTone.warning);
+  if (order.isOutForDelivery) return ('En cours de livraison', StatusTone.info);
+  if (order.deliveryStatus == 'assigned') return ('À livrer', StatusTone.info);
   if (order.deliveryStatus == 'picking') return ('En préparation', StatusTone.info);
   return ('Nouvelle', StatusTone.info);
 }
@@ -328,6 +330,74 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     );
   }
 
+  /// « Attribuer au livreur » : choix parmi les livreurs actifs (ou retrait)
+  Future<void> _assign() async {
+    List<PartnerLivreur> livreurs;
+    setState(() => _busy = true);
+    try {
+      livreurs = await widget.repository.activeLivreurs(widget.business.id);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    // '' = retirer le livreur ; null = sheet fermée
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.7),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text('Attribuer au livreur', style: Theme.of(context).textTheme.titleLarge),
+              ),
+              if (livreurs.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
+                  child: Text(
+                    'Aucun livreur actif. Invitez un membre avec le rôle « Livreur » (site ELM › Administration › '
+                    'Équipe) ou ajoutez vos livreurs dans « Gestion Livreurs ».',
+                  ),
+                ),
+              for (final l in livreurs)
+                ListTile(
+                  leading: const Icon(Icons.delivery_dining_outlined),
+                  title: Text(l.name),
+                  subtitle: l.phone == null ? null : Text(l.phone!),
+                  trailing: l.id == _order.livreurId ? const Icon(Icons.check_rounded) : null,
+                  onTap: () => Navigator.of(context).pop(l.id),
+                ),
+              if (_order.livreurId != null)
+                ListTile(
+                  leading: const Icon(Icons.person_remove_outlined),
+                  title: const Text('Retirer le livreur'),
+                  onTap: () => Navigator.of(context).pop(''),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted || choice == _order.livreurId) return;
+    await _run(
+      () => widget.repository.assignLivreur(_order.id, choice.isEmpty ? null : choice),
+      choice.isEmpty ? 'Livreur retiré' : 'Commande attribuée au livreur',
+    );
+  }
+
+  Future<void> _startDelivery() => _run(
+        () => widget.repository.startDelivery(_order.id),
+        'Commande sortie pour livraison',
+      );
+
   Future<void> _handOver() => _run(
         () => widget.repository.confirmHandOver(_order.id),
         _order.isDelivery ? 'Commande marquée livrée' : 'Commande marquée retirée',
@@ -364,26 +434,73 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     final order = _order;
     final (label, tone) = orderStatusOf(order);
 
-    final Widget? primary = order.canCollect
-        ? FilledButton.icon(
-            onPressed: _busy ? null : _collect,
-            icon: const Icon(Icons.payments_outlined),
-            label: Text('Encaisser ${formatCurrency(order.balanceDue, _currency)}'),
-          )
-        : order.canHandOver
-            ? FilledButton.icon(
-                onPressed: _busy ? null : _handOver,
-                icon: Icon(order.isDelivery ? Icons.local_shipping_outlined : Icons.storefront_outlined),
-                label: Text(order.isDelivery ? 'Marquer livrée' : 'Marquer retirée par le client'),
+    final collectButton = FilledButton.icon(
+      onPressed: _busy ? null : _collect,
+      icon: const Icon(Icons.payments_outlined),
+      label: Text('Encaisser ${formatCurrency(order.balanceDue, _currency)}'),
+    );
+    final deliveredButton = FilledButton.icon(
+      onPressed: _busy ? null : _handOver,
+      icon: const Icon(Icons.local_shipping_outlined),
+      label: const Text('Marquer livrée'),
+    );
+    final assignLabel = order.livreurId == null ? 'Attribuer au livreur' : 'Changer de livreur';
+
+    // Commande à livrer (migration 204) :
+    //  payée d'avance → Encaisser → Attribuer au livreur → Sortir pour livraison → Livrée
+    //  paiement à la livraison → Attribuer → Sortir pour livraison → Encaisser → Livrée
+    final deliveryFlow = order.isDelivery && !order.isCancelled && !order.isHandedOver;
+    final Widget? primary;
+    final Widget? secondary;
+    if (deliveryFlow) {
+      if (!order.deliveryStepsOpen) {
+        primary = collectButton;
+        secondary = null;
+      } else if (order.isAwaitingDeparture) {
+        final startButton = order.livreurId == null
+            ? OutlinedButton.icon(
+                onPressed: _busy ? null : _startDelivery,
+                icon: const Icon(Icons.delivery_dining_outlined),
+                label: const Text('Sortir pour livraison'),
               )
-            : null;
-    // Encaissée sur place puis remise : les deux actions restent accessibles, une seule en avant
-    final Widget? secondary = order.canCollect && order.canHandOver
-        ? OutlinedButton(
-            onPressed: _busy ? null : _handOver,
-            child: Text(order.isDelivery ? 'Marquer livrée' : 'Marquer retirée'),
-          )
-        : null;
+            : FilledButton.icon(
+                onPressed: _busy ? null : _startDelivery,
+                icon: const Icon(Icons.delivery_dining_outlined),
+                label: const Text('Sortir pour livraison'),
+              );
+        final assignButton = order.livreurId == null
+            ? FilledButton.icon(
+                onPressed: _busy ? null : _assign,
+                icon: const Icon(Icons.person_add_alt_1_outlined),
+                label: Text(assignLabel),
+              )
+            : OutlinedButton(onPressed: _busy ? null : _assign, child: Text(assignLabel));
+        primary = order.livreurId == null ? assignButton : startButton;
+        secondary = order.livreurId == null ? startButton : assignButton;
+      } else {
+        // En route : le livreur encaisse (paiement à la livraison), puis « Livrée »
+        primary = order.canCollect ? collectButton : deliveredButton;
+        secondary = null;
+      }
+    } else {
+      // Retrait en boutique (et commandes déjà livrées) : encaisser, puis remettre
+      primary = order.canCollect
+          ? collectButton
+          : order.canHandOver
+              ? FilledButton.icon(
+                  onPressed: _busy ? null : _handOver,
+                  icon: Icon(order.isDelivery ? Icons.local_shipping_outlined : Icons.storefront_outlined),
+                  label: Text(order.isDelivery ? 'Marquer livrée' : 'Marquer retirée par le client'),
+                )
+              : null;
+      // Encaissée sur place puis remise : les deux actions restent accessibles, une seule en avant
+      secondary = order.canCollect && order.canHandOver
+          ? OutlinedButton(
+              onPressed: _busy ? null : _handOver,
+              child: Text(order.isDelivery ? 'Marquer livrée' : 'Marquer retirée'),
+            )
+          : null;
+    }
 
     return PopScope(
       canPop: !_busy,
@@ -406,6 +523,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ],
             ),
+            if (order.isDelivery && !order.isCancelled) ...[
+              const SizedBox(height: 10),
+              _DeliveryInfo(order: order),
+            ],
             const SizedBox(height: 14),
             CustomerContactCard(
               name: order.customerName,
@@ -480,6 +601,16 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ),
             ],
+            if (deliveryFlow && order.isCashOnDelivery && order.isAwaitingDeparture && order.canCollect) ...[
+              const SizedBox(height: 12),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _busy ? null : _collect,
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Le client a déjà payé ? Encaisser'),
+                ),
+              ),
+            ],
             if (order.canCancel) ...[
               const SizedBox(height: 24),
               Center(
@@ -511,6 +642,47 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ),
       ),
+    );
+  }
+}
+
+/// Livraison : livreur attribué et mode de paiement choisi par le client
+class _DeliveryInfo extends StatelessWidget {
+  const _DeliveryInfo({required this.order});
+
+  final PartnerOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.delivery_dining_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                order.livreurName != null ? 'Livreur : ${order.livreurName}' : 'Aucun livreur attribué',
+                style: muted,
+              ),
+            ),
+          ],
+        ),
+        if (order.isCashOnDelivery)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              children: [
+                Icon(Icons.payments_outlined, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Expanded(child: Text('Paiement à la livraison : le livreur encaisse à la remise', style: muted)),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

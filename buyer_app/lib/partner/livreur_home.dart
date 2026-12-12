@@ -1,0 +1,376 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../utils/format.dart';
+import 'partner_models.dart';
+import 'partner_repository.dart';
+import 'partner_widgets.dart';
+
+/// Espace d'un compte au rôle « Livreur » (migration 204) : uniquement les
+/// commandes que la boutique lui a attribuées.
+/// Sortir pour livraison → (paiement à la livraison) Encaisser → Livrée.
+class LivreurHome extends StatefulWidget {
+  const LivreurHome({
+    super.key,
+    required this.repository,
+    required this.businesses,
+    required this.email,
+    required this.onSignOut,
+    required this.onNotifications,
+  });
+
+  final PartnerRepository repository;
+  final List<PartnerBusiness> businesses;
+  final String? email;
+  final Future<void> Function() onSignOut;
+  final Future<void> Function() onNotifications;
+
+  @override
+  State<LivreurHome> createState() => _LivreurHomeState();
+}
+
+class _LivreurHomeState extends State<LivreurHome> {
+  late PartnerBusiness _business = widget.businesses.first;
+  List<PartnerOrder> _orders = [];
+  bool _loading = true;
+  String? _error;
+  String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final orders = await widget.repository.myDeliveries(_business.id);
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _error = null;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      if (silent) {
+        showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
+      } else {
+        setState(() => _error = 'Impossible de charger vos livraisons. Vérifiez votre connexion.');
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _run(PartnerOrder order, Future<void> Function() action, String success) async {
+    setState(() => _busyId = order.id);
+    try {
+      await action();
+      if (mounted) showPartnerToast(context, success);
+      await _load(silent: true);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
+  Future<void> _collect(PartnerOrder order) async {
+    final currency = _business.currency;
+    final method = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+              child: Text(
+                'Encaisser ${formatCurrency(order.balanceDue, currency)}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.payments_outlined),
+              title: const Text('Espèces'),
+              onTap: () => Navigator.of(context).pop('cash'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.phone_android_outlined),
+              title: const Text('Mobile money (Wave, Orange Money…)'),
+              onTap: () => Navigator.of(context).pop('mobile_money'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (method == null || !mounted) return;
+    await _run(
+      order,
+      () => widget.repository.collectOrderPayment(order, method),
+      'Paiement de ${formatCurrency(order.balanceDue, currency)} encaissé',
+    );
+  }
+
+  Future<void> _chooseBusiness() async {
+    final picked = await showModalBottomSheet<PartnerBusiness>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final b in widget.businesses)
+              ListTile(
+                leading: const Icon(Icons.storefront_outlined),
+                title: Text(b.name),
+                trailing: b.id == _business.id ? const Icon(Icons.check_rounded) : null,
+                onTap: () => Navigator.of(context).pop(b),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || picked.id == _business.id || !mounted) return;
+    setState(() => _business = picked);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _orders.where((o) => !o.isHandedOver).toList();
+    final done = _orders.where((o) => o.isHandedOver).toList();
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Mes livraisons'),
+            Text(_business.name, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          if (widget.businesses.length > 1)
+            IconButton(
+              tooltip: 'Changer de boutique',
+              onPressed: _chooseBusiness,
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
+          PopupMenuButton<String>(
+            onSelected: (value) {
+              if (value == 'notifications') widget.onNotifications();
+              if (value == 'signout') widget.onSignOut();
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(value: 'notifications', child: Text('Notifications')),
+              PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
+            ],
+          ),
+        ],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        FilledButton(onPressed: _load, child: const Text('Réessayer')),
+                      ],
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _load(silent: true),
+                  child: _orders.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const [
+                            SizedBox(height: 80),
+                            PartnerEmptyState(
+                              icon: Icons.delivery_dining_outlined,
+                              message: 'Aucune livraison attribuée.\n'
+                                  'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
+                                  'et le montant à encaisser. Tirez vers le bas pour actualiser.',
+                            ),
+                          ],
+                        )
+                      : ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          children: [
+                            for (final order in active) ...[
+                              _DeliveryCard(
+                                order: order,
+                                currency: _business.currency,
+                                busy: _busyId == order.id,
+                                onStart: () => _run(
+                                  order,
+                                  () => widget.repository.startDelivery(order.id),
+                                  'Bonne route ! Commande en cours de livraison',
+                                ),
+                                onCollect: () => _collect(order),
+                                onDelivered: () => _run(
+                                  order,
+                                  () => widget.repository.confirmHandOver(order.id),
+                                  'Commande livrée ✓',
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            if (done.isNotEmpty) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                                child: Text('Livrées (24 h)', style: Theme.of(context).textTheme.titleSmall),
+                              ),
+                              for (final order in done)
+                                ListTile(
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                  leading: const Icon(Icons.check_circle_outline_rounded),
+                                  title: Text((order.customerName ?? '').trim().isEmpty
+                                      ? order.reference
+                                      : order.customerName!.trim()),
+                                  subtitle: Text(order.deliveryAddress ?? ''),
+                                  trailing: Text(formatCurrency(order.total, _business.currency)),
+                                ),
+                            ],
+                          ],
+                        ),
+                ),
+    );
+  }
+}
+
+class _DeliveryCard extends StatelessWidget {
+  const _DeliveryCard({
+    required this.order,
+    required this.currency,
+    required this.busy,
+    required this.onStart,
+    required this.onCollect,
+    required this.onDelivered,
+  });
+
+  final PartnerOrder order;
+  final String currency;
+  final bool busy;
+  final VoidCallback onStart;
+  final VoidCallback onCollect;
+  final VoidCallback onDelivered;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final address = (order.deliveryAddress ?? '').trim();
+    final paid = !order.canCollect;
+
+    final Widget action;
+    if (!order.isOutForDelivery) {
+      action = FilledButton.icon(
+        onPressed: busy ? null : onStart,
+        icon: const Icon(Icons.delivery_dining_outlined),
+        label: const Text('Sortir pour livraison'),
+      );
+    } else if (!paid) {
+      action = FilledButton.icon(
+        onPressed: busy ? null : onCollect,
+        icon: const Icon(Icons.payments_outlined),
+        label: Text('Encaisser ${formatCurrency(order.balanceDue, currency)}'),
+      );
+    } else {
+      action = FilledButton.icon(
+        onPressed: busy ? null : onDelivered,
+        icon: const Icon(Icons.task_alt_rounded),
+        label: const Text('Marquer livrée'),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CustomerContactCard(
+          name: order.customerName,
+          phone: order.customerPhone,
+          extra: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  StatusChip(
+                    label: order.isOutForDelivery ? 'En cours de livraison' : 'À livrer',
+                    tone: StatusTone.info,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(order.reference, style: theme.textTheme.bodySmall),
+                ],
+              ),
+              if (address.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.place_outlined, size: 18, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(address)),
+                    TextButton(
+                      onPressed: () => launchUrl(
+                        Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}'),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                      child: const Text('Itinéraire'),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 6),
+              Text(
+                order.items.map((i) => '${i.quantity} × ${i.name}').join(' · '),
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              if ((order.notes ?? '').trim().isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('Note : ${order.notes!.trim()}',
+                      style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      paid ? 'Déjà payée' : (order.isCashOnDelivery ? 'À encaisser à la livraison' : 'Reste à encaisser'),
+                    ),
+                  ),
+                  Text(
+                    formatCurrency(paid ? order.total : order.balanceDue, currency),
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: paid ? null : scheme.error,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (busy) const Padding(padding: EdgeInsets.only(bottom: 8), child: LinearProgressIndicator()),
+        action,
+      ],
+    );
+  }
+}

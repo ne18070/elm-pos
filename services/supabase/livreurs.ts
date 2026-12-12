@@ -10,6 +10,8 @@ export interface Livreur {
   phone: string;
   is_active: boolean;
   notes?: string | null;
+  /** Compte du personnel (rôle livreur) rattaché à cette fiche — migration 204. */
+  user_id?: string | null;
   created_at: string;
 }
 
@@ -48,8 +50,26 @@ export async function deleteLivreur(id: string): Promise<void> {
   await q(supabase.from('livreurs').delete().eq('id', id));
 }
 
+/**
+ * Attribue (ou retire, `null`) le livreur d'une commande — RPC de la migration 204 :
+ * réservé à l'équipe, passe la commande « À livrer » (`assigned`) ou la remet en attente.
+ */
 export async function assignLivreur(orderId: string, livreurId: string | null): Promise<void> {
-  await q(supabase.from('orders').update({ livreur_id: livreurId }).eq('id', orderId));
+  await q(supabase.rpc('assign_order_livreur', { p_order_id: orderId, p_livreur_id: livreurId }));
+}
+
+/** « Sortir pour livraison » : la commande passe « En cours de livraison » (migration 204). */
+export async function startOrderDelivery(orderId: string): Promise<void> {
+  await q(supabase.rpc('start_order_delivery', { p_order_id: orderId }));
+}
+
+/**
+ * Rattache une fiche livreur à un compte du personnel (rôle livreur) — `null` pour
+ * détacher. La fiche créée automatiquement pour ce compte est désactivée et ses
+ * livraisons en cours passent sur cette fiche (RPC, migration 204).
+ */
+export async function linkLivreurAccount(livreurId: string, userId: string | null): Promise<void> {
+  await q(supabase.rpc('link_livreur_account', { p_livreur_id: livreurId, p_user_id: userId as string }));
 }
 
 function normalizePhone(phone: string): string {

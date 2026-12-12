@@ -58,6 +58,14 @@ function orderStep(order: OrderRow): Step | null {
       ? { state: 'delivered', title: '🚚 Commande livrée', body: `Votre commande ${biz} a été livrée. Merci !` }
       : { state: 'delivered', title: '✅ Commande remise', body: `Vous avez récupéré votre commande chez ${biz}. Merci !` };
   }
+  // Sortie pour livraison (migration 204) : le livreur est en route
+  if (order.delivery_status === 'out_for_delivery') {
+    return {
+      state: 'out_for_delivery',
+      title: '🛵 Commande en route',
+      body: `Votre commande ${biz} est en cours de livraison. Le livreur arrive bientôt.`,
+    };
+  }
   if (order.delivery_status === 'picking') {
     return {
       state: 'picking',

@@ -16,6 +16,7 @@ import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
+import 'livreur_home.dart';
 import 'orders_tab.dart';
 import 'partner_drawer.dart';
 import 'partner_login_screen.dart';
@@ -204,6 +205,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
   late final _repository = PartnerRepository(widget.session.client);
 
   List<PartnerBusiness> _businesses = [];
+
+  /// Boutiques où ce compte est seulement livreur (migration 204) : sans boutique
+  /// gérable, l'espace se réduit à « Mes livraisons » (LivreurHome)
+  List<PartnerBusiness> _livreurBusinesses = [];
 
   /// Compte sans aucune boutique (inscrit dans l'app, email confirmé ensuite) :
   /// on propose de la créer, avec le nom saisi à l'inscription
@@ -558,6 +563,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       if (!mounted) return;
       setState(() {
         _businesses = manageable;
+        _livreurBusinesses = all.where((b) => b.role == 'livreur').toList();
         _hasNoBusiness = all.isEmpty;
         _pendingName = pendingName;
         _pendingKind = BusinessKind.fromSector(pendingSector);
@@ -807,6 +813,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading && _error == null && _businesses.isEmpty && _livreurBusinesses.isNotEmpty) {
+      return LivreurHome(
+        repository: _repository,
+        businesses: _livreurBusinesses,
+        email: widget.session.user?.email,
+        onSignOut: _signOut,
+        onNotifications: _openNotifications,
+      );
+    }
     final business = _business;
     return Scaffold(
       appBar: AppBar(
