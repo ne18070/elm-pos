@@ -1,6 +1,6 @@
 // ─── Authentication & Users ───────────────────────────────────────────────────
 
-export type UserRole = 'admin' | 'owner' | 'staff' | 'manager';
+export type UserRole = 'admin' | 'owner' | 'staff' | 'manager' | 'livreur';
 
 export interface User {
   id: string;
@@ -143,7 +143,7 @@ export interface StockMovement {
 // ─── Orders ───────────────────────────────────────────────────────────────────
 
 export type OrderStatus   = 'pending' | 'paid' | 'cancelled' | 'refunded';
-export type DeliveryStatus = 'pending' | 'picking' | 'delivered';
+export type DeliveryStatus = 'pending' | 'picking' | 'assigned' | 'out_for_delivery' | 'delivered';
 export type PaymentMethod = 'cash' | 'card' | 'mobile_money' | 'partial' | 'room_charge' | 'free' | 'loyalty';
 
 export interface OrderItem {
@@ -210,6 +210,9 @@ export interface Order {
   delivery_address?: string | null;
   delivery_location?: { latitude: number; longitude: number; name?: string; address?: string } | null;
   livreur_id?: string | null;
+  /** Mode de paiement choisi par le client à la commande en ligne (migration 204). */
+  requested_payment_method?: 'cash' | 'mobile_money' | 'lien_paiement' | null;
+  out_for_delivery_at?: string | null;
   student_id?: string | null;
   // joined
   cashier?: User;

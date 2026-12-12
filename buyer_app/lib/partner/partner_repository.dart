@@ -270,7 +270,8 @@ class PartnerRepository {
 
   static const _orderColumns =
       'id, created_at, status, total, amount_paid, customer_name, customer_phone, '
-      'delivery_address, delivery_type, delivery_status, notes, '
+      'delivery_address, delivery_type, delivery_status, notes, livreur_id, requested_payment_method, '
+      'livreur:livreurs(name), '
       'items:order_items(name, quantity, price, total)';
 
   /// Commandes passées sur la boutique en ligne, les plus récentes d'abord —
@@ -307,6 +308,50 @@ class PartnerRepository {
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw const AuthException('Session expirée');
     await _db.rpc('confirm_order_delivery', params: {'p_order_id': orderId, 'p_delivered_by': uid});
+  }
+
+  // ── Livraison (migration 204) ──────────────────────────────────────────────
+
+  /// Livreurs actifs de la boutique, pour « Attribuer au livreur »
+  Future<List<PartnerLivreur>> activeLivreurs(String businessId) async {
+    final rows = await _db
+        .from('livreurs')
+        .select('id, name, phone, user_id')
+        .eq('business_id', businessId)
+        .eq('is_active', true)
+        .order('name');
+    return rows.map(PartnerLivreur.fromJson).toList();
+  }
+
+  /// Attribue (ou retire, null) le livreur : la commande passe « À livrer »
+  Future<void> assignLivreur(String orderId, String? livreurId) async {
+    await _db.rpc('assign_order_livreur', params: {'p_order_id': orderId, 'p_livreur_id': livreurId});
+  }
+
+  /// « Sortir pour livraison » : la commande passe « En cours de livraison »
+  Future<void> startDelivery(String orderId) async {
+    await _db.rpc('start_order_delivery', params: {'p_order_id': orderId});
+  }
+
+  /// Compte livreur : commandes attribuées à ses fiches livreur — à sortir, en
+  /// route, ou livrées depuis 24 h. La RLS ne lui renvoie que les siennes.
+  Future<List<PartnerOrder>> myDeliveries(String businessId) async {
+    final uid = _db.auth.currentUser?.id;
+    if (uid == null) throw const AuthException('Session expirée');
+    final mine = await _db.from('livreurs').select('id').eq('business_id', businessId).eq('user_id', uid);
+    final ids = [for (final row in mine) '${row['id']}'];
+    if (ids.isEmpty) return [];
+    final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
+    final rows = await _db
+        .from('orders')
+        .select(_orderColumns)
+        .eq('business_id', businessId)
+        .inFilter('livreur_id', ids)
+        .inFilter('status', ['pending', 'paid'])
+        .or('delivery_status.in.(pending,picking,assigned,out_for_delivery),delivered_at.gte.$since')
+        .order('created_at', ascending: true)
+        .limit(200);
+    return rows.map(PartnerOrder.fromJson).toList();
   }
 
   /// Annulation : stock restitué, coupons libérés (cancel_order, migration 174).

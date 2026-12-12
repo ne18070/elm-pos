@@ -156,9 +156,20 @@ class MyOrder {
 
   bool get isOpen => stage == MyOrderStage.toPay || stage == MyOrderStage.toHandOver;
 
+  /// Le livreur est parti avec la commande (delivery_status out_for_delivery, migration 204)
+  bool get isOutForDelivery => isDelivery && deliveryStatus == 'out_for_delivery';
+
   String get stageLabel => switch (stage) {
-        MyOrderStage.toPay => isOnline ? 'En attente de paiement' : 'À régler',
-        MyOrderStage.toHandOver => isDelivery ? 'Payée · en livraison' : 'Payée · à retirer',
+        MyOrderStage.toPay => isOutForDelivery
+            ? 'En route · à régler au livreur'
+            : isOnline
+                ? 'En attente de paiement'
+                : 'À régler',
+        MyOrderStage.toHandOver => !isDelivery
+            ? 'Payée · à retirer'
+            : isOutForDelivery
+                ? 'Payée · en cours de livraison'
+                : 'Payée · à livrer',
         MyOrderStage.done => !isOnline
             ? 'Payée'
             : isDelivery

@@ -1,6 +1,7 @@
 import type { Order, Business, LoyaltyReceiptData } from '../../types';
 import type { Staff, StaffPayment, StaffAttendance } from '../../services/supabase/staff';
 import { formatCurrency } from './utils';
+import { receiptDeliveryAddressHtml as deliveryAddressOf } from './receipt-delivery';
 
 // --- Montant en lettres (français) -------------------------------------------
 
@@ -112,12 +113,14 @@ function paymentLines(order: Order, currency: string): string {
   ).join('');
 }
 
+
 // --- Template 1 : Ticket thermique (80mm) ------------------------------------
 
 export function generateThermalReceipt(order: Order, business: Business, extra?: { loyalty?: LoyaltyReceiptData }): string {
   const cur  = business.currency ?? 'XOF';
   const paid = paidAmount(order);
   const change = Math.max(0, paid - order.total);
+  const deliveryAddress = deliveryAddressOf(order);
 
   const itemsHtml = (order.items ?? []).map((item) => `
     <tr>
@@ -230,6 +233,12 @@ export function generateThermalReceipt(order: Order, business: Business, extra?:
     ${extra.loyalty.new_balance !== undefined ? `<div>Solde : ${extra.loyalty.new_balance} pts</div>` : ''}
   </div>` : ''}
 
+  ${deliveryAddress ? `
+  <hr class="divider">
+  <div style="font-size:12px;line-height:1.4">
+    <span class="bold">Livraison sur :</span> ${deliveryAddress}
+  </div>` : ''}
+
   <hr class="divider">
 
   <!-- Pied de page -->
@@ -291,6 +300,11 @@ export function generateA4DuplicateInvoice(order: Order, business: Business): st
         <span class="client-label">Client :</span>
         <span class="client-name">${order.customer_name ?? ''}</span>
         ${order.customer_phone ? `<span class="client-phone">  ${order.customer_phone}</span>` : ''}
+      </div>` : ''}
+      ${deliveryAddressOf(order) ? `
+      <div class="client-box">
+        <span class="client-label">Livraison sur :</span>
+        <span class="client-name">${deliveryAddressOf(order)}</span>
       </div>` : ''}
 
       <!-- ═══ ARTICLES ═══ -->

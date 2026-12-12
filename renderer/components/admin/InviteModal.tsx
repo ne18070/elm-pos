@@ -8,6 +8,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { inviteUser } from '@services/supabase/users';
 import { useAuthStore } from '@/store/auth';
 import { getContextualRoleLabel } from '@/lib/permissions';
+import type { UserRole } from '@pos-types';
 
 interface InviteModalProps {
   businessId: string;
@@ -19,6 +20,7 @@ const ROLES = [
   { value: 'staff',   label: 'Caissier',       desc: 'Accès à la caisse uniquement' },
   { value: 'manager', label: 'Manager',         desc: 'Accès opérationnel complet, sans données financières sensibles' },
   { value: 'admin',   label: 'Administrateur',  desc: 'Accès complet sauf gestion propriétaire' },
+  { value: 'livreur', label: 'Livreur',         desc: 'Voit seulement les commandes qui lui sont attribuées : sortie, encaissement à la livraison, livrée' },
 ];
 
 function generatePassword(): string {
@@ -66,7 +68,7 @@ export function InviteModal({ businessId, onClose, onInvited }: InviteModalProps
       await inviteUser({
         email:         form.email.trim(),
         full_name:     form.full_name.trim() || form.email.split('@')[0],
-        role:          form.role as 'admin' | 'staff',
+        role:          form.role as UserRole,
         business_id:   businessId,
         password:      existingUser ? undefined : form.password,
         existing_user: existingUser,

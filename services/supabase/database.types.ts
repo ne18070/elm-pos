@@ -3242,6 +3242,7 @@ export type Database = {
           name: string
           notes: string | null
           phone: string
+          user_id: string | null
         }
         Insert: {
           business_id: string
@@ -3251,6 +3252,7 @@ export type Database = {
           name: string
           notes?: string | null
           phone: string
+          user_id?: string | null
         }
         Update: {
           business_id?: string
@@ -3260,6 +3262,7 @@ export type Database = {
           name?: string
           notes?: string | null
           phone?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -3594,6 +3597,8 @@ export type Database = {
           id: string
           livreur_id: string | null
           notes: string | null
+          out_for_delivery_at: string | null
+          requested_payment_method: string | null
           order_channel: string
           order_type: string
           payment_token: string | null
@@ -3631,6 +3636,8 @@ export type Database = {
           id?: string
           livreur_id?: string | null
           notes?: string | null
+          out_for_delivery_at?: string | null
+          requested_payment_method?: string | null
           order_channel?: string
           order_type?: string
           payment_token?: string | null
@@ -3668,6 +3675,8 @@ export type Database = {
           id?: string
           livreur_id?: string | null
           notes?: string | null
+          out_for_delivery_at?: string | null
+          requested_payment_method?: string | null
           order_channel?: string
           order_type?: string
           payment_token?: string | null
@@ -7990,6 +7999,15 @@ export type Database = {
         Args: { p_delivered_by: string; p_order_id: string }
         Returns: undefined
       }
+      assign_order_livreur: {
+        Args: { p_livreur_id: string | null; p_order_id: string }
+        Returns: undefined
+      }
+      link_livreur_account: {
+        Args: { p_livreur_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      start_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       create_boutique_order: { Args: { order_data: Json }; Returns: Json }
       create_business: { Args: { business_data: Json }; Returns: Json }
       create_business_v2: {

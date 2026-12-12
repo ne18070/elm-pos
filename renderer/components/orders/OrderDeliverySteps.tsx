@@ -1,0 +1,196 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Bike, Check, MapPin, PackageCheck, Truck, UserCheck } from 'lucide-react';
+import { Button } from '@/components/ui';
+import { toUserError } from '@/lib/user-error';
+import { useCan } from '@/hooks/usePermission';
+import { useAuthStore } from '@/store/auth';
+import { useNotificationStore } from '@/store/notifications';
+import { confirmOrderDelivery } from '@services/supabase/orders';
+import { assignLivreur, getLivreurs, startOrderDelivery, type Livreur } from '@services/supabase/livreurs';
+import { isCashOnDelivery } from '@/lib/order-delivery';
+import type { Order } from '@pos-types';
+
+interface Props {
+  order: Order;
+  /** Reste à encaisser (0 : commande soldée). */
+  remaining: number;
+  /** Applique le changement d'étape à la commande affichée (liste + panneau). */
+  onChanged: (patch: Partial<Order>) => void;
+}
+
+type Step = { key: string; label: string; done: boolean; current: boolean };
+
+/**
+ * Étapes d'une commande à livrer, dans le panneau « Commandes en ligne » :
+ * attribuer au livreur, sortir pour livraison, marquer livrée. L'encaissement
+ * reste le bouton « Encaisser » du panneau (avant les étapes si payé d'avance,
+ * après la sortie si le client paie à la livraison).
+ */
+export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
+  const { business, user } = useAuthStore();
+  const { success, error: notifError } = useNotificationStore();
+  const can = useCan();
+  const canAssign  = can('assign_livreur');
+  const canConfirm = can('confirm_delivery');
+
+  const [livreurs, setLivreurs] = useState<Livreur[]>([]);
+  const [livreurId, setLivreurId] = useState(order.livreur_id ?? '');
+  const [busy, setBusy] = useState<null | 'assign' | 'out' | 'delivered'>(null);
+
+  useEffect(() => { setLivreurId(order.livreur_id ?? ''); }, [order.id, order.livreur_id]);
+  useEffect(() => {
+    if (!business?.id) return;
+    getLivreurs(business.id).then(setLivreurs).catch(() => {});
+  }, [business?.id]);
+
+  const cod      = isCashOnDelivery(order);
+  const paid     = remaining <= 0.01;
+  const status   = order.delivery_status;
+  const prepared = status === 'pending' || status === 'picking' || status === 'assigned';
+  const onTheWay = status === 'out_for_delivery';
+  const assigned = livreurs.find((l) => l.id === order.livreur_id);
+  // Payée d'avance mais pas encore encaissée : on encaisse d'abord (bouton du panneau)
+  const waitingPayment = !paid && !cod;
+
+  const steps: Step[] = [
+    ...(cod ? [] : [{ key: 'pay', label: 'Encaissée', done: paid, current: !paid }]),
+    { key: 'assign', label: 'Livreur attribué', done: !!order.livreur_id || onTheWay, current: !waitingPayment && prepared && !order.livreur_id },
+    { key: 'out', label: 'Sortie pour livraison', done: onTheWay, current: !waitingPayment && prepared && !!order.livreur_id },
+    ...(cod ? [{ key: 'pay', label: 'Encaissée par le livreur', done: paid, current: onTheWay && !paid }] : []),
+    { key: 'delivered', label: 'Livrée', done: status === 'delivered', current: onTheWay && paid },
+  ];
+
+  async function run(kind: 'assign' | 'out' | 'delivered', fn: () => Promise<void>, patch: Partial<Order>, message: string) {
+    setBusy(kind);
+    try {
+      await fn();
+      success(message);
+      onChanged(patch);
+    } catch (err) {
+      notifError(toUserError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const address = order.delivery_address?.trim() || order.delivery_location?.address || '';
+  const mapsUrl = order.delivery_location
+    ? `https://www.google.com/maps/search/?api=1&query=${order.delivery_location.latitude},${order.delivery_location.longitude}`
+    : address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null;
+
+  return (
+    <div className="rounded-xl border border-surface-border bg-surface-input p-3 space-y-3">
+      <div className="flex items-start gap-2">
+        <Truck className="w-4 h-4 text-content-brand shrink-0 mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-content-primary">
+            À livrer{cod ? ' · paiement à la livraison' : ''}
+          </p>
+          {address && (
+            <p className="text-xs text-content-secondary break-words">
+              {address}
+              {mapsUrl && (
+                <a href={mapsUrl} target="_blank" rel="noreferrer" className="ml-1 inline-flex items-center gap-0.5 text-content-brand hover:underline">
+                  <MapPin className="w-3 h-3" /> Itinéraire
+                </a>
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Étapes */}
+      <ol className="space-y-1">
+        {steps.map((s) => (
+          <li key={s.key} className={`flex items-center gap-2 text-xs ${s.done ? 'text-status-success' : s.current ? 'text-content-primary font-semibold' : 'text-content-muted'}`}>
+            <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${s.done ? 'bg-badge-success border-status-success' : s.current ? 'border-brand-500' : 'border-surface-border'}`}>
+              {s.done && <Check className="w-3 h-3" />}
+            </span>
+            {s.label}
+            {s.key === 'assign' && assigned && <span className="font-normal text-content-secondary">— {assigned.name}</span>}
+          </li>
+        ))}
+      </ol>
+
+      {waitingPayment && (
+        <p className="text-xs text-content-secondary">Encaissez la commande, puis attribuez-la au livreur.</p>
+      )}
+
+      {/* Attribuer au livreur (avant la sortie) */}
+      {!waitingPayment && prepared && canAssign && (
+        <div className="space-y-1.5">
+          <label htmlFor={`livreur-${order.id}`} className="text-xs text-content-secondary block">Livreur</label>
+          {livreurs.length === 0 ? (
+            <p className="text-xs text-content-muted">
+              Aucun livreur actif. Ajoutez-en dans « Gestion Livreurs » ou invitez un compte Livreur dans l&apos;équipe.
+            </p>
+          ) : (
+            <div className="flex gap-2">
+              <select
+                id={`livreur-${order.id}`}
+                value={livreurId}
+                onChange={(e) => setLivreurId(e.target.value)}
+                className="input h-10 text-sm flex-1 min-w-0"
+              >
+                <option value="">Choisir…</option>
+                {livreurs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+              <Button
+                variant={order.livreur_id ? 'secondary' : 'primary'}
+                size="sm"
+                className="h-10"
+                loading={busy === 'assign'}
+                disabled={!livreurId || livreurId === order.livreur_id || busy !== null}
+                onClick={() => run('assign', () => assignLivreur(order.id, livreurId),
+                  { livreur_id: livreurId, delivery_status: 'assigned' },
+                  'Commande attribuée au livreur')}
+              >
+                <UserCheck className="w-4 h-4" />
+                {order.livreur_id ? 'Changer' : 'Attribuer'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sortir pour livraison */}
+      {!waitingPayment && prepared && canAssign && (
+        <Button
+          variant={order.livreur_id ? 'primary' : 'secondary'}
+          className="w-full h-11"
+          loading={busy === 'out'}
+          disabled={busy !== null}
+          onClick={() => run('out', () => startOrderDelivery(order.id),
+            { delivery_status: 'out_for_delivery', out_for_delivery_at: new Date().toISOString() },
+            'Commande sortie pour livraison')}
+        >
+          <Bike className="w-4 h-4" />
+          Sortir pour livraison
+        </Button>
+      )}
+
+      {/* Livrée : une fois encaissée */}
+      {onTheWay && canConfirm && (
+        paid ? (
+          <Button
+            className="w-full h-11"
+            loading={busy === 'delivered'}
+            disabled={busy !== null || !user}
+            onClick={() => user && run('delivered', () => confirmOrderDelivery(order.id, user.id),
+              { delivery_status: 'delivered', delivered_at: new Date().toISOString() },
+              'Commande livrée ✓')}
+          >
+            <PackageCheck className="w-4 h-4" />
+            Marquer livrée
+          </Button>
+        ) : (
+          <p className="text-xs text-content-secondary">
+            Le livreur encaisse à la remise, puis marque la commande livrée.
+          </p>
+        )
+      )}
+    </div>
+  );
+}

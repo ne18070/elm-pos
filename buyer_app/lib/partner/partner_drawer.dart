@@ -15,6 +15,7 @@ String partnerRoleLabel(String role) => switch (role) {
       'owner' => 'Propriétaire',
       'admin' => 'Administrateur',
       'manager' => 'Gérant',
+      'livreur' => 'Livreur',
       _ => 'Membre',
     };
 

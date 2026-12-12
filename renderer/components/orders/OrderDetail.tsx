@@ -21,6 +21,8 @@ import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
+import { OrderDeliverySteps } from './OrderDeliverySteps';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
 
 interface OrderDetailProps {
@@ -83,6 +85,12 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   const onlineToCollect  = isOnlineToCollect(order);
   const toCollect        = partial || onlineToCollect;
   const statusBadge      = orderStatusBadge(order);
+  const deliveryBadge    = deliveryStatusBadge(order);
+  // Commande à livrer : étapes Attribuer → Sortir → Livrée (OrderDeliverySteps)
+  const showDelivery     = isDeliveryOrder(order) && !!order.source && ['boutique', 'whatsapp', 'public'].includes(order.source) && order.delivery_status !== 'delivered';
+  // Paiement à la livraison : tant que la commande n'est pas sortie, la première
+  // étape est « Sortir pour livraison » — « Encaisser » passe au second plan.
+  const codBeforeDeparture = isCashOnDelivery(order) && order.delivery_status !== 'out_for_delivery';
   // Le caissier (staff) peut modifier une commande tant qu'aucun paiement n'a
   // été encaissé — le RPC update_pending_order refuse dès qu'un acompte existe.
   const canEdit          = canEditOrders && order.status === 'pending' && paidAmt <= 0.01;
@@ -423,8 +431,19 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
           {/* Statut */}
           <div className="flex items-center justify-between">
             <p className="label">Statut</p>
-            <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+            <div className="flex items-center gap-1.5 flex-wrap justify-end">
+              <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+              {deliveryBadge && <Badge tone={deliveryBadge.tone}>{deliveryBadge.label}</Badge>}
+            </div>
           </div>
+
+          {showDelivery && !editMode && (
+            <OrderDeliverySteps
+              order={order}
+              remaining={remaining}
+              onChanged={(patch) => onOrderPatched?.(order.id, (o) => ({ ...o, ...patch }))}
+            />
+          )}
 
           {/* Client (acompte) */}
           {order.customer_name && (
@@ -670,7 +689,11 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
           {onlineToCollect && !showCompleteForm && (
             <div className="flex gap-2 p-3 bg-badge-info border border-status-info/30 rounded-xl text-xs text-status-info">
               <CreditCard className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>Commande en ligne : le client règle à la livraison ou au retrait. Encaissez-la au moment du paiement.</span>
+              <span>
+                {isCashOnDelivery(order)
+                  ? 'Paiement à la livraison : sortez la commande pour livraison, le livreur encaisse à la remise.'
+                  : 'Commande en ligne : le client règle à la livraison ou au retrait. Encaissez-la au moment du paiement.'}
+              </span>
             </div>
           )}
           {partial && !showCompleteForm && (
@@ -826,6 +849,15 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
                   </button>
                 </div>
               </div>
+            ) : codBeforeDeparture ? (
+              // Paiement à la livraison : encaissement possible (client passé payer), mais secondaire
+              <button
+                onClick={() => setShowCompleteForm(true)}
+                className="btn-secondary w-full flex items-center justify-center gap-2 h-10 text-xs"
+              >
+                <CreditCard className="w-4 h-4" />
+                Déjà payé ? Encaisser ({fmt(remaining)})
+              </button>
             ) : partial ? (
               <button
                 onClick={() => setShowCompleteForm(true)}

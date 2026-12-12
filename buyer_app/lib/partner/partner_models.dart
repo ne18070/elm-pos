@@ -206,6 +206,9 @@ class PartnerOrder {
     this.customerPhone,
     this.deliveryAddress,
     this.notes,
+    this.livreurId,
+    this.livreurName,
+    this.requestedPaymentMethod,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -224,6 +227,9 @@ class PartnerOrder {
         customerPhone: json['customer_phone'] as String?,
         deliveryAddress: json['delivery_address'] as String?,
         notes: json['notes'] as String?,
+        livreurId: json['livreur_id'] as String?,
+        livreurName: (json['livreur'] is Map) ? (json['livreur'] as Map)['name'] as String? : null,
+        requestedPaymentMethod: json['requested_payment_method'] as String?,
       );
 
   final String id;
@@ -237,7 +243,8 @@ class PartnerOrder {
   /// pickup (retrait) · delivery (livraison)
   final String deliveryType;
 
-  /// pending · picking · delivered
+  /// pending · picking · assigned (« À livrer ») · out_for_delivery (« En cours de
+  /// livraison ») · delivered — migration 204
   final String deliveryStatus;
   final List<PartnerOrderItem> items;
   final String? customerName;
@@ -245,7 +252,26 @@ class PartnerOrder {
   final String? deliveryAddress;
   final String? notes;
 
+  /// Livreur attribué (livreurs.id) et son nom
+  final String? livreurId;
+  final String? livreurName;
+
+  /// Mode de paiement choisi par le client en commandant : cash · mobile_money · lien_paiement
+  final String? requestedPaymentMethod;
+
   bool get isDelivery => deliveryType == 'delivery';
+
+  /// Paiement à la livraison : la première étape est « Sortir pour livraison »,
+  /// le livreur encaisse à la remise (migration 204)
+  bool get isCashOnDelivery => isDelivery && status == 'pending' && requestedPaymentMethod == 'cash';
+
+  /// Encore en boutique (préparation ou attribuée), pas encore sortie
+  bool get isAwaitingDeparture =>
+      isDelivery && !isCancelled && const {'pending', 'picking', 'assigned'}.contains(deliveryStatus);
+  bool get isOutForDelivery => deliveryStatus == 'out_for_delivery';
+
+  /// Les étapes livreur sont ouvertes : payée d'avance, ou paiement à la livraison
+  bool get deliveryStepsOpen => isPaid || isCashOnDelivery;
   bool get isCancelled => status == 'cancelled' || status == 'refunded';
   bool get isPaid => status == 'paid';
   bool get isHandedOver => deliveryStatus == 'delivered';
@@ -256,12 +282,31 @@ class PartnerOrder {
   bool get needsAction => !isCancelled && (!isPaid || !isHandedOver);
 
   bool get canCollect => status == 'pending' && balanceDue > 0.005;
-  bool get canHandOver => (status == 'pending' || status == 'paid') && !isHandedOver;
+  /// Une commande à livrer n'est « livrée » qu'encaissée (ENCAISSER_AVANT_LIVRAISON)
+  bool get canHandOver =>
+      (status == 'pending' || status == 'paid') && !isHandedOver && (!isDelivery || isPaid);
   bool get canCancel => status == 'pending' || status == 'paid';
 
   String get reference => '#${shortOrderId(id)}';
 
   int get articleCount => items.fold(0, (sum, i) => sum + i.quantity);
+}
+
+/// Fiche livreur (table livreurs) — userId renseigné si elle est reliée à un compte
+class PartnerLivreur {
+  const PartnerLivreur({required this.id, required this.name, this.phone, this.userId});
+
+  factory PartnerLivreur.fromJson(Map<String, dynamic> json) => PartnerLivreur(
+        id: '${json['id']}',
+        name: (json['name'] as String?)?.trim().isNotEmpty == true ? (json['name'] as String).trim() : 'Livreur',
+        phone: (json['phone'] as String?)?.trim().isNotEmpty == true ? (json['phone'] as String).trim() : null,
+        userId: json['user_id'] as String?,
+      );
+
+  final String id;
+  final String name;
+  final String? phone;
+  final String? userId;
 }
 
 // ── Ordres de travail (service_orders, migration 024) ───────────────────────

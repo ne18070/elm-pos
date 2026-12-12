@@ -207,15 +207,21 @@ class OrderStageCard extends StatelessWidget {
           Icons.schedule_rounded,
           scheme.tertiaryContainer,
           scheme.onTertiaryContainer,
-          order.isOnline
-              ? 'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
-              : 'Montant restant à régler en boutique.',
+          order.isOutForDelivery
+              ? 'Votre commande est en route : vous réglez le livreur à la remise.'
+              : order.isOnline
+                  ? 'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
+                  : 'Montant restant à régler en boutique.',
         ),
       MyOrderStage.toHandOver => (
           order.isDelivery ? Icons.local_shipping_outlined : Icons.storefront_outlined,
           scheme.primaryContainer,
           scheme.onPrimaryContainer,
-          order.isDelivery ? 'Paiement reçu, votre commande est en route.' : 'Paiement reçu, passez la récupérer.',
+          !order.isDelivery
+              ? 'Paiement reçu, passez la récupérer.'
+              : order.isOutForDelivery
+                  ? 'Paiement reçu, votre commande est en route.'
+                  : 'Paiement reçu, la boutique prépare votre livraison.',
         ),
       MyOrderStage.done => (
           Icons.check_circle_outline_rounded,

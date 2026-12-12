@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import * as net from 'net';
 import type { PrinterStatus, ReceiptData } from '../../types';
-import { formatReceiptLines } from './escpos';
+import { formatReceiptLines, wrapText } from './escpos';
 
 export interface PrinterConfig {
   type: 'usb' | 'network';
@@ -283,6 +283,14 @@ export class PrinterManager {
         divider + '\n',
         `Paiement : ${lines.paymentMethod}\n`,
         divider + '\n',
+        ...(lines.deliveryAddress
+          ? [
+              `${ESC}E\x01`,
+              ...wrapText(`Livraison sur : ${lines.deliveryAddress}`, W).map((l) => l + '\n'),
+              `${ESC}E\x00`,
+              divider + '\n',
+            ]
+          : []),
         lines.footer ? center(lines.footer) + '\n' : '',
         center('Merci de votre visite !') + '\n\n\n',
         `${GS}V\x41\x03`,                              // coupe papier partiel
@@ -383,8 +391,18 @@ export class PrinterManager {
               .style('normal')
               .drawLine()
               .text(`Paiement : ${lines.paymentMethod}`)
-              .drawLine()
-              .align('ct');
+              .drawLine();
+
+            if (lines.deliveryAddress) {
+              p = p
+                .align('lt')
+                .style('b')
+                .text(`Livraison sur : ${lines.deliveryAddress}`)
+                .style('normal')
+                .drawLine();
+            }
+
+            p = p.align('ct');
 
             if (lines.footer) p = p.text(lines.footer);
 

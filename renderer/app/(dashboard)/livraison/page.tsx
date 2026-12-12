@@ -30,9 +30,11 @@ import { dispatchTableChanged } from '@/hooks/useRealtimeSync';
 import type { Order } from '@pos-types';
 
 const DELIVERY_LABELS = {
-  pending:   { label: 'En attente',  color: 'text-status-warning bg-badge-warning border-status-warning/40' },
-  picking:   { label: 'En cours',    color: 'text-content-brand bg-badge-brand border-brand-500/40'   },
-  delivered: { label: 'Livré',       color: 'text-status-success bg-badge-success border-status-success'   },
+  pending:          { label: 'En attente',  color: 'text-status-warning bg-badge-warning border-status-warning/40' },
+  picking:          { label: 'En cours',    color: 'text-content-brand bg-badge-brand border-brand-500/40'   },
+  assigned:         { label: 'À livrer',    color: 'text-status-info bg-badge-info border-status-info/40' },
+  out_for_delivery: { label: 'En livraison', color: 'text-content-brand bg-badge-brand border-brand-500/40' },
+  delivered:        { label: 'Livré',       color: 'text-status-success bg-badge-success border-status-success'   },
 };
 
 export default function LivraisonPage() {
@@ -223,6 +225,8 @@ export default function LivraisonPage() {
         prev.map((o) => o.id === assigningOrder.id ? { ...o, livreur_id: livreurId } as any : o)
       );
       setAssigningOrder(null);
+      // Le statut de livraison change aussi (« À livrer » / retour en attente)
+      fetchOrders(true);
     } catch (err) {
       notifError(toUserError(err));
     } finally {
@@ -231,7 +235,8 @@ export default function LivraisonPage() {
   }
 
   const pending = orders.filter((o) => o.delivery_status === 'pending');
-  const picking = orders.filter((o) => o.delivery_status === 'picking');
+  // En cours (préparation, attribuée au livreur, en route) avant les commandes en attente
+  const picking = orders.filter((o) => o.delivery_status !== 'pending');
   const listOrders = [...picking, ...pending];
   const allSelected = listOrders.length > 0 && listOrders.every((o) => selectedIds.has(o.id));
 

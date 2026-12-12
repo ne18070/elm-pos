@@ -21,6 +21,7 @@ import { getResellers, type Reseller } from '@services/supabase/resellers';
 import type { Order, OrderStatus } from '@pos-types';
 import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, isAcompte, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { deliveryStatusBadge } from '@/lib/order-delivery';
 
 // Vues de travail (onglets) : une question chacune. Le statut, le revendeur et
 // les dates sont des filtres à côté, pas des onglets — l'ancienne barre de 8
@@ -537,6 +538,7 @@ export default function OrdersPage() {
                   const partial   = isAcompte(order);
                   const toCollect = isOnlineToCollect(order);
                   const status    = orderStatusBadge(order);
+                  const delivery  = deliveryStatusBadge(order);
                   const paidAmt   = getPaidAmount(order);
                   const remaining = order.total - paidAmt;
                   const qty       = order.items?.reduce((s, i) => s + i.quantity, 0) ?? 0;
@@ -638,7 +640,10 @@ export default function OrdersPage() {
 
                       {/* Statut */}
                       <td className="px-3 py-2">
-                        <Badge tone={status.tone}>{status.label}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          <Badge tone={status.tone}>{status.label}</Badge>
+                          {delivery && order.delivery_status !== 'delivered' && <Badge tone={delivery.tone}>{delivery.label}</Badge>}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -690,7 +695,11 @@ export default function OrdersPage() {
           // Reflète immédiatement un paiement encaissé dans la liste, sans
           // attendre le refetch (voir handleCompletePayment) — le refetch
           // déclenché juste après reste la source de vérité en arrière-plan.
-          onOrderPatched={patchOrder}
+          onOrderPatched={(id, updater) => {
+            patchOrder(id, updater);
+            // Le panneau garde sa propre copie : étapes de livraison sans le fermer
+            setSelectedOrder((s) => (s && s.id === id ? updater(s) : s));
+          }}
           onPrint={(o) => setPrintOrder(o)}
         />
       )}

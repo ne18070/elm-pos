@@ -17,6 +17,36 @@ export interface ReceiptLines {
   total: string;
   paymentMethod: string;
   footer?: string;
+  /** Adresse de livraison (commande à livrer) — imprimée en bas du ticket. */
+  deliveryAddress?: string;
+}
+
+/** Adresse à imprimer « Livraison sur : … » si le client a demandé une livraison. */
+export function receiptDeliveryAddress(order: ReceiptData['order']): string | undefined {
+  if (order.delivery_type !== 'delivery') return undefined;
+  const address = (order.delivery_address ?? order.delivery_location?.address ?? '').trim();
+  return address || undefined;
+}
+
+/** Coupe un texte en lignes de `width` caractères au plus (sur les espaces si possible). */
+export function wrapText(text: string, width: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split(/\r?\n/)) {
+    let line = '';
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      let w = word;
+      while (w.length > width) {
+        if (line) { out.push(line); line = ''; }
+        out.push(w.slice(0, width));
+        w = w.slice(width);
+      }
+      if (!line) line = w;
+      else if (line.length + 1 + w.length <= width) line += ' ' + w;
+      else { out.push(line); line = w; }
+    }
+    if (line) out.push(line);
+  }
+  return out;
 }
 
 export function formatReceiptLines(data: ReceiptData): ReceiptLines {
@@ -48,6 +78,7 @@ export function formatReceiptLines(data: ReceiptData): ReceiptLines {
     total: fmt(order.total),
     paymentMethod: order.payments.map((p) => p.method).join(', '),
     footer: business.receipt_footer,
+    deliveryAddress: receiptDeliveryAddress(order),
   };
 }
 
@@ -91,6 +122,9 @@ export function generateTextReceipt(data: ReceiptData): string {
     divider,
     `Payment: ${lines.paymentMethod}`,
     divider,
+    ...(lines.deliveryAddress
+      ? [...wrapText(`Livraison sur : ${lines.deliveryAddress}`, width), divider]
+      : []),
     ...(lines.footer ? [center(lines.footer)] : []),
     center('Thank you!'),
   ].filter((l) => l !== '');
