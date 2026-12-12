@@ -13,37 +13,123 @@ import '../utils/format.dart';
 import 'crash_reporting.dart';
 import 'product_status_card.dart';
 
-/// Partage d'un produit (photo + description + lien de la boutique) par la feuille de
-/// partage du téléphone : Statut / discussion WhatsApp, Facebook, Instagram, TikTok…
+enum ShareKind { product, service }
+
+/// Ce qui est partagé : un produit de la boutique ou une prestation (services).
+class ShareItem {
+  const ShareItem._({
+    required this.kind,
+    required this.id,
+    required this.name,
+    required this.priceText,
+    required this.shopName,
+    required this.shopUrl,
+    required this.link,
+    this.description,
+    this.detail,
+    this.imageUrl,
+  });
+
+  /// [ref] : référence publique de la boutique (slug ou id)
+  factory ShareItem.product({
+    required String ref,
+    required String id,
+    required String name,
+    required double price,
+    required String currency,
+    required String shopName,
+    String? description,
+    String? imageUrl,
+  }) =>
+      ShareItem._(
+        kind: ShareKind.product,
+        id: id,
+        name: name,
+        priceText: formatCurrency(price, currency),
+        shopName: shopName,
+        shopUrl: ProductShare.boutiqueUrl(ref),
+        link: ProductShare.productUrl(ref, id),
+        description: description,
+        imageUrl: imageUrl,
+      );
+
+  /// Les prestations n'ont pas de photo : le visuel montre le logo de l'établissement.
+  /// Prix à 0 = « Prix sur devis » (comme dans l'espace partenaire).
+  factory ShareItem.service({
+    required String ref,
+    required String id,
+    required String name,
+    required double price,
+    required String currency,
+    required String shopName,
+    String? durationLabel,
+    String? description,
+    String? logoUrl,
+  }) =>
+      ShareItem._(
+        kind: ShareKind.service,
+        id: id,
+        name: name,
+        priceText: price > 0 ? formatCurrency(price, currency) : 'Prix sur devis',
+        shopName: shopName,
+        shopUrl: ProductShare.servicesUrl(ref),
+        link: ProductShare.serviceUrl(ref, id),
+        description: description,
+        detail: (durationLabel ?? '').isEmpty ? null : 'Durée : $durationLabel',
+        imageUrl: logoUrl,
+      );
+
+  final ShareKind kind;
+  final String id;
+  final String name;
+  final String priceText;
+  final String shopName;
+
+  /// Lien court de l'établissement, affiché sur le visuel (facile à recopier)
+  final String shopUrl;
+
+  /// Lien direct (cliquable) de la légende : ouvre la fiche du produit / de la prestation
+  final String link;
+  final String? description;
+
+  /// Ligne sous le prix (ex. « Durée : 1 h 30 »)
+  final String? detail;
+  final String? imageUrl;
+
+  bool get isService => kind == ShareKind.service;
+}
+
+/// Partage d'un produit ou d'une prestation par la feuille de partage du téléphone :
+/// Statut / discussion WhatsApp, Facebook, Instagram, TikTok…
 ///
-/// Un visuel 9:16 (ProductStatusCard : photo, prix, nom, lien) est joint comme FICHIER
-/// (et non comme lien) : c'est ce qui permet de le publier en Statut WhatsApp ou en
-/// story, le texte devenant la légende. Si le visuel échoue, la photo brute est jointe ;
-/// sans photo non plus, seul le texte est partagé.
+/// Un visuel 9:16 (ProductStatusCard) est joint comme FICHIER (et non comme lien) :
+/// c'est ce qui permet de le publier en Statut WhatsApp ou en story, le texte devenant
+/// la légende. Si le visuel échoue, la photo brute du produit est jointe ; à défaut,
+/// seul le texte est partagé.
 class ProductShare {
   ProductShare._();
 
   /// Lien public de la boutique (`/boutique/<ref>`) : le slug quand on l'a, sinon l'id
   static String boutiqueUrl(String ref) => '${AppConfig.siteUrl}/boutique/${Uri.encodeComponent(ref)}';
 
+  /// Page des prestations (`/services/<ref>`)
+  static String servicesUrl(String ref) => '${AppConfig.siteUrl}/services/${Uri.encodeComponent(ref)}';
+
   /// Lien direct du produit : la boutique s'ouvre sur sa fiche, dans l'app (App Links /
   /// Universal Links, préfixe /boutique/ déjà déclaré) comme sur le web
   static String productUrl(String ref, String productId) =>
       '${boutiqueUrl(ref)}?$productLinkParam=${Uri.encodeComponent(productId)}';
 
+  /// Lien direct d'une prestation (préfixe /services/ déjà déclaré pour l'app)
+  static String serviceUrl(String ref, String serviceId) =>
+      '${servicesUrl(ref)}?$serviceLinkParam=${Uri.encodeComponent(serviceId)}';
+
   /// Texte du partage — `*…*` = gras sur WhatsApp, sans effet ailleurs.
-  static String buildText({
-    required String name,
-    required double price,
-    required String currency,
-    required String shopName,
-    required String link,
-    String? description,
-  }) {
+  static String buildText(ShareItem item) {
     final buffer = StringBuffer()
-      ..writeln('*${name.trim()}*')
-      ..writeln(formatCurrency(price, currency));
-    final details = _shorten(description);
+      ..writeln('*${item.name.trim()}*')
+      ..writeln(item.detail == null ? item.priceText : '${item.priceText} · ${item.detail}');
+    final details = _shorten(item.description);
     if (details.isNotEmpty) {
       buffer
         ..writeln()
@@ -51,8 +137,10 @@ class ProductShare {
     }
     buffer
       ..writeln()
-      ..writeln('Disponible chez ${shopName.trim()} — commandez en ligne :')
-      ..write(link);
+      ..writeln(item.isService
+          ? 'Proposé par ${item.shopName.trim()} — faites votre demande en ligne :'
+          : 'Disponible chez ${item.shopName.trim()} — commandez en ligne :')
+      ..write(item.link);
     return buffer.toString();
   }
 
@@ -65,30 +153,10 @@ class ProductShare {
     return '${(lastSpace > max * 0.6 ? cut.substring(0, lastSpace) : cut).trimRight()}…';
   }
 
-  /// Ouvre la feuille de partage. [origin] : widget d'où part le partage (iPad : la
-  /// feuille s'y ancre, sinon le partage échoue).
-  static Future<void> share(
-    BuildContext context, {
-    required String productId,
-    required String name,
-    required double price,
-    required String currency,
-    required String shopName,
-    required String shopUrl,
-    required String productUrl,
-    String? description,
-    String? imageUrl,
-  }) async {
-    // Légende : lien direct du produit (cliquable) ; le visuel affiche le lien court de
-    // la boutique, plus facile à recopier
-    final text = buildText(
-      name: name,
-      price: price,
-      currency: currency,
-      shopName: shopName,
-      link: productUrl,
-      description: description,
-    );
+  /// Ouvre la feuille de partage. [context] : celui du bouton touché (iPad : la feuille
+  /// s'y ancre, sinon le partage échoue).
+  static Future<void> share(BuildContext context, ShareItem item) async {
+    final text = buildText(item);
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -97,23 +165,14 @@ class ProductShare {
     messenger?.showSnackBar(
       const SnackBar(content: Text('Préparation du visuel…'), duration: Duration(seconds: 3)),
     );
-    final image = await _buildImage(
-      productId: productId,
-      name: name,
-      price: price,
-      currency: currency,
-      shopName: shopName,
-      shopUrl: shopUrl,
-      description: description,
-      imageUrl: imageUrl,
-    );
+    final image = await _buildImage(item);
     messenger?.hideCurrentSnackBar();
 
     try {
       await SharePlus.instance.share(
         ShareParams(
           text: text,
-          subject: name.trim(),
+          subject: item.name.trim(),
           files: image == null ? null : [image],
           sharePositionOrigin: origin,
         ),
@@ -126,18 +185,9 @@ class ProductShare {
     }
   }
 
-  /// Visuel 9:16 (ProductStatusCard) ; à défaut la photo brute ; à défaut rien (texte seul).
-  static Future<XFile?> _buildImage({
-    required String productId,
-    required String name,
-    required double price,
-    required String currency,
-    required String shopName,
-    required String shopUrl,
-    String? description,
-    String? imageUrl,
-  }) async {
-    final photo = await _download(imageUrl);
+  /// Visuel 9:16 ; à défaut la photo brute (produits) ; à défaut rien (texte seul).
+  static Future<XFile?> _buildImage(ShareItem item) async {
+    final photo = await _download(item.imageUrl);
     Directory dir;
     try {
       dir = await getTemporaryDirectory();
@@ -157,26 +207,31 @@ class ProductShare {
         await GoogleFonts.pendingFonts().timeout(const Duration(seconds: 3));
       } catch (_) {}
       final png = await ProductStatusCard.render(
-        name: name,
-        price: price,
-        currency: currency,
-        shopName: shopName,
-        shopUrl: shopUrl,
-        description: description,
+        name: item.name,
+        priceText: item.priceText,
+        shopName: item.shopName,
+        shopUrl: item.shopUrl,
+        description: item.description,
+        detail: item.detail,
+        callToAction: item.isService ? 'Faites votre demande en ligne' : 'Commandez en ligne',
         photo: photo?.bytes,
+        // Logo de l'établissement (prestations) : entier, centré, jamais recadré
+        photoIsLogo: item.isService,
+        placeholderIcon: item.isService ? Icons.handyman_outlined : Icons.shopping_bag_outlined,
         logo: logo,
         fontFamily: fontFamily,
       );
-      // Nom fixe par produit : un nouveau partage écrase le précédent (pas d'accumulation)
-      final file = File('${dir.path}/statut-$productId.png');
+      // Nom fixe par élément : un nouveau partage écrase le précédent (pas d'accumulation)
+      final file = File('${dir.path}/statut-${item.id}.png');
       await file.writeAsBytes(png, flush: true);
       return XFile(file.path, mimeType: 'image/png');
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'product_status_card');
     }
-    if (photo == null) return null;
+    // Partager le logo seul n'aurait pas de sens : texte seul pour une prestation
+    if (photo == null || item.isService) return null;
     try {
-      final file = File('${dir.path}/partage-$productId.${photo.ext}');
+      final file = File('${dir.path}/partage-${item.id}.${photo.ext}');
       await file.writeAsBytes(photo.bytes, flush: true);
       return XFile(file.path, mimeType: photo.ext == 'jpg' ? 'image/jpeg' : 'image/${photo.ext}');
     } catch (_) {

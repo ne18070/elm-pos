@@ -1,75 +1,88 @@
-import 'package:elm_boutique/services/product_share.dart';
 import 'package:elm_boutique/models/directory.dart';
+import 'package:elm_boutique/services/product_share.dart';
 import 'package:elm_boutique/utils/format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-void main() {
-  test('texte : nom en gras, prix, description, boutique et lien', () {
-    final text = ProductShare.buildText(
-      name: ' Robe wax ',
-      price: 15000,
+const _id = '3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b';
+
+ShareItem _product({String name = 'Robe wax', double price = 15000, String? description}) => ShareItem.product(
+      ref: 'chez-awa',
+      id: _id,
+      name: name,
+      price: price,
       currency: 'XOF',
-      description: 'Taille unique, coton.',
       shopName: 'Chez Awa',
-      link: 'https://www.elm-app.click/boutique/chez-awa',
+      description: description,
     );
+
+void main() {
+  test('produit : nom en gras, prix, description, boutique et lien direct', () {
+    final text = ProductShare.buildText(_product(name: ' Robe wax ', description: 'Taille unique, coton.'));
     expect(
       text,
       '*Robe wax*\n${formatCurrency(15000, 'XOF')}\n\nTaille unique, coton.\n\n'
-      'Disponible chez Chez Awa — commandez en ligne :\nhttps://www.elm-app.click/boutique/chez-awa',
+      'Disponible chez Chez Awa — commandez en ligne :\n'
+      'https://www.elm-app.click/boutique/chez-awa?produit=$_id',
     );
   });
 
   test('sans description : pas de ligne vide en trop', () {
-    final text = ProductShare.buildText(
-      name: 'Savon',
-      price: 500,
-      currency: 'XOF',
-      description: '   ',
-      shopName: 'B',
-      link: 'u',
-    );
-    expect(text.split('\n'), ['*Savon*', formatCurrency(500, 'XOF'), '', 'Disponible chez B — commandez en ligne :', 'u']);
+    final lines = ProductShare.buildText(_product(name: 'Savon', price: 500, description: '   ')).split('\n');
+    expect(lines.take(4), ['*Savon*', formatCurrency(500, 'XOF'), '', 'Disponible chez Chez Awa — commandez en ligne :']);
   });
 
   test('description longue coupée sur un mot (légende de Statut WhatsApp)', () {
-    final long = List.filled(200, 'mot').join(' ');
-    final text = ProductShare.buildText(
-      name: 'P',
-      price: 1,
-      currency: 'XOF',
-      description: long,
-      shopName: 'B',
-      link: 'u',
-    );
+    final text = ProductShare.buildText(_product(description: List.filled(200, 'mot').join(' ')));
     final details = text.split('\n')[3];
     expect(details.endsWith('mot…'), isTrue);
     expect(details.length, lessThanOrEqualTo(401));
     expect(text.length, lessThan(700));
   });
 
-  test('lien boutique encodé', () {
-    expect(ProductShare.boutiqueUrl('chez-awa'), 'https://www.elm-app.click/boutique/chez-awa');
+  test('prestation : durée, « sur devis », lien /services/…?prestation=', () {
+    final item = ShareItem.service(
+      ref: 'garage-diallo',
+      id: _id,
+      name: 'Vidange',
+      price: 0,
+      currency: 'XOF',
+      shopName: 'Garage Diallo',
+      durationLabel: '1 h 30',
+    );
+    expect(
+      ProductShare.buildText(item),
+      '*Vidange*\nPrix sur devis · Durée : 1 h 30\n\n'
+      'Proposé par Garage Diallo — faites votre demande en ligne :\n'
+      'https://www.elm-app.click/services/garage-diallo?prestation=$_id',
+    );
+    expect(item.shopUrl, 'https://www.elm-app.click/services/garage-diallo');
   });
 
   test('lien produit : relu par parseBusinessLink (app) avec le produit', () {
-    const id = '3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b';
-    final url = ProductShare.productUrl('chez-awa', id);
-    expect(url, 'https://www.elm-app.click/boutique/chez-awa?produit=$id');
-    final target = parseBusinessLink(url)!;
+    final target = parseBusinessLink(ProductShare.productUrl('chez-awa', _id))!;
     expect(target.ref, 'chez-awa');
     expect(target.kind, VisitKind.boutique);
-    expect(target.productId, id);
+    expect(target.productId, _id);
+    expect(target.serviceId, isNull);
   });
 
-  test('lien boutique seul ou produit invalide : pas de fiche produit', () {
-    expect(parseBusinessLink('https://www.elm-app.click/boutique/chez-awa')!.productId, isNull);
-    expect(parseBusinessLink('https://www.elm-app.click/boutique/chez-awa?produit=abc')!.productId, isNull);
-    expect(parseBusinessLink('https://www.elm-app.click/services/x?produit=3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b')!.productId, isNull);
+  test('lien prestation : relu par parseBusinessLink (app) avec la prestation', () {
+    final target = parseBusinessLink(ProductShare.serviceUrl('garage-diallo', _id))!;
+    expect(target.ref, 'garage-diallo');
+    expect(target.kind, VisitKind.service);
+    expect(target.serviceId, _id);
+    expect(target.productId, isNull);
+  });
+
+  test('lien sans élément, élément invalide ou paramètre d\'un autre type : pas de fiche', () {
+    expect(parseBusinessLink('https://www.elm-app.click/boutique/chez-awa')!.itemId, isNull);
+    expect(parseBusinessLink('https://www.elm-app.click/boutique/chez-awa?produit=abc')!.itemId, isNull);
+    expect(parseBusinessLink('https://www.elm-app.click/services/x?produit=$_id')!.itemId, isNull);
+    expect(parseBusinessLink('https://www.elm-app.click/boutique/x?prestation=$_id')!.itemId, isNull);
     // Paramètres dans un autre ordre (ex. suivi ajouté par un réseau social)
     expect(
-      parseBusinessLink('https://www.elm-app.click/boutique/a?fbclid=x&produit=3F2B8C1E-4A5D-4E6F-8A7B-9C0D1E2F3A4B&utm=1')!.productId,
-      '3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b',
+      parseBusinessLink('https://www.elm-app.click/boutique/a?fbclid=x&produit=${_id.toUpperCase()}&utm=1')!.productId,
+      _id,
     );
   });
 }

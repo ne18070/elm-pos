@@ -132,17 +132,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     });
   }
 
-  /// [productId] : lien produit partagé, sa fiche s'ouvre une fois le catalogue chargé
-  Future<void> _open(String businessId, VisitKind kind, {String? productId}) async {
+  /// [itemId] : lien direct partagé (produit ou prestation), sa fiche s'ouvre une fois
+  /// le catalogue chargé
+  Future<void> _open(String businessId, VisitKind kind, {String? itemId}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => kind == VisitKind.service
-            ? ServiceScreen(businessId: businessId, repository: widget.repository, store: widget.store)
+            ? ServiceScreen(
+                businessId: businessId,
+                repository: widget.repository,
+                store: widget.store,
+                openServiceId: itemId,
+              )
             : BoutiqueScreen(
                 boutiqueId: businessId,
                 repository: widget.repository,
                 store: widget.store,
-                openProductId: productId,
+                openProductId: itemId,
               ),
       ),
     );
@@ -277,7 +283,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       }
       // Fiche liée ouverte depuis l'accueil, quel que soit l'écran affiché
       Navigator.of(context).popUntil((route) => route.isFirst);
-      await _open(info.id, target.kind, productId: target.productId);
+      await _open(info.id, target.kind, itemId: target.itemId);
     } catch (_) {
       if (mounted) _showMessage('Impossible d’ouvrir ce lien. Vérifiez votre connexion.');
     }
@@ -361,7 +367,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       showDragHandle: true,
       builder: (_) => _OpenLinkSheet(repository: widget.repository),
     );
-    if (target != null && mounted) await _open(target.businessId, target.kind, productId: target.productId);
+    if (target != null && mounted) await _open(target.businessId, target.kind, itemId: target.itemId);
   }
 
   @override
@@ -1174,11 +1180,11 @@ class _RecentStrip extends StatelessWidget {
 }
 
 class _ResolvedLink {
-  const _ResolvedLink(this.businessId, this.kind, {this.productId});
+  const _ResolvedLink(this.businessId, this.kind, {this.itemId});
 
   final String businessId;
   final VisitKind kind;
-  final String? productId;
+  final String? itemId;
 }
 
 /// Ouvrir une boutique ou un service à partir du lien reçu (WhatsApp, SMS…).
@@ -1222,7 +1228,7 @@ class _OpenLinkSheetState extends State<_OpenLinkSheet> {
         });
         return;
       }
-      Navigator.of(context).pop(_ResolvedLink(info.id, target.kind, productId: target.productId));
+      Navigator.of(context).pop(_ResolvedLink(info.id, target.kind, itemId: target.itemId));
     } catch (_) {
       if (!mounted) return;
       setState(() {

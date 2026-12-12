@@ -30,6 +30,9 @@ export function boutiqueConfirmationPath(ref: string, token: string): string {
 /** Paramètre d'un lien produit : /boutique/<ref>?produit=<id> (partage depuis l'app ELM Boutique) */
 export const PRODUCT_PARAM = 'produit';
 
+/** Paramètre d'un lien prestation : /services/<ref>?prestation=<id> (partage depuis l'app) */
+export const SERVICE_PARAM = 'prestation';
+
 export function useBoutiqueParams(): { businessId: string | null; orderToken: string | null; productId: string | null } {
   const params = useParams<{ businessId?: string; orderId?: string }>();
   const search = useSearchParams();

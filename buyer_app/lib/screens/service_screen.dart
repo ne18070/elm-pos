@@ -6,6 +6,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/service.dart';
+import '../services/product_share.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -22,11 +23,15 @@ class ServiceScreen extends StatefulWidget {
     required this.businessId,
     required this.repository,
     required this.store,
+    this.openServiceId,
   });
 
   final String businessId;
   final BoutiqueRepository repository;
   final LocalStore store;
+
+  /// Lien direct partagé (`?prestation=<id>`) : fiche ouverte dès le catalogue chargé
+  final String? openServiceId;
 
   @override
   State<ServiceScreen> createState() => _ServiceScreenState();
@@ -91,6 +96,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
         _catalog = catalog;
         _offlineSince = null;
       });
+      _openLinkedService();
     } catch (_) {
       if (!mounted) return;
       if (_info != null) {
@@ -126,6 +132,112 @@ class _ServiceScreenState extends State<ServiceScreen> {
 
   List<ServiceItem> get _filtered =>
       _categoryId == null ? _catalog : _catalog.where((i) => i.categoryId == _categoryId).toList();
+
+  bool _linkedServiceHandled = false;
+
+  /// Une seule fois, après le chargement réseau (le cache peut dater d'avant la prestation)
+  void _openLinkedService() {
+    final id = widget.openServiceId;
+    if (id == null || _linkedServiceHandled) return;
+    _linkedServiceHandled = true;
+    final item = _catalog.where((i) => i.id == id).firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (item != null) {
+        _showDetails(item);
+      } else {
+        // Masquée ou supprimée : la liste des prestations reste ouverte
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cette prestation n’est plus proposée. Voici les autres services.')),
+        );
+      }
+    });
+  }
+
+  /// Fiche d'une prestation : description complète, ajout à la demande, partage
+  Future<void> _showDetails(ServiceItem item) async {
+    final info = _info!;
+    final duration = item.durationLabel;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final theme = Theme.of(context);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.85),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                Text(item.name, style: theme.textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Text(
+                      item.price > 0 ? formatCurrency(item.price, info.currency) : 'Prix sur devis',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: theme.colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (duration != null) ...[
+                      const SizedBox(width: 12),
+                      Icon(Icons.schedule, size: 16, color: theme.colorScheme.onSurfaceVariant),
+                      const SizedBox(width: 4),
+                      Text(duration, style: theme.textTheme.bodyMedium),
+                    ],
+                  ],
+                ),
+                if ((item.description ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(item.description!),
+                ],
+                const SizedBox(height: 24),
+                FilledButton.icon(
+                  onPressed: () {
+                    _cart.add(item);
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.add),
+                  label: const Text('Ajouter à ma demande'),
+                ),
+                const SizedBox(height: 8),
+                // Builder : le contexte du bouton sert d'ancre à la feuille de partage (iPad)
+                Builder(
+                  builder: (buttonContext) => OutlinedButton.icon(
+                    onPressed: () => _shareService(buttonContext, item),
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Partager (WhatsApp, Statut…)'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Visuel (logo de l'établissement) + description + lien direct de la prestation
+  Future<void> _shareService(BuildContext buttonContext, ServiceItem item) {
+    final info = _info!;
+    return ProductShare.share(
+      buttonContext,
+      ShareItem.service(
+        ref: info.id,
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        currency: info.currency,
+        shopName: info.name,
+        durationLabel: item.durationLabel,
+        description: item.description,
+        logoUrl: info.logoUrl,
+      ),
+    );
+  }
 
   Future<void> _openAppointment() async {
     final info = _info;
@@ -329,7 +441,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
               ),
             ),
           for (final item in items)
-            _ServiceTile(item: item, currency: _info!.currency, cart: _cart),
+            _ServiceTile(item: item, currency: _info!.currency, cart: _cart, onTap: () => _showDetails(item)),
         ],
       ),
     );
@@ -337,11 +449,14 @@ class _ServiceScreenState extends State<ServiceScreen> {
 }
 
 class _ServiceTile extends StatelessWidget {
-  const _ServiceTile({required this.item, required this.currency, required this.cart});
+  const _ServiceTile({required this.item, required this.currency, required this.cart, required this.onTap});
 
   final ServiceItem item;
   final String currency;
   final ServiceCart cart;
+
+  /// Fiche de la prestation (description complète, partage)
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -349,7 +464,10 @@ class _ServiceTile extends StatelessWidget {
     final duration = item.durationLabel;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
         child: Row(
           children: [
@@ -418,6 +536,7 @@ class _ServiceTile extends StatelessWidget {
               },
             ),
           ],
+        ),
         ),
       ),
     );
