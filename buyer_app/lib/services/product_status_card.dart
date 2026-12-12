@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
-import '../utils/format.dart';
 
 /// Visuel 1080 × 1920 (format 9:16 des Statuts WhatsApp et des stories) d'un produit :
 /// nom de la boutique, photo, prix, nom, début de la description et lien de la boutique.
@@ -19,16 +18,21 @@ class ProductStatusCard {
   static const width = 1080.0;
   static const height = 1920.0;
 
-  /// PNG du visuel. [photo] : octets de la photo du produit (null → pictogramme).
+  /// PNG du visuel. [photo] : octets de la photo du produit (null → [placeholderIcon]) ;
+  /// avec [photoIsLogo], c'est le logo de l'établissement (prestation) : affiché entier,
+  /// avec une marge, au lieu d'être recadré. [detail] : ligne sous le nom (durée…).
   /// [logo] : octets du logo ELM (assets/logo.png), facultatif.
   static Future<Uint8List> render({
     required String name,
-    required double price,
-    required String currency,
+    required String priceText,
     required String shopName,
     required String shopUrl,
     String? description,
+    String? detail,
+    String callToAction = 'Commandez en ligne',
     Uint8List? photo,
+    bool photoIsLogo = false,
+    IconData placeholderIcon = Icons.shopping_bag_outlined,
     Uint8List? logo,
     String? fontFamily,
   }) async {
@@ -80,7 +84,15 @@ class ProductStatusCard {
     );
     final photoRRect = RRect.fromRectAndRadius(photoRect, const Radius.circular(56));
     canvas.drawRRect(photoRRect, Paint()..color = ElmColors.paper);
-    if (photoImage != null) {
+    if (photoImage != null && photoIsLogo) {
+      paintImage(
+        canvas: canvas,
+        rect: photoRect.deflate(150),
+        image: photoImage,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+      );
+    } else if (photoImage != null) {
       final inner = photoRRect.deflate(14);
       canvas.save();
       canvas.clipRRect(inner);
@@ -96,10 +108,10 @@ class ProductStatusCard {
       canvas.drawRRect(photoRRect.deflate(14), Paint()..color = ElmColors.mist);
       _text(
         canvas,
-        String.fromCharCode(Icons.shopping_bag_outlined.codePoint),
+        String.fromCharCode(placeholderIcon.codePoint),
         TextStyle(
-          fontFamily: Icons.shopping_bag_outlined.fontFamily,
-          package: Icons.shopping_bag_outlined.fontPackage,
+          fontFamily: placeholderIcon.fontFamily,
+          package: placeholderIcon.fontPackage,
           fontSize: 300,
           color: ElmColors.inkMuted.withValues(alpha: 0.5),
         ),
@@ -109,7 +121,7 @@ class ProductStatusCard {
     }
 
     // Prix : pastille jaune « soleil » à cheval sur le bas de la photo
-    final pricePainter = _painter(formatCurrency(price, currency), style(76, ElmColors.ink, FontWeight.w900),
+    final pricePainter = _painter(priceText, style(76, ElmColors.ink, FontWeight.w900),
         maxWidth: width - 240, maxLines: 1);
     final pillWidth = pricePainter.width + 112;
     final pillRect = Rect.fromCenter(
@@ -128,6 +140,10 @@ class ProductStatusCard {
     // Nom puis début de la description
     var y = pillRect.bottom + 56;
     y += _text(canvas, name.trim(), style(64, Colors.white, FontWeight.w800), top: y, maxLines: 2);
+    if ((detail ?? '').trim().isNotEmpty) {
+      y += 16;
+      y += _text(canvas, detail!.trim(), style(40, ElmColors.blueSoft, FontWeight.w700), top: y, maxLines: 1);
+    }
     final details = (description ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
     // Description : autant de lignes (2 max) qu'il en tient avant le pied de page
     const footerTop = 1600.0;
@@ -138,7 +154,7 @@ class ProductStatusCard {
     }
 
     // Lien de la boutique (lisible, à recopier) puis signature ELM, au-dessus de « Répondre »
-    _text(canvas, 'Commandez en ligne', style(36, Colors.white.withValues(alpha: 0.7)), top: footerTop, maxLines: 1);
+    _text(canvas, callToAction, style(36, Colors.white.withValues(alpha: 0.7)), top: footerTop, maxLines: 1);
     _text(canvas, _displayUrl(shopUrl), style(42, ElmColors.sun, FontWeight.w700), top: footerTop + 50, maxLines: 1);
 
     const logoSize = 64.0;

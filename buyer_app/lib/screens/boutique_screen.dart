@@ -383,15 +383,16 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     final info = _info!;
     return ProductShare.share(
       buttonContext,
-      productId: product.id,
-      name: product.name,
-      price: product.price,
-      currency: info.currency,
-      description: product.description,
-      imageUrl: product.imageUrl,
-      shopName: info.name,
-      shopUrl: ProductShare.boutiqueUrl(info.id),
-      productUrl: ProductShare.productUrl(info.id, product.id),
+      ShareItem.product(
+        ref: info.id,
+        id: product.id,
+        name: product.name,
+        price: product.price,
+        currency: info.currency,
+        shopName: info.name,
+        description: product.description,
+        imageUrl: product.imageUrl,
+      ),
     );
   }
 

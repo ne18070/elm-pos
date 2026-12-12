@@ -8,13 +8,32 @@ import 'partner_models.dart';
 Future<void> shareProductOf(BuildContext buttonContext, PartnerBusiness business, PartnerProduct product) =>
     ProductShare.share(
       buttonContext,
-      productId: product.id,
-      name: product.name,
-      price: product.price,
-      currency: business.currency,
-      description: product.description,
-      imageUrl: product.imageUrl,
-      shopName: business.name,
-      shopUrl: ProductShare.boutiqueUrl(business.publicRef),
-      productUrl: ProductShare.productUrl(business.publicRef, product.id),
+      ShareItem.product(
+        ref: business.publicRef,
+        id: product.id,
+        name: product.name,
+        price: product.price,
+        currency: business.currency,
+        shopName: business.name,
+        description: product.description,
+        imageUrl: product.imageUrl,
+      ),
+    );
+
+/// Partage d'une prestation : visuel (logo de l'établissement), prix ou « sur devis »,
+/// durée, description et lien direct de la prestation (`/services/<ref>?prestation=<id>`).
+Future<void> shareServiceOf(BuildContext buttonContext, PartnerBusiness business, PartnerServiceItem item) =>
+    ProductShare.share(
+      buttonContext,
+      ShareItem.service(
+        ref: business.publicRef,
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        currency: business.currency,
+        shopName: business.name,
+        durationLabel: (item.durationMin ?? 0) > 0 ? formatDuration(item.durationMin!) : null,
+        description: item.description,
+        logoUrl: business.logoUrl,
+      ),
     );

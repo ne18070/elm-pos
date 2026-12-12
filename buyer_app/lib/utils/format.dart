@@ -23,20 +23,26 @@ String formatCurrency(num amount, [String currency = 'XOF']) {
 }
 
 class LinkTarget {
-  const LinkTarget(this.ref, this.kind, {this.productId});
+  const LinkTarget(this.ref, this.kind, {this.itemId});
 
   final String ref;
   final VisitKind kind;
 
-  /// Lien produit `…/boutique/<ref>?produit=<id>` : fiche du produit ouverte à l'arrivée
-  final String? productId;
+  /// Lien direct `…/boutique/<ref>?produit=<id>` ou `…/services/<ref>?prestation=<id>` :
+  /// fiche du produit / de la prestation ouverte à l'arrivée
+  final String? itemId;
+
+  String? get productId => kind == VisitKind.boutique ? itemId : null;
+  String? get serviceId => kind == VisitKind.service ? itemId : null;
 }
 
-/// Paramètre d'un lien produit — même nom que PRODUCT_PARAM (renderer/lib/boutique-routes.ts)
+/// Paramètres des liens directs — mêmes noms que PRODUCT_PARAM / SERVICE_PARAM
+/// (renderer/lib/boutique-routes.ts)
 const productLinkParam = 'produit';
+const serviceLinkParam = 'prestation';
 
-String? _productIdOf(String link) {
-  final match = RegExp('[?&]$productLinkParam=([0-9a-fA-F-]{36})(?:[&#]|\$)').firstMatch(link);
+String? _itemIdOf(String link, String param) {
+  final match = RegExp('[?&]$param=([0-9a-fA-F-]{36})(?:[&#]|\$)').firstMatch(link);
   final id = match?.group(1);
   return id != null && isUuid(id) ? id.toLowerCase() : null;
 }
@@ -48,11 +54,11 @@ LinkTarget? parseBusinessLink(String input) {
   final fromLink = RegExp(r'/(boutique|services)/([^/?#\s]+)').firstMatch(trimmed);
   if (fromLink != null) {
     final kind = fromLink.group(1) == 'services' ? VisitKind.service : VisitKind.boutique;
-    final productId = kind == VisitKind.boutique ? _productIdOf(trimmed) : null;
+    final itemId = _itemIdOf(trimmed, kind == VisitKind.service ? serviceLinkParam : productLinkParam);
     try {
-      return LinkTarget(Uri.decodeComponent(fromLink.group(2)!), kind, productId: productId);
+      return LinkTarget(Uri.decodeComponent(fromLink.group(2)!), kind, itemId: itemId);
     } on ArgumentError {
-      return LinkTarget(fromLink.group(2)!, kind, productId: productId);
+      return LinkTarget(fromLink.group(2)!, kind, itemId: itemId);
     }
   }
   return RegExp(r'^[\w-]+$').hasMatch(trimmed) ? LinkTarget(trimmed, VisitKind.boutique) : null;
