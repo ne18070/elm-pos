@@ -23,10 +23,22 @@ String formatCurrency(num amount, [String currency = 'XOF']) {
 }
 
 class LinkTarget {
-  const LinkTarget(this.ref, this.kind);
+  const LinkTarget(this.ref, this.kind, {this.productId});
 
   final String ref;
   final VisitKind kind;
+
+  /// Lien produit `…/boutique/<ref>?produit=<id>` : fiche du produit ouverte à l'arrivée
+  final String? productId;
+}
+
+/// Paramètre d'un lien produit — même nom que PRODUCT_PARAM (renderer/lib/boutique-routes.ts)
+const productLinkParam = 'produit';
+
+String? _productIdOf(String link) {
+  final match = RegExp('[?&]$productLinkParam=([0-9a-fA-F-]{36})(?:[&#]|\$)').firstMatch(link);
+  final id = match?.group(1);
+  return id != null && isUuid(id) ? id.toLowerCase() : null;
 }
 
 /// Lien partagé (`…/boutique/<ref>` ou `…/services/<ref>`) ou code saisi (→ boutique).
@@ -36,10 +48,11 @@ LinkTarget? parseBusinessLink(String input) {
   final fromLink = RegExp(r'/(boutique|services)/([^/?#\s]+)').firstMatch(trimmed);
   if (fromLink != null) {
     final kind = fromLink.group(1) == 'services' ? VisitKind.service : VisitKind.boutique;
+    final productId = kind == VisitKind.boutique ? _productIdOf(trimmed) : null;
     try {
-      return LinkTarget(Uri.decodeComponent(fromLink.group(2)!), kind);
+      return LinkTarget(Uri.decodeComponent(fromLink.group(2)!), kind, productId: productId);
     } on ArgumentError {
-      return LinkTarget(fromLink.group(2)!, kind);
+      return LinkTarget(fromLink.group(2)!, kind, productId: productId);
     }
   }
   return RegExp(r'^[\w-]+$').hasMatch(trimmed) ? LinkTarget(trimmed, VisitKind.boutique) : null;

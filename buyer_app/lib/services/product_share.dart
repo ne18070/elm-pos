@@ -26,13 +26,18 @@ class ProductShare {
   /// Lien public de la boutique (`/boutique/<ref>`) : le slug quand on l'a, sinon l'id
   static String boutiqueUrl(String ref) => '${AppConfig.siteUrl}/boutique/${Uri.encodeComponent(ref)}';
 
+  /// Lien direct du produit : la boutique s'ouvre sur sa fiche, dans l'app (App Links /
+  /// Universal Links, préfixe /boutique/ déjà déclaré) comme sur le web
+  static String productUrl(String ref, String productId) =>
+      '${boutiqueUrl(ref)}?$productLinkParam=${Uri.encodeComponent(productId)}';
+
   /// Texte du partage — `*…*` = gras sur WhatsApp, sans effet ailleurs.
   static String buildText({
     required String name,
     required double price,
     required String currency,
     required String shopName,
-    required String shopUrl,
+    required String link,
     String? description,
   }) {
     final buffer = StringBuffer()
@@ -47,7 +52,7 @@ class ProductShare {
     buffer
       ..writeln()
       ..writeln('Disponible chez ${shopName.trim()} — commandez en ligne :')
-      ..write(shopUrl);
+      ..write(link);
     return buffer.toString();
   }
 
@@ -70,15 +75,18 @@ class ProductShare {
     required String currency,
     required String shopName,
     required String shopUrl,
+    required String productUrl,
     String? description,
     String? imageUrl,
   }) async {
+    // Légende : lien direct du produit (cliquable) ; le visuel affiche le lien court de
+    // la boutique, plus facile à recopier
     final text = buildText(
       name: name,
       price: price,
       currency: currency,
       shopName: shopName,
-      shopUrl: shopUrl,
+      link: productUrl,
       description: description,
     );
     final box = context.findRenderObject() as RenderBox?;
