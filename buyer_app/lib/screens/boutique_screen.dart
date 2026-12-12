@@ -6,6 +6,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
+import '../services/product_share.dart';
 import '../state/reorder.dart';
 import '../state/cart.dart';
 import '../theme.dart';
@@ -34,6 +35,7 @@ class BoutiqueScreen extends StatefulWidget {
     required this.repository,
     required this.store,
     this.reorder,
+    this.openProductId,
   });
 
   final String boutiqueId;
@@ -43,6 +45,9 @@ class BoutiqueScreen extends StatefulWidget {
   /// « Commander à nouveau » : articles à remettre dans le panier une fois le
   /// catalogue chargé (prix et stock actuels)
   final List<MyOrderItem>? reorder;
+
+  /// Lien produit partagé (`?produit=<id>`) : fiche ouverte dès le catalogue chargé
+  final String? openProductId;
 
   @override
   State<BoutiqueScreen> createState() => _BoutiqueScreenState();
@@ -114,6 +119,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         _offlineSince = null;
       });
       _applyReorder();
+      _openLinkedProduct();
     } catch (_) {
       if (!mounted) return;
       if (_info != null) {
@@ -281,6 +287,27 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     await _load();
   }
 
+  bool _linkedProductHandled = false;
+
+  /// Une seule fois, après le chargement réseau (le cache peut dater d'avant le produit)
+  void _openLinkedProduct() {
+    final id = widget.openProductId;
+    if (id == null || _linkedProductHandled) return;
+    _linkedProductHandled = true;
+    final product = _products.where((p) => p.id == id).firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (product != null) {
+        _showDetails(product);
+      } else {
+        // Masqué, supprimé ou plus en ligne : la boutique reste ouverte
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ce produit n’est plus en vente. Voici les autres produits de la boutique.')),
+        );
+      }
+    });
+  }
+
   Future<void> _showDetails(BoutiqueProduct product) async {
     final currency = _info!.currency;
     await showModalBottomSheet<void>(
@@ -325,6 +352,15 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
               label: Text(product.outOfStock ? 'Épuisé' : 'Ajouter au panier'),
             ),
             const SizedBox(height: 8),
+            // Builder : le contexte du bouton sert d'ancre à la feuille de partage (iPad)
+            Builder(
+              builder: (buttonContext) => OutlinedButton.icon(
+                onPressed: () => _shareProduct(buttonContext, product),
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('Partager (WhatsApp, Statut…)'),
+              ),
+            ),
+            const SizedBox(height: 8),
             Center(
               child: TextButton.icon(
                 onPressed: () {
@@ -338,6 +374,24 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  /// Photo + description + lien de la boutique, vers WhatsApp (Statut ou discussion),
+  /// Facebook, Instagram… — même partage que depuis l'espace partenaire.
+  Future<void> _shareProduct(BuildContext buttonContext, BoutiqueProduct product) {
+    final info = _info!;
+    return ProductShare.share(
+      buttonContext,
+      productId: product.id,
+      name: product.name,
+      price: product.price,
+      currency: info.currency,
+      description: product.description,
+      imageUrl: product.imageUrl,
+      shopName: info.name,
+      shopUrl: ProductShare.boutiqueUrl(info.id),
+      productUrl: ProductShare.productUrl(info.id, product.id),
     );
   }
 

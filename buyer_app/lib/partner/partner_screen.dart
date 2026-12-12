@@ -27,6 +27,7 @@ import 'partner_session.dart';
 import 'partner_signup_screen.dart'
     show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
 import 'product_form_screen.dart';
+import 'product_share_action.dart';
 import 'appointments_tab.dart';
 import 'service_catalog_tab.dart';
 import 'shop_settings_screen.dart';
@@ -1083,6 +1084,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
                   product: products[index],
                   currency: _business!.currency,
                   onTap: () => _openForm(products[index]),
+                  // Un produit masqué n'est pas visible en boutique : rien à partager
+                  onShare: products[index].isActive
+                      ? (shareContext) => shareProductOf(shareContext, _business!, products[index])
+                      : null,
                 ),
               ),
             ),
@@ -1099,11 +1104,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
 }
 
 class _ProductRow extends StatelessWidget {
-  const _ProductRow({required this.product, required this.currency, required this.onTap});
+  const _ProductRow({required this.product, required this.currency, required this.onTap, this.onShare});
 
   final PartnerProduct product;
   final String currency;
   final VoidCallback onTap;
+
+  /// Partage du produit (Statut WhatsApp, réseaux sociaux) — reçoit le contexte du bouton
+  final void Function(BuildContext buttonContext)? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -1147,6 +1155,14 @@ class _ProductRow extends StatelessWidget {
                 ],
               ),
             ),
+            if (onShare != null)
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: 'Partager (WhatsApp, Statut…)',
+                  icon: Icon(Icons.share_outlined, color: scheme.primary),
+                  onPressed: () => onShare!(buttonContext),
+                ),
+              ),
             Icon(Icons.chevron_right_rounded, color: scheme.outline),
           ],
         ),

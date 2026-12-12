@@ -15,7 +15,7 @@ import {
 } from '@services/supabase/boutique';
 import { formatCurrency } from '@/lib/utils';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
-import { boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
+import { PRODUCT_PARAM, boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
 
 // ------ Types -----------------------------------------------------------------------
 
@@ -264,10 +264,79 @@ function VariantModal({
   );
 }
 
+// ------ Fiche produit (lien partagé …/boutique/<ref>?produit=<id>) ---------------------
+
+function ProductDetailModal({
+  product, currency, cartQty, onAdd, onChooseVariant, onClose,
+}: {
+  product: BoutiqueProduct;
+  currency: string;
+  cartQty: number;
+  onAdd: (p: BoutiqueProduct) => void;
+  onChooseVariant: (p: BoutiqueProduct) => void;
+  onClose: () => void;
+}) {
+  const hasVariants = product.variants?.length > 0;
+  const outOfStock  = product.track_stock && (product.stock ?? 0) <= 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={product.name}
+        className="bg-surface-card w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl shadow-2xl border border-surface-border"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative aspect-square bg-surface-input flex items-center justify-center">
+          {product.image_url ? (
+            <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+          ) : (
+            <Package className="w-16 h-16 text-content-muted" />
+          )}
+          <button
+            onClick={onClose}
+            aria-label="Fermer"
+            className="absolute top-3 right-3 w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center"
+          >
+            <X className="w-5 h-5 text-white" />
+          </button>
+        </div>
+        <div className="p-5 space-y-3">
+          <h2 className="text-lg font-bold text-content-primary leading-snug">{product.name}</h2>
+          <p className="text-xl font-black text-brand-500">{formatCurrency(product.price, currency)}</p>
+          {product.description && (
+            <p className="text-sm text-content-secondary whitespace-pre-line">{product.description}</p>
+          )}
+          <button
+            disabled={outOfStock}
+            onClick={() => (hasVariants ? onChooseVariant(product) : onAdd(product))}
+            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          >
+            {outOfStock ? (
+              'Épuisé'
+            ) : (
+              <>
+                <ShoppingCart className="w-4 h-4" />
+                {hasVariants ? 'Choisir une option' : cartQty > 0 ? `Ajouter encore (${cartQty} au panier)` : 'Ajouter au panier'}
+              </>
+            )}
+          </button>
+          <button
+            onClick={onClose}
+            className="w-full min-h-[44px] text-sm font-semibold text-content-secondary hover:text-content-primary"
+          >
+            Voir toute la boutique
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ------ Page principale -------------------------------------------------------------
 
 export default function BoutiquePage() {
-  const { businessId } = useBoutiqueParams();
+  const { businessId, productId } = useBoutiqueParams();
   const router = useRouter();
 
   // ---- Données
@@ -286,6 +355,11 @@ export default function BoutiquePage() {
   const [bouPage,        setBouPage]        = useState(1);
   const [showCart,       setShowCart]       = useState(false);
   const [showCheckout,   setShowCheckout]   = useState(false);
+
+  // ---- Lien produit (?produit=<id>) : fiche ouverte à l'arrivée
+  const [detailProduct,  setDetailProduct]  = useState<BoutiqueProduct | null>(null);
+  const [variantProduct, setVariantProduct] = useState<BoutiqueProduct | null>(null);
+  const [productMissing, setProductMissing] = useState(false);
 
   // ---- Panier
   const [cart, setCart] = useState<CartEntry[]>([]);
@@ -320,6 +394,29 @@ export default function BoutiquePage() {
       }
     })();
   }, [businessId]);
+
+  // Une seule fois, catalogue chargé : produit masqué ou supprimé → simple message
+  const [linkHandled, setLinkHandled] = useState(false);
+  useEffect(() => {
+    if (linkHandled || loading || !productId) return;
+    setLinkHandled(true);
+    const wanted = productId.toLowerCase();
+    const linked = products.find((p) => p.id.toLowerCase() === wanted);
+    if (linked) setDetailProduct(linked);
+    else if (info) setProductMissing(true);
+  }, [linkHandled, loading, productId, products, info]);
+
+  /** Retire ?produit= de l'adresse : un rechargement montre la boutique, pas la fiche */
+  const closeDetail = useCallback(() => {
+    setDetailProduct(null);
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has(PRODUCT_PARAM)) {
+        url.searchParams.delete(PRODUCT_PARAM);
+        window.history.replaceState(window.history.state, '', url.toString());
+      }
+    } catch { /* adresse non modifiable : sans conséquence */ }
+  }, []);
 
   const categories = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; color: string | null }>();
@@ -617,6 +714,17 @@ export default function BoutiquePage() {
 
       {/* ---- Produits ---------------------------------------------------------- */}
       <main className="max-w-4xl mx-auto px-4 py-4">
+        {productMissing && (
+          <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
+            <p className="flex-1 text-sm text-content-primary">
+              Le produit de ce lien n&apos;est plus en vente. Voici les autres produits de la boutique.
+            </p>
+            <button onClick={() => setProductMissing(false)} aria-label="Fermer" className="p-1 -m-1 rounded-full hover:bg-surface-hover">
+              <X className="w-4 h-4 text-content-muted" />
+            </button>
+          </div>
+        )}
 
         {/* Présentation de la boutique — masquée pendant une recherche pour garder les résultats en vue */}
         {!search && !activeCategory && (
@@ -783,6 +891,26 @@ export default function BoutiquePage() {
           </div>
         )}
       </main>
+
+      {/* ---- Fiche produit ouverte par un lien partagé --------------------------- */}
+      {detailProduct && (
+        <ProductDetailModal
+          product={detailProduct}
+          currency={info.currency}
+          cartQty={getCartQty(detailProduct.id)}
+          onAdd={(p) => { addToCart(p); closeDetail(); }}
+          onChooseVariant={(p) => { closeDetail(); setVariantProduct(p); }}
+          onClose={closeDetail}
+        />
+      )}
+      {variantProduct && (
+        <VariantModal
+          product={variantProduct}
+          currency={info.currency}
+          onAdd={addToCart}
+          onClose={() => setVariantProduct(null)}
+        />
+      )}
 
       {/* ---- Bouton panier flottant -------------------------------------------- */}
       {cartCount > 0 && !showCart && !showCheckout && (

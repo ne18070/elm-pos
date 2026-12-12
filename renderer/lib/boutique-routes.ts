@@ -27,7 +27,10 @@ export function boutiqueConfirmationPath(ref: string, token: string): string {
     : `/boutique/${ref}/confirmation/${token}`;
 }
 
-export function useBoutiqueParams(): { businessId: string | null; orderToken: string | null } {
+/** Paramètre d'un lien produit : /boutique/<ref>?produit=<id> (partage depuis l'app ELM Boutique) */
+export const PRODUCT_PARAM = 'produit';
+
+export function useBoutiqueParams(): { businessId: string | null; orderToken: string | null; productId: string | null } {
   const params = useParams<{ businessId?: string; orderId?: string }>();
   const search = useSearchParams();
   const fromRoute = (value: string | undefined, placeholder: string) =>
@@ -35,6 +38,7 @@ export function useBoutiqueParams(): { businessId: string | null; orderToken: st
   return {
     businessId: fromRoute(params.businessId, STATIC_BUSINESS) ?? search.get('id'),
     orderToken: fromRoute(params.orderId, STATIC_ORDER) ?? search.get('order'),
+    productId: search.get(PRODUCT_PARAM),
   };
 }
 
