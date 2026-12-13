@@ -44,8 +44,11 @@ dependencies:
   flutter_map: ^8.2.2
   latlong2: ^0.9.1
   geolocator: ^14.0.2
-  # Espace partenaire « Inviter mes clients » : contacts lus sur le téléphone, jamais envoyés
-  flutter_contacts: ^1.1.9+2
+  # Espace partenaire « Inviter mes clients » : contacts lus sur le téléphone, jamais envoyés.
+  # 2.x obligatoire : la 1.x (plus maintenue) force-déballe la fenêtre de l'AppDelegate
+  # à l'enregistrement du plugin, nil avec le cycle de vie UIScene → l'app se ferme au
+  # lancement sur iOS (SwiftFlutterContactsPlugin.swift:435)
+  flutter_contacts: ^2.6.4
 
 dev_dependencies:
   flutter_test:
