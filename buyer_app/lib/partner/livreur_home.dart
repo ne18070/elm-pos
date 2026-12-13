@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/push_service.dart';
@@ -12,7 +13,7 @@ import 'partner_widgets.dart';
 
 /// Espace d'un compte au rôle « Livreur » (migration 204) : uniquement les
 /// commandes que la boutique lui a attribuées.
-/// « À livrer » (le livreur part : En cours de livraison) → (paiement à la livraison)
+/// « Démarrer la livraison » (le livreur part : En cours de livraison) → (paiement à la livraison)
 /// Encaisser → Livrée. « À prendre » (migration 206) : ✋ sur les commandes non attribuées.
 class LivreurHome extends StatefulWidget {
   const LivreurHome({
@@ -21,8 +22,11 @@ class LivreurHome extends StatefulWidget {
     required this.businesses,
     required this.email,
     required this.onSignOut,
+    required this.onSessionExpired,
     required this.onNotifications,
     this.initialBusinessId,
+    this.onExit,
+    this.exitLabel,
   });
 
   /// Boutique d'une alerte « Nouvelle livraison » touchée
@@ -32,7 +36,15 @@ class LivreurHome extends StatefulWidget {
   final List<PartnerBusiness> businesses;
   final String? email;
   final Future<void> Function() onSignOut;
+
+  /// Session expirée : déconnexion sans confirmation
+  final Future<void> Function() onSessionExpired;
   final Future<void> Function() onNotifications;
+
+  /// Compte qui gère aussi une boutique : retour à son espace ([exitLabel] = son
+  /// nom). null : compte seulement livreur, rien derrière.
+  final VoidCallback? onExit;
+  final String? exitLabel;
 
   @override
   State<LivreurHome> createState() => _LivreurHomeState();
@@ -92,11 +104,13 @@ class _LivreurHomeState extends State<LivreurHome> {
       });
     }
     try {
-      final (orders, claimable) = await (
-        widget.repository.myDeliveries(_business.id),
-        // Migration 206 absente : pas de section « À prendre »
-        widget.repository.claimableOrders(_business.id).catchError((_) => <ClaimableOrder>[]),
-      ).wait;
+      final deliveries = widget.repository.myDeliveries(_business.id);
+      // Migration 206 absente : pas de section « À prendre »
+      final claimableLoad = widget.repository.claimableOrders(_business.id).catchError((Object _) => <ClaimableOrder>[]);
+      // Attendues l'une après l'autre (pas Future.wait / .wait) : une session
+      // expirée arrive telle quelle jusqu'au `on AuthException`
+      final orders = await deliveries;
+      final claimable = await claimableLoad;
       if (!mounted) return;
       setState(() {
         _orders = orders;
@@ -105,6 +119,8 @@ class _LivreurHomeState extends State<LivreurHome> {
       });
       // Alertes « Commande attribuée » déjà démarrées, livrées ou retirées
       unawaited(PartnerAlertCleanup.sweep(widget.repository));
+    } on AuthException {
+      await widget.onSessionExpired();
     } catch (_) {
       if (!mounted || quiet) return;
       if (silent) {
@@ -218,8 +234,16 @@ class _LivreurHomeState extends State<LivreurHome> {
   Widget build(BuildContext context) {
     final active = _orders.where((o) => !o.isHandedOver).toList();
     final done = _orders.where((o) => o.isHandedOver).toList();
-    return Scaffold(
+    final onExit = widget.onExit;
+    final scaffold = Scaffold(
       appBar: AppBar(
+        leading: onExit == null
+            ? null
+            : IconButton(
+                tooltip: widget.exitLabel == null ? 'Retour à ma boutique' : 'Retour à ${widget.exitLabel}',
+                onPressed: onExit,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -321,6 +345,15 @@ class _LivreurHomeState extends State<LivreurHome> {
                         ),
                 ),
     );
+    if (onExit == null) return scaffold;
+    // Retour (bouton ou geste) : l'espace de la boutique gérée, pas l'annuaire
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) onExit();
+      },
+      child: scaffold,
+    );
   }
 }
 
@@ -410,7 +443,7 @@ class _DeliveryCard extends StatelessWidget {
       action = FilledButton.icon(
         onPressed: busy ? null : onStart,
         icon: const Icon(Icons.delivery_dining_outlined),
-        label: const Text('À livrer'),
+        label: const Text('Démarrer la livraison'),
       );
     } else if (!paid) {
       action = FilledButton.icon(

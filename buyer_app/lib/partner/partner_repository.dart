@@ -41,11 +41,20 @@ class PartnerRepository {
   /// Établissements où l'utilisateur peut gérer les produits.
   Future<List<PartnerBusiness>> myBusinesses() async {
     final rows = await _db.rpc('get_my_businesses');
-    return (rows as List)
+    final list = (rows as List)
         .whereType<Map>()
         .map((r) => PartnerBusiness.fromJson(Map<String, dynamic>.from(r)))
         .toList();
+    _businessCount = list.length;
+    return list;
   }
+
+  /// Nombre d'établissements du compte (tous rôles), connu après [myBusinesses]
+  int? _businessCount;
+
+  /// Le compte n'appartient qu'à un établissement : une commande ou un rendez-vous
+  /// que la RLS ne renvoie pas n'est alors pas celui d'une autre boutique du compte.
+  bool get hasSingleBusiness => _businessCount == 1;
 
   /// Crée l'établissement du compte inscrit depuis l'app — mêmes RPC que l'onboarding web
   /// (secteur « boutique » ou « services », migration 187), sans données de démonstration :
@@ -157,6 +166,16 @@ class PartnerRepository {
   DateTime? _activeAt;
   Future<void>? _activating;
   String? _activatingId;
+
+  /// Compte livreur : les lectures suivent [businessId] (en-tête x-business-id,
+  /// migration 189). Sans switch_business : un livreur n'écrit que par des RPC qui
+  /// vérifient elles-mêmes son accès, et le web / la caisse du compte gardent leur
+  /// boutique. La boutique gérée sera revérifiée par la prochaine [_ensureActive].
+  void _readFrom(String businessId) {
+    BusinessHeaderClient.instance.businessId = businessId;
+    _activeId = null;
+    _activeAt = null;
+  }
 
 
 
@@ -295,8 +314,8 @@ class PartnerRepository {
   }
 
   /// Commandes par identifiant (nettoyage des notifications traitées) : la RLS ne
-  /// renvoie que celles que ce compte voit encore — un livreur à qui la commande a
-  /// été retirée ne la reçoit plus.
+  /// renvoie que celles de la boutique affichée que ce compte voit encore — un
+  /// livreur à qui la commande a été retirée ne la reçoit plus.
   Future<Map<String, PartnerOrder>> ordersByIds(Iterable<String> ids) async {
     final list = ids.toSet().toList();
     if (list.isEmpty) return {};
@@ -363,6 +382,9 @@ class PartnerRepository {
   Future<List<PartnerOrder>> myDeliveries(String businessId) async {
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw const AuthException('Session expirée');
+    // La RLS des commandes ne montre que la boutique active : celle affichée ici,
+    // pas users.business_id (autre boutique du livreur, ou boutique qu'il gère)
+    _readFrom(businessId);
     final mine = await _db.from('livreurs').select('id').eq('business_id', businessId).eq('user_id', uid);
     final ids = [for (final row in mine) '${row['id']}'];
     if (ids.isEmpty) return [];
