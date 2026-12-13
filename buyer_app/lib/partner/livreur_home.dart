@@ -1,11 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/push_service.dart';
 import '../utils/format.dart';
+import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -65,18 +66,85 @@ class _LivreurHomeState extends State<LivreurHome> {
   /// Retour dans l'app : livraisons relues (attribuées ou retirées entre-temps)
   AppLifecycleListener? _lifecycle;
 
+  /// Alerte reçue app ouverte (« Nouvelle livraison », main levée…) : liste relue
+  StreamSubscription<Uri>? _alerts;
+
+  /// Recherche : nom ou numéro du client, référence
+  final _searchField = TextEditingController();
+  LivreurSearch _search = const LivreurSearch('');
+
+  /// Commandes à prendre du numéro cherché (côté serveur) ; null : pas de
+  /// recherche par numéro en cours
+  List<ClaimableOrder>? _phoneMatches;
+  bool _searchingPhone = false;
+  Timer? _phoneDebounce;
+
   @override
   void initState() {
     super.initState();
     _load();
     _registerAlerts();
     _lifecycle = AppLifecycleListener(onResume: () => _load(silent: true, quiet: true));
+    _alerts = PushService.instance.foregroundLinks
+        .where((link) => link.path.startsWith('/partenaire/'))
+        .listen((_) => _load(silent: true, quiet: true));
   }
 
   @override
   void dispose() {
     _lifecycle?.dispose();
+    _alerts?.cancel();
+    _phoneDebounce?.cancel();
+    _searchField.dispose();
     super.dispose();
+  }
+
+  void _onSearch(String value) {
+    final search = LivreurSearch(value);
+    _phoneDebounce?.cancel();
+    setState(() {
+      _search = search;
+      if (!search.isPhone) {
+        _phoneMatches = null;
+        _searchingPhone = false;
+      } else {
+        _searchingPhone = true;
+      }
+    });
+    if (search.isPhone) {
+      _phoneDebounce = Timer(const Duration(milliseconds: 400), () => _searchPhone(search));
+    }
+  }
+
+  /// Commandes à prendre d'un numéro de client : cherchées par le serveur, qui ne
+  /// renvoie jamais les numéros (migration 207)
+  Future<void> _searchPhone(LivreurSearch search) async {
+    final business = _business;
+    try {
+      final matches = await widget.repository.claimableOrders(business.id, phone: search.digits);
+      if (!mounted || business.id != _business.id || _search.query != search.query) return;
+      setState(() {
+        _phoneMatches = matches;
+        _searchingPhone = false;
+      });
+    } catch (e) {
+      if (!mounted || _search.query != search.query) return;
+      setState(() {
+        _phoneMatches = const [];
+        _searchingPhone = false;
+      });
+      showPartnerToast(
+        context,
+        e is PostgrestException && e.message.startsWith('NUMERO_TROP_COURT')
+            ? partnerErrorMessage(e)
+            : 'Recherche par numéro impossible pour le moment. Vérifiez votre connexion.',
+      );
+    }
+  }
+
+  void _clearSearch() {
+    _searchField.clear();
+    _onSearch('');
   }
 
   /// Ce téléphone est prévenu quand la boutique lui attribue une commande (migration 205)
@@ -97,6 +165,8 @@ class _LivreurHomeState extends State<LivreurHome> {
 
   /// [quiet] : actualisation en arrière-plan, sans message si le réseau manque
   Future<void> _load({bool silent = false, bool quiet = false}) async {
+    // Écran quitté : myDeliveries rebasculerait l'en-tête partagé sur cette boutique
+    if (!mounted) return;
     if (!silent) {
       setState(() {
         _loading = true;
@@ -117,6 +187,8 @@ class _LivreurHomeState extends State<LivreurHome> {
         _claimable = claimable;
         _error = null;
       });
+      // Recherche par numéro en cours : ses résultats suivent (main levée, attribuée…)
+      if (_search.isPhone) unawaited(_searchPhone(_search));
       // Alertes « Commande attribuée » déjà démarrées, livrées ou retirées
       unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } on AuthException {
@@ -141,9 +213,10 @@ class _LivreurHomeState extends State<LivreurHome> {
       } else {
         await widget.repository.claimOrder(order.id);
       }
-      if (mounted) {
-        showPartnerToast(context, release ? 'Main baissée' : '✋ Noté : la boutique vous l’attribuera une fois prête');
-      }
+      // Écran quitté pendant l'action (retour à la boutique gérée) : pas de relecture,
+      // elle rebasculerait l'en-tête x-business-id partagé sur cette boutique
+      if (!mounted) return;
+      showPartnerToast(context, release ? 'Main baissée' : '✋ Noté : la boutique vous l’attribuera une fois prête');
       await _load(silent: true);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
@@ -156,7 +229,9 @@ class _LivreurHomeState extends State<LivreurHome> {
     setState(() => _busyId = order.id);
     try {
       await action();
-      if (mounted) showPartnerToast(context, success);
+      // Écran quitté pendant l'action : pas de relecture (voir _claimAction)
+      if (!mounted) return;
+      showPartnerToast(context, success);
       await _load(silent: true);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
@@ -226,14 +301,21 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
     if (picked == null || picked.id == _business.id || !mounted) return;
     setState(() => _business = picked);
+    _clearSearch();
     unawaited(_registerAlerts());
     await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final active = _orders.where((o) => !o.isHandedOver).toList();
-    final done = _orders.where((o) => o.isHandedOver).toList();
+    final search = _search;
+    final active = _orders.where((o) => !o.isHandedOver && search.matchesOrder(o)).toList();
+    final done = _orders.where((o) => o.isHandedOver && search.matchesOrder(o)).toList();
+    // Par numéro : réponse du serveur (vide en attendant) ; sinon par nom, ici
+    final claimable = _phoneMatches ??
+        (search.isPhone ? const <ClaimableOrder>[] : _claimable.where(search.matchesClaimable).toList());
+    final nothingFound =
+        !search.isEmpty && !_searchingPhone && active.isEmpty && done.isEmpty && claimable.isEmpty;
     final onExit = widget.onExit;
     final scaffold = Scaffold(
       appBar: AppBar(
@@ -303,8 +385,46 @@ class _LivreurHomeState extends State<LivreurHome> {
                         )
                       : ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                           children: [
+                            TextField(
+                              controller: _searchField,
+                              onChanged: _onSearch,
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                labelText: 'Rechercher un client',
+                                hintText: 'Nom ou numéro de téléphone',
+                                prefixIcon: const Icon(Icons.search_rounded),
+                                suffixIcon: search.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Effacer la recherche',
+                                        onPressed: _clearSearch,
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                                helperText: search.digits.isNotEmpty && !search.isPhone
+                                    ? 'Commandes à prendre : saisissez au moins '
+                                        '${LivreurSearch.minPhoneDigits} chiffres du numéro'
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            if (_searchingPhone)
+                              const Padding(
+                                padding: EdgeInsets.only(bottom: 12),
+                                child: LinearProgressIndicator(),
+                              ),
+                            if (nothingFound)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 24),
+                                child: Text(
+                                  'Aucune commande pour « ${search.query.trim()} ».\n'
+                                  'Vérifiez le nom ou le numéro. Une commande déjà attribuée à un autre '
+                                  'livreur n’apparaît pas ici.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
                             for (final order in active) ...[
                               _DeliveryCard(
                                 order: order,
@@ -324,7 +444,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                               ),
                               const SizedBox(height: 12),
                             ],
-                            if (_claimable.isNotEmpty) ..._claimSection(context),
+                            if (claimable.isNotEmpty) ..._claimSection(context, claimable),
                             if (done.isNotEmpty) ...[
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
@@ -337,7 +457,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                                   title: Text((order.customerName ?? '').trim().isEmpty
                                       ? order.reference
                                       : order.customerName!.trim()),
-                                  subtitle: Text(order.deliveryAddress ?? ''),
+                                  subtitle: Text(order.displayAddress),
                                   trailing: Text(formatCurrency(order.total, _business.currency)),
                                 ),
                             ],
@@ -359,10 +479,10 @@ class _LivreurHomeState extends State<LivreurHome> {
 
 /// ✋ « Je m'en charge » : commandes à livrer pas encore attribuées
 extension on _LivreurHomeState {
-  List<Widget> _claimSection(BuildContext context) {
+  List<Widget> _claimSection(BuildContext context, List<ClaimableOrder> claimable) {
     final theme = Theme.of(context);
-    final open = _claimable.first.myOpenCount;
-    final limit = _claimable.first.claimLimit;
+    final open = claimable.first.myOpenCount;
+    final limit = claimable.first.claimLimit;
     final full = open >= limit;
     return [
       Padding(
@@ -384,7 +504,7 @@ extension on _LivreurHomeState {
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
       ),
-      for (final c in _claimable)
+      for (final c in claimable)
         Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
@@ -393,7 +513,7 @@ extension on _LivreurHomeState {
             subtitle: Text([
               if ((c.deliveryAddress ?? '').trim().isNotEmpty) c.deliveryAddress!.trim(),
               '${c.itemCount} article${c.itemCount > 1 ? 's' : ''} · ${formatCurrency(c.total, _business.currency)}'
-                  '${c.cashOnDelivery ? ' · à encaisser' : ''} · ${c.isPrepared ? 'Préparée' : 'À préparer'}',
+                  '${c.cashOnDelivery ? ' · à encaisser' : ''} · ${c.stageLabel}',
             ].join('\n')),
             isThreeLine: (c.deliveryAddress ?? '').trim().isNotEmpty,
             trailing: c.claimedByMe
@@ -435,7 +555,8 @@ class _DeliveryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final address = (order.deliveryAddress ?? '').trim();
+    final address = order.displayAddress;
+    final directions = order.directionsUri;
     final paid = !order.canCollect;
 
     final Widget action;
@@ -471,30 +592,42 @@ class _DeliveryCard extends StatelessWidget {
               Row(
                 children: [
                   StatusChip(
-                    label: order.isOutForDelivery ? 'En cours de livraison' : 'À livrer',
+                    label: order.isOutForDelivery ? 'À livrer · en route' : 'À livrer',
                     tone: StatusTone.info,
                   ),
                   const SizedBox(width: 8),
                   Text(order.reference, style: theme.textTheme.bodySmall),
                 ],
               ),
-              if (address.isNotEmpty) ...[
+              if (address.isNotEmpty || directions != null) ...[
                 const SizedBox(height: 8),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.place_outlined, size: 18, color: scheme.onSurfaceVariant),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text(address)),
-                    TextButton(
-                      onPressed: () => launchUrl(
-                        Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}'),
-                        mode: LaunchMode.externalApplication,
-                      ),
-                      child: const Text('Itinéraire'),
+                    Icon(
+                      order.deliveryLocation != null ? Icons.location_on : Icons.place_outlined,
+                      size: 18,
+                      color: order.deliveryLocation != null ? scheme.error : scheme.onSurfaceVariant,
                     ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(address.isNotEmpty ? address : 'Position indiquée sur la carte'),
+                    ),
+                    if (directions != null)
+                      TextButton(
+                        onPressed: () => launchUrl(directions, mode: LaunchMode.externalApplication),
+                        child: const Text('Itinéraire'),
+                      ),
                   ],
                 ),
+                if (order.deliveryLocation != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 24),
+                    child: Text(
+                      'Point exact choisi par le client sur la carte',
+                      style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
               ],
               const SizedBox(height: 6),
               Text(

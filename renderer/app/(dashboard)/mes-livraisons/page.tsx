@@ -261,7 +261,11 @@ function ClaimCard({ order, fmt, busy, full, onClaim, onRelease }: {
   onClaim: () => void;
   onRelease: () => void;
 }) {
-  const ready = order.delivery_status === 'picking';
+  // Même étape que la boutique (onlineOrderStatus) : payée pas encore préparée
+  // = « Payée · à préparer », jamais « Nouvelle »
+  const stage = order.delivery_status === 'picking'
+    ? 'En préparation'
+    : order.status === 'paid' ? 'Payée · à préparer' : 'Nouvelle';
   return (
     <div className={`card p-3 flex items-center gap-3 ${order.claimed_by_other ? 'opacity-60' : ''}`}>
       <div className="min-w-0 flex-1">
@@ -269,7 +273,7 @@ function ClaimCard({ order, fmt, busy, full, onClaim, onRelease }: {
         {order.delivery_address && <p className="text-xs text-content-secondary truncate">{order.delivery_address}</p>}
         <p className="text-xs text-content-muted">
           {order.item_count} article{order.item_count > 1 ? 's' : ''} · {fmt(order.total)}
-          {order.cash_on_delivery ? ' · à encaisser' : ''} · {ready ? 'Préparée' : 'À préparer'}
+          {order.cash_on_delivery ? ' · à encaisser' : ''} · {stage}
         </p>
       </div>
       {order.claimed_by_me ? (

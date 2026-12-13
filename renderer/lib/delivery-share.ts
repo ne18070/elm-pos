@@ -1,5 +1,61 @@
 import { getPublicSiteUrl } from '@/lib/public-links';
+import { formatCurrency } from '@/lib/utils';
 import { isMobileDevice, triggerWhatsAppShare } from '@/lib/whatsapp-direct';
+import type { Order } from '@pos-types';
+
+export interface LivreurAppMessageInput {
+  order: Pick<Order, 'id' | 'customer_name' | 'customer_phone' | 'delivery_address' | 'notes' | 'items' | 'total'
+    | 'requested_payment_method' | 'delivery_location'>;
+  shopName: string;
+  currency?: string;
+  /** Reste à encaisser (0 : déjà payée) */
+  remaining: number;
+  /** Compte livreur relié à sa fiche (sinon la boutique doit l'inviter) */
+  hasAccount: boolean;
+}
+
+/**
+ * Message WhatsApp pour un livreur qui n'a pas encore l'appli : la commande à
+ * livrer, puis l'appli à installer (obligatoire : c'est là qu'il démarre la
+ * livraison, encaisse et la marque livrée). Même texte que l'app partenaire
+ * (`livreurWhatsAppMessage`, buyer_app/lib/partner/orders_tab.dart).
+ */
+export function livreurAppMessage({ order, shopName, currency, remaining, hasAccount }: LivreurAppMessageInput): string {
+  const name = order.customer_name?.trim() ?? '';
+  const phone = order.customer_phone?.trim() ?? '';
+  const client = [name, phone].filter(Boolean).join(' · ');
+  const address = order.delivery_address?.trim() || order.delivery_location?.address?.trim() || '';
+  const point = order.delivery_location;
+  const notes = order.notes?.trim() ?? '';
+  const items = (order.items ?? []).map((i) => `${i.quantity} × ${i.name}`).join(' · ');
+  const cod = order.requested_payment_method === 'cash';
+  const lines = [
+    `🛵 *Nouvelle livraison — ${shopName.trim()}*`,
+    `Commande #${order.id.slice(0, 8).toUpperCase()}`,
+    '',
+    ...(client ? [`Client : ${client}`] : []),
+    ...(address ? [`Adresse : ${address}`] : []),
+    // Point choisi par le client sur la carte de l'appli (migration 208)
+    ...(point ? [`Position exacte : https://maps.google.com/?q=${Number(point.latitude).toFixed(6)},${Number(point.longitude).toFixed(6)}`] : []),
+    ...(items ? [`Articles : ${items}`] : []),
+    remaining > 0.005
+      ? `À encaisser : ${formatCurrency(remaining, currency)}${cod ? ' (paiement à la livraison)' : ''}`
+      : `Déjà payée (${formatCurrency(order.total, currency)})`,
+    ...(notes ? [`Note : ${notes}`] : []),
+    '',
+    'Pour effectuer cette livraison, installez l’appli ELM Boutique (obligatoire) :',
+    `${getPublicSiteUrl()}/telecharger`,
+    hasAccount
+      ? 'Ouvrez ensuite « Espace partenaire » et connectez-vous avec votre compte livreur : la commande vous y attend.'
+      : 'La boutique vous envoie votre accès livreur : connectez-vous ensuite dans « Espace partenaire ».',
+  ];
+  return lines.join('\n');
+}
+
+/** Ouvre WhatsApp sur le numéro du livreur, message prêt : la boutique n'a plus qu'à envoyer. */
+export function notifyLivreurOnWhatsApp(livreurPhone: string, input: LivreurAppMessageInput): void {
+  triggerWhatsAppShare(livreurPhone, livreurAppMessage(input));
+}
 
 /**
  * Lien de préparation d'une commande, à envoyer au magasinier. Il ouvre

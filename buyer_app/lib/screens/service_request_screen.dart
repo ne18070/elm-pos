@@ -95,7 +95,12 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       );
       final saved = await widget.store.customerDetails();
       await widget.store.saveCustomerDetails(
-        CustomerDetails(name: _name.text.trim(), phone: _phone.text.trim(), address: saved?.address),
+        CustomerDetails(
+          name: _name.text.trim(),
+          phone: _phone.text.trim(),
+          address: saved?.address,
+          location: saved?.location,
+        ),
       );
       final trackingToken = result.trackingToken;
       if (trackingToken != null) {

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../utils/format.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
@@ -166,19 +167,30 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   }
 }
 
-/// Statut principal d'une commande, du plus urgent au plus calme.
+/// Statut d'une commande en ligne — même règle que le web (`onlineOrderStatus`,
+/// renderer/lib/order-delivery.ts) :
+///   Nouvelle → Payée · à préparer → En préparation → À livrer (· en route)
+///   → Payée & Livrée (Payée & Retirée pour un retrait), ou Annulée.
+/// L'étape (préparation, livreur) l'emporte sur le paiement : une commande payée
+/// à la livraison passe de « À livrer · en route » à « Payée & Livrée ».
 (String, StatusTone) orderStatusOf(PartnerOrder order) {
   if (order.status == 'refunded') return ('Remboursée', StatusTone.neutral);
   if (order.isCancelled) return ('Annulée', StatusTone.neutral);
-  if (order.isPaid && order.isHandedOver) return ('Terminée', StatusTone.success);
-  if (order.isHandedOver) return ('À encaisser', StatusTone.warning);
-  if (order.isOutForDelivery) return ('En cours de livraison', StatusTone.info);
-  if (order.deliveryStatus == 'assigned') return ('À livrer', StatusTone.info);
-  if (order.deliveryStatus == 'picking') {
-    return (order.isDelivery ? 'Préparée' : 'En préparation', StatusTone.info);
+  if (order.isHandedOver) {
+    // Retrait en boutique : « Retirée », comme le voit le client. Remise sans
+    // encaissement : seulement un retrait (une livraison doit être soldée avant
+    // « Livrée », ENCAISSER_AVANT_LIVRAISON)
+    final handedOver = order.isDelivery ? 'Livrée' : 'Retirée';
+    return order.isPaid
+        ? ('Payée & $handedOver', StatusTone.success)
+        : ('$handedOver · à encaisser', StatusTone.warning);
   }
-  // Encaissée mais pas encore traitée : surtout pas « Nouvelle »
-  if (order.isPaid) return (order.isDelivery ? 'Payée · à préparer' : 'Payée · à remettre', StatusTone.info);
+  if (order.isOutForDelivery) return ('À livrer · en route', StatusTone.info);
+  if (order.deliveryStatus == 'assigned') return ('À livrer', StatusTone.info);
+  if (order.deliveryStatus == 'picking') return ('En préparation', StatusTone.info);
+  // Payée d'avance mais pas encore traitée : en orange, c'est une action à faire
+  // (surtout pas « Nouvelle », ni un « Payée » qui aurait l'air terminé)
+  if (order.isPaid) return (order.isDelivery ? 'Payée · à préparer' : 'Payée · à remettre', StatusTone.warning);
   return ('Nouvelle', StatusTone.info);
 }
 
@@ -277,14 +289,47 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
   late PartnerOrder _order = widget.order;
   bool _busy = false;
 
+  /// Livreur attribué : a-t-il l'appli (migration 207) ? null : inconnu, rien à proposer
+  LivreurAppStatus? _livreurStatus;
+
   @override
   void initState() {
     super.initState();
     // Commande ouverte : son alerte est vue
     unawaited(PartnerAlertCleanup.dismissOrder(widget.order.id));
+    unawaited(_loadLivreurStatus());
   }
 
   String get _currency => widget.business.currency;
+
+  Future<void> _loadLivreurStatus() async {
+    final livreurId = _order.livreurId;
+    if (livreurId == null) {
+      if (_livreurStatus != null) setState(() => _livreurStatus = null);
+      return;
+    }
+    try {
+      final all = await widget.repository.livreursAppStatus(widget.business.id);
+      if (!mounted || _order.livreurId != livreurId) return;
+      setState(() => _livreurStatus = all[livreurId]);
+    } catch (_) {
+      // Migration 207 absente ou hors ligne : pas de proposition WhatsApp
+    }
+  }
+
+  /// Livreur sans l'appli : WhatsApp s'ouvre sur son numéro avec la commande et le
+  /// lien de téléchargement ; la boutique n'a plus qu'à envoyer
+  Future<void> _notifyLivreurOnWhatsApp() async {
+    final phone = _order.livreurPhone;
+    if (phone == null || digitsOnly(phone).length < 7) return;
+    final text = livreurWhatsAppMessage(
+      _order,
+      shopName: widget.business.name,
+      currency: _currency,
+      hasAccount: _livreurStatus?.hasAccount ?? true,
+    );
+    await openExternal(context, Uri.parse('https://wa.me/${whatsAppNumber(phone)}?text=${Uri.encodeComponent(text)}'));
+  }
 
   Future<void> _run(Future<void> Function() action, String success) async {
     setState(() => _busy = true);
@@ -292,9 +337,12 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       await action();
       final fresh = await widget.repository.boutiqueOrder(_order.id);
       if (!mounted) return;
+      final livreurBefore = _order.livreurId;
       setState(() {
         if (fresh != null) _order = fresh;
       });
+      // Livreur attribué ou changé : a-t-il l'appli ?
+      if (_order.livreurId != livreurBefore) unawaited(_loadLivreurStatus());
       showPartnerToast(context, success);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
@@ -439,7 +487,8 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
 
   Future<void> _prepare() => _run(
         () => widget.repository.prepareDelivery(_order.id),
-        'Commande préparée : attribuez-la au livreur',
+        // Même mot que le statut affiché (picking = « En préparation »)
+        'Commande en préparation : attribuez-la au livreur dès qu’elle est prête',
       );
 
   Future<void> _startDelivery() => _run(
@@ -594,17 +643,38 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
               const SizedBox(height: 10),
               _DeliveryInfo(order: order),
             ],
+            if (deliveryFlow && order.livreurId != null && _livreurStatus?.hasApp == false) ...[
+              const SizedBox(height: 12),
+              _LivreurWithoutAppCard(
+                name: order.livreurName ?? 'Votre livreur',
+                hasAccount: _livreurStatus!.hasAccount,
+                hasPhone: digitsOnly(order.livreurPhone ?? '').length >= 7,
+                onWhatsApp: _busy ? null : _notifyLivreurOnWhatsApp,
+              ),
+            ],
             const SizedBox(height: 14),
             CustomerContactCard(
               name: order.customerName,
               phone: order.customerPhone,
-              extra: order.isDelivery && (order.deliveryAddress ?? '').trim().isNotEmpty
+              extra: order.isDelivery && order.directionsUri != null
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Icons.place_outlined, size: 18, color: scheme.onSurfaceVariant),
+                        Icon(
+                          order.deliveryLocation != null ? Icons.location_on : Icons.place_outlined,
+                          size: 18,
+                          color: order.deliveryLocation != null ? scheme.error : scheme.onSurfaceVariant,
+                        ),
                         const SizedBox(width: 6),
-                        Expanded(child: Text(order.deliveryAddress!.trim())),
+                        Expanded(
+                          child: Text(
+                            order.displayAddress.isNotEmpty ? order.displayAddress : 'Position indiquée sur la carte',
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => openExternal(context, order.directionsUri!),
+                          child: Text(order.deliveryLocation != null ? 'Voir le point' : 'Carte'),
+                        ),
                       ],
                     )
                   : null,
@@ -708,6 +778,105 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                   ),
                 ),
               ),
+      ),
+    );
+  }
+}
+
+/// Message WhatsApp pour un livreur qui n'a pas encore l'appli : la commande à
+/// livrer, puis l'appli à installer (obligatoire : c'est là qu'il démarre la
+/// livraison, encaisse et la marque livrée).
+String livreurWhatsAppMessage(
+  PartnerOrder order, {
+  required String shopName,
+  required String currency,
+  required bool hasAccount,
+}) {
+  final name = (order.customerName ?? '').trim();
+  final phone = (order.customerPhone ?? '').trim();
+  final address = order.displayAddress;
+  final point = order.deliveryLocation;
+  final notes = (order.notes ?? '').trim();
+  final client = [if (name.isNotEmpty) name, if (phone.isNotEmpty) phone].join(' · ');
+  final lines = <String>[
+    '🛵 *Nouvelle livraison — ${shopName.trim()}*',
+    'Commande ${order.reference}',
+    '',
+    if (client.isNotEmpty) 'Client : $client',
+    if (address.isNotEmpty) 'Adresse : $address',
+    if (point != null) 'Position exacte : ${point.mapsLink}',
+    if (order.items.isNotEmpty) 'Articles : ${order.items.map((i) => '${i.quantity} × ${i.name}').join(' · ')}',
+    order.canCollect
+        ? 'À encaisser : ${formatCurrency(order.balanceDue, currency)}'
+            '${order.isCashOnDelivery ? ' (paiement à la livraison)' : ''}'
+        : 'Déjà payée (${formatCurrency(order.total, currency)})',
+    if (notes.isNotEmpty) 'Note : $notes',
+    '',
+    'Pour effectuer cette livraison, installez l’appli ELM Boutique (obligatoire) :',
+    AppConfig.downloadPageUrl,
+    hasAccount
+        ? 'Ouvrez ensuite « Espace partenaire » et connectez-vous avec votre compte livreur : la commande vous y attend.'
+        : 'La boutique vous envoie votre accès livreur : connectez-vous ensuite dans « Espace partenaire ».',
+  ];
+  return lines.join('\n');
+}
+
+/// Livreur attribué sans l'appli : le prévenir par WhatsApp
+class _LivreurWithoutAppCard extends StatelessWidget {
+  const _LivreurWithoutAppCard({
+    required this.name,
+    required this.hasAccount,
+    required this.hasPhone,
+    required this.onWhatsApp,
+  });
+
+  final String name;
+  final bool hasAccount;
+  final bool hasPhone;
+  final VoidCallback? onWhatsApp;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: scheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$name n’a pas encore l’appli',
+              style: theme.textTheme.titleSmall?.copyWith(color: scheme.onTertiaryContainer),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hasPhone
+                  ? 'Prévenez-le par WhatsApp : il reçoit la commande et le lien pour installer l’appli, '
+                      'indispensable pour effectuer la livraison.'
+                  : 'Ajoutez son numéro dans « Gestion Livreurs » (site ELM) pour le prévenir par WhatsApp.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onTertiaryContainer),
+            ),
+            if (!hasAccount) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Il n’a pas non plus de compte livreur : invitez-le depuis le site ELM '
+                '(Administration › Équipe, rôle « Livreur »).',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onTertiaryContainer),
+              ),
+            ],
+            if (hasPhone) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: onWhatsApp,
+                icon: const Icon(Icons.chat_outlined),
+                label: const Text('Prévenir par WhatsApp'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

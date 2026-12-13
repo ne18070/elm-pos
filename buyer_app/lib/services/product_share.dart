@@ -124,7 +124,14 @@ class ProductShare {
   static String serviceUrl(String ref, String serviceId) =>
       '${servicesUrl(ref)}?$serviceLinkParam=${Uri.encodeComponent(serviceId)}';
 
-  /// Texte du partage — `*…*` = gras sur WhatsApp, sans effet ailleurs.
+  /// Légende du visuel : le nom, le prix et la description sont déjà sur l'image, et
+  /// la légende la recouvre dans le Statut — seulement l'invitation et le lien direct.
+  /// WhatsApp ne sait pas cacher un lien derrière un mot : l'adresse suit « ici ».
+  static String buildCaption(ShareItem item) =>
+      '${item.isService ? 'Faites votre demande ici' : 'Commandez ici'} 👉 ${item.link}';
+
+  /// Texte complet, quand aucun visuel n'a pu être dessiné (photo brute ou rien) :
+  /// `*…*` = gras sur WhatsApp, sans effet ailleurs.
   static String buildText(ShareItem item) {
     final buffer = StringBuffer()
       ..writeln('*${item.name.trim()}*')
@@ -137,10 +144,8 @@ class ProductShare {
     }
     buffer
       ..writeln()
-      ..writeln(item.isService
-          ? 'Proposé par ${item.shopName.trim()} — faites votre demande en ligne :'
-          : 'Disponible chez ${item.shopName.trim()} — commandez en ligne :')
-      ..write(item.link);
+      ..writeln(item.isService ? 'Proposé par ${item.shopName.trim()}' : 'Disponible chez ${item.shopName.trim()}')
+      ..write(buildCaption(item));
     return buffer.toString();
   }
 
@@ -156,7 +161,6 @@ class ProductShare {
   /// Ouvre la feuille de partage. [context] : celui du bouton touché (iPad : la feuille
   /// s'y ancre, sinon le partage échoue).
   static Future<void> share(BuildContext context, ShareItem item) async {
-    final text = buildText(item);
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -167,13 +171,15 @@ class ProductShare {
     );
     final image = await _buildImage(item);
     messenger?.hideCurrentSnackBar();
+    // Visuel dessiné : il porte déjà nom, prix et description — légende courte
+    final text = image != null && image.isCard ? buildCaption(item) : buildText(item);
 
     try {
       await SharePlus.instance.share(
         ShareParams(
           text: text,
           subject: item.name.trim(),
-          files: image == null ? null : [image],
+          files: image == null ? null : [image.file],
           sharePositionOrigin: origin,
         ),
       );
@@ -185,8 +191,8 @@ class ProductShare {
     }
   }
 
-  /// Visuel 9:16 ; à défaut la photo brute (produits) ; à défaut rien (texte seul).
-  static Future<XFile?> _buildImage(ShareItem item) async {
+  /// Visuel 9:16 ([isCard]) ; à défaut la photo brute (produits) ; à défaut rien (texte seul).
+  static Future<({XFile file, bool isCard})?> _buildImage(ShareItem item) async {
     final photo = await _download(item.imageUrl);
     Directory dir;
     try {
@@ -213,7 +219,6 @@ class ProductShare {
         shopUrl: item.shopUrl,
         description: item.description,
         detail: item.detail,
-        callToAction: item.isService ? 'Faites votre demande en ligne' : 'Commandez en ligne',
         photo: photo?.bytes,
         // Logo de l'établissement (prestations) : entier, centré, jamais recadré
         photoIsLogo: item.isService,
@@ -224,7 +229,7 @@ class ProductShare {
       // Nom fixe par élément : un nouveau partage écrase le précédent (pas d'accumulation)
       final file = File('${dir.path}/statut-${item.id}.png');
       await file.writeAsBytes(png, flush: true);
-      return XFile(file.path, mimeType: 'image/png');
+      return (file: XFile(file.path, mimeType: 'image/png'), isCard: true);
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'product_status_card');
     }
@@ -233,7 +238,10 @@ class ProductShare {
     try {
       final file = File('${dir.path}/partage-${item.id}.${photo.ext}');
       await file.writeAsBytes(photo.bytes, flush: true);
-      return XFile(file.path, mimeType: photo.ext == 'jpg' ? 'image/jpeg' : 'image/${photo.ext}');
+      return (
+        file: XFile(file.path, mimeType: photo.ext == 'jpg' ? 'image/jpeg' : 'image/${photo.ext}'),
+        isCard: false,
+      );
     } catch (_) {
       return null;
     }

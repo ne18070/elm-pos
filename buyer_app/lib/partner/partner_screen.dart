@@ -16,6 +16,7 @@ import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
+import 'invite_clients_screen.dart';
 import 'livreur_home.dart';
 import 'orders_tab.dart';
 import 'partner_alert_cleanup.dart';
@@ -378,6 +379,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
       MaterialPageRoute(builder: (_) => PartnerReviewsScreen(repository: _repository, business: business)),
     );
     await _loadMenuState();
+  }
+
+  Future<void> _openInviteClients() async {
+    final business = _business;
+    if (business == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => InviteClientsScreen(repository: _repository, business: business)),
+    );
   }
 
   void _openSetupTarget(SetupTarget target) {
@@ -957,6 +966,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onOpenDeliveries: _livreurBusinesses.isEmpty || _businesses.isEmpty ? null : _openDeliveries,
         onOpenTarget: _openSetupTarget,
         onOpenReviews: _openReviews,
+        onInviteClients: _openInviteClients,
         onNotifications: _openNotifications,
         onContact: () => showContactSheet(context),
         onDeleteAccount: _openAccountDeletion,

@@ -8023,8 +8023,16 @@ export type Database = {
       start_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       claim_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       release_order_claim: { Args: { p_order_id: string }; Returns: undefined }
-      livreur_claimable_orders: {
+      livreurs_app_status: {
         Args: { p_business_id: string }
+        Returns: {
+          livreur_id: string
+          has_account: boolean
+          has_app: boolean
+        }[]
+      }
+      livreur_claimable_orders: {
+        Args: { p_business_id: string; p_phone?: string }
         Returns: {
           id: string
           created_at: string

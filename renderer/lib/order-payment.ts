@@ -1,5 +1,6 @@
 import type { Order } from '@pos-types';
 import type { BadgeTone } from '@/components/ui/Badge';
+import { onlineOrderStatus } from '@/lib/order-delivery';
 
 /**
  * État de paiement d'une commande — UNE seule définition pour la liste des
@@ -44,10 +45,14 @@ export function isOnlineToCollect(order: Order): boolean {
   return order.status === 'pending' && isOnlineOrder(order) && getRemainingAmount(order) > 0.01;
 }
 
-/** Libellé + ton du badge de statut, dans le vocabulaire du marchand. */
+/**
+ * Libellé + ton du badge de statut, dans le vocabulaire du marchand. Commande en
+ * ligne : un seul statut qui suit ses étapes (`onlineOrderStatus`) ; vente de
+ * caisse : son état de paiement.
+ */
 export function orderStatusBadge(order: Order): { label: string; tone: BadgeTone } {
+  if (isOnlineOrder(order))     return onlineOrderStatus(order);
   if (isAcompte(order))         return { label: 'Reste à payer', tone: 'warning' };
-  if (isOnlineToCollect(order)) return { label: 'À encaisser',   tone: 'info' };
   switch (order.status) {
     case 'paid':      return { label: 'Payée',      tone: 'success' };
     case 'pending':   return { label: 'En attente', tone: 'warning' };

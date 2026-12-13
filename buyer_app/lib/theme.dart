@@ -224,6 +224,9 @@ ThemeData buildElmTheme(Brightness brightness) {
       behavior: SnackBarBehavior.floating,
       backgroundColor: dark ? scheme.surfaceContainerHighest : ElmColors.ink,
       contentTextStyle: text.bodyMedium?.copyWith(color: Colors.white),
+      // « Voir », « Annuler »… : en sombre, le bleu par défaut (inversePrimary) ne se
+      // lisait pas sur le fond gris foncé
+      actionTextColor: dark ? scheme.primary : scheme.inversePrimary,
       shape: const RoundedRectangleBorder(borderRadius: controlRadius),
     ),
     listTileTheme: ListTileThemeData(

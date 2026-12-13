@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/appointment.dart';
 import '../models/boutique.dart';
+import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
 
@@ -43,19 +44,28 @@ class RecentBoutique {
 
 /// Coordonnées saisies à la dernière commande, pour pré-remplir la suivante.
 class CustomerDetails {
-  const CustomerDetails({required this.name, required this.phone, this.address});
+  const CustomerDetails({required this.name, required this.phone, this.address, this.location});
 
   factory CustomerDetails.fromJson(Map<String, dynamic> json) => CustomerDetails(
         name: '${json['name'] ?? ''}',
         phone: '${json['phone'] ?? ''}',
         address: json['address'] as String?,
+        location: DeliveryPoint.fromJson(json['location']),
       );
 
   final String name;
   final String phone;
   final String? address;
 
-  Map<String, Object?> toJson() => {'name': name, 'phone': phone, 'address': address};
+  /// Point de livraison choisi sur la carte à la dernière commande
+  final DeliveryPoint? location;
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'phone': phone,
+        'address': address,
+        if (location != null) 'location': location!.toJson(),
+      };
 }
 
 /// Demande suivie depuis l'app (jeton de `/track/<jeton>`), affichée dans « Mes suivis ».

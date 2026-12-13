@@ -20,7 +20,7 @@ import { useCan } from '@/hooks/usePermission';
 import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
-import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
 import { isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
@@ -86,7 +86,8 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   const onlineToCollect  = isOnlineToCollect(order);
   const toCollect        = partial || onlineToCollect;
   const statusBadge      = orderStatusBadge(order);
-  const deliveryBadge    = deliveryStatusBadge(order);
+  // Commande en ligne : l'étape de livraison est déjà dans son statut
+  const deliveryBadge    = isOnlineOrder(order) ? null : deliveryStatusBadge(order);
   // Commande à livrer : étapes Préparer → Attribuer → En route → Livrée (OrderDeliverySteps)
   const showDelivery     = isDeliveryOrder(order) && !!order.source && ['boutique', 'whatsapp', 'public'].includes(order.source) && order.delivery_status !== 'delivered';
   // Paiement à la livraison : tant que la commande n'est pas partie, la première

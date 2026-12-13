@@ -176,6 +176,18 @@ def configure_android() -> None:
             xml,
             count=1,
         )
+    # Commande en livraison : « Ma position » sur la carte (geolocator ne déclare pas
+    # ces permissions). Demandées au moment du toucher, jamais en arrière-plan.
+    # Espace partenaire « Inviter mes clients » : lecture seule des contacts
+    # (flutter_contacts ne déclare rien), comparés sur le téléphone, jamais envoyés.
+    for permission in ('ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'READ_CONTACTS'):
+        if f'android.permission.{permission}' not in xml:
+            xml = re.sub(
+                r'(<manifest[^>]*>)',
+                rf'\1\n    <uses-permission android:name="android.permission.{permission}"/>',
+                xml,
+                count=1,
+            )
     # App Links vérifiés : /boutique et /services s'ouvrent dans l'app. Le deep linking
     # Flutter par défaut est coupé, c'est le plugin app_links qui reçoit les liens.
     if 'elm: app links' not in xml:
@@ -233,8 +245,8 @@ def configure_android() -> None:
         '</paths>\n',
         encoding='utf-8',
     )
-    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, POST_NOTIFICATIONS, app links, '
-          'in-app update (ota_update)')
+    print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, POST_NOTIFICATIONS, '
+          'location, contacts, app links, in-app update (ota_update)')
 
 
 def configure_ios() -> None:
@@ -272,6 +284,18 @@ def configure_ios() -> None:
     # ferme l'app sans ce texte
     info['NSPhotoLibraryAddUsageDescription'] = (
         'Enregistrez la photo d’un produit partagé dans vos photos.'
+    )
+    # Commande en livraison : « Ma position » sur la carte (geolocator) — sans ce
+    # texte, iOS refuse la demande de position
+    location_text = 'Indiquez votre position sur la carte pour que le livreur arrive directement à votre porte.'
+    info['NSLocationWhenInUseUsageDescription'] = location_text
+    # Jamais demandée (position « en cours d'utilisation » seulement), mais le plugin
+    # référence l'API : App Store Connect signale l'envoi sans ce texte (ITMS-90683)
+    info['NSLocationAlwaysAndWhenInUseUsageDescription'] = location_text
+    # Espace partenaire « Inviter mes clients » (flutter_contacts)
+    info['NSContactsUsageDescription'] = (
+        'Retrouvez vos clients dans vos contacts pour les inviter dans votre boutique. '
+        'Vos contacts restent sur ce téléphone.'
     )
     if IOS_PUSH_ENABLED:
         modes = info.setdefault('UIBackgroundModes', [])

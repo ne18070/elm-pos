@@ -164,7 +164,12 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
       // Pré-remplit aussi les prochaines commandes et demandes de service
       final details = await _store.customerDetails();
       await _store.saveCustomerDetails(
-        CustomerDetails(name: profile.name, phone: profile.phone, address: details?.address),
+        CustomerDetails(
+          name: profile.name,
+          phone: profile.phone,
+          address: details?.address,
+          location: details?.location,
+        ),
       );
     }
     _profile = profile;
@@ -445,7 +450,12 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     await prefs.remove(_itemsUploadedKey);
     final details = await _store.customerDetails();
     await _store.saveCustomerDetails(
-      CustomerDetails(name: profile.name, phone: profile.phone, address: details?.address),
+      CustomerDetails(
+        name: profile.name,
+        phone: profile.phone,
+        address: details?.address,
+        location: details?.location,
+      ),
     );
     _profile = profile;
     notifyListeners();

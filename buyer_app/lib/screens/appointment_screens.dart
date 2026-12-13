@@ -116,7 +116,12 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       await widget.store.saveAppointment(appointment);
       final saved = await widget.store.customerDetails();
       await widget.store.saveCustomerDetails(
-        CustomerDetails(name: _name.text.trim(), phone: _phone.text.trim(), address: saved?.address),
+        CustomerDetails(
+          name: _name.text.trim(),
+          phone: _phone.text.trim(),
+          address: saved?.address,
+          location: saved?.location,
+        ),
       );
       // Prévenu de la réponse : permission demandée ici, au moment où elle a du sens
       unawaited(PushService.instance.subscribeAppointment(appointment.token));

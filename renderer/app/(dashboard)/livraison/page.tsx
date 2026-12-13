@@ -30,11 +30,12 @@ import { dispatchTableChanged } from '@/hooks/useRealtimeSync';
 import type { Order } from '@pos-types';
 
 const DELIVERY_LABELS = {
-  pending:          { label: 'En attente',  color: 'text-status-warning bg-badge-warning border-status-warning/40' },
-  picking:          { label: 'En cours',    color: 'text-content-brand bg-badge-brand border-brand-500/40'   },
-  assigned:         { label: 'À livrer',    color: 'text-status-info bg-badge-info border-status-info/40' },
-  out_for_delivery: { label: 'En livraison', color: 'text-content-brand bg-badge-brand border-brand-500/40' },
-  delivered:        { label: 'Livré',       color: 'text-status-success bg-badge-success border-status-success'   },
+  // Mêmes mots que les commandes en ligne (onlineOrderStatus, lib/order-delivery.ts)
+  pending:          { label: 'Nouvelle',            color: 'text-status-warning bg-badge-warning border-status-warning/40' },
+  picking:          { label: 'En préparation',      color: 'text-content-brand bg-badge-brand border-brand-500/40'   },
+  assigned:         { label: 'À livrer',            color: 'text-status-info bg-badge-info border-status-info/40' },
+  out_for_delivery: { label: 'À livrer · en route', color: 'text-content-brand bg-badge-brand border-brand-500/40' },
+  delivered:        { label: 'Livrée',              color: 'text-status-success bg-badge-success border-status-success'   },
 };
 
 export default function LivraisonPage() {
