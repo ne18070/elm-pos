@@ -271,7 +271,8 @@ class PartnerRepository {
   static const _orderColumns =
       'id, created_at, status, total, amount_paid, customer_name, customer_phone, '
       'delivery_address, delivery_type, delivery_status, notes, livreur_id, requested_payment_method, '
-      'livreur:livreurs(name), '
+      'livreur:livreurs!orders_livreur_id_fkey(name), livreur_claim_id, '
+      'claim:livreurs!orders_livreur_claim_id_fkey(name), '
       'items:order_items(name, quantity, price, total)';
 
   /// Commandes passées sur la boutique en ligne, les plus récentes d'abord —
@@ -291,6 +292,24 @@ class PartnerRepository {
   Future<PartnerOrder?> boutiqueOrder(String orderId) async {
     final row = await _db.from('orders').select(_orderColumns).eq('id', orderId).maybeSingle();
     return row == null ? null : PartnerOrder.fromJson(row);
+  }
+
+  /// Commandes par identifiant (nettoyage des notifications traitées) : la RLS ne
+  /// renvoie que celles que ce compte voit encore — un livreur à qui la commande a
+  /// été retirée ne la reçoit plus.
+  Future<Map<String, PartnerOrder>> ordersByIds(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return {};
+    final rows = await _db.from('orders').select(_orderColumns).inFilter('id', list);
+    return {for (final o in rows.map(PartnerOrder.fromJson)) o.id: o};
+  }
+
+  /// Statut des rendez-vous par identifiant (nettoyage des notifications traitées)
+  Future<Map<String, String>> appointmentStatuses(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return {};
+    final rows = await _db.from('appointments').select('id, status').inFilter('id', list);
+    return {for (final row in rows) '${row['id']}': '${row['status']}'};
   }
 
   /// Encaisse le solde (complete_order_payment, migration 174) : la commande passe
@@ -328,7 +347,13 @@ class PartnerRepository {
     await _db.rpc('assign_order_livreur', params: {'p_order_id': orderId, 'p_livreur_id': livreurId});
   }
 
-  /// « Sortir pour livraison » : la commande passe « En cours de livraison »
+  /// « Préparer pour livraison » (start_order_picking) : la commande est prête à
+  /// être attribuée au livreur
+  Future<void> prepareDelivery(String orderId) async {
+    await _db.rpc('start_order_picking', params: {'p_order_id': orderId});
+  }
+
+  /// « Démarrer la livraison » (livreur) : la commande passe « En cours de livraison »
   Future<void> startDelivery(String orderId) async {
     await _db.rpc('start_order_delivery', params: {'p_order_id': orderId});
   }
@@ -352,6 +377,23 @@ class PartnerRepository {
         .order('created_at', ascending: true)
         .limit(200);
     return rows.map(PartnerOrder.fromJson).toList();
+  }
+
+  // ── ✋ « Je m'en charge » (migration 206) ────────────────────────────────
+
+  /// Commandes à livrer pas encore attribuées (compte livreur)
+  Future<List<ClaimableOrder>> claimableOrders(String businessId) async {
+    final rows = await _db.rpc('livreur_claimable_orders', params: {'p_business_id': businessId}) as List;
+    return rows.whereType<Map>().map((r) => ClaimableOrder.fromJson(Map<String, dynamic>.from(r))).toList();
+  }
+
+  /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)
+  Future<void> claimOrder(String orderId) async {
+    await _db.rpc('claim_order_delivery', params: {'p_order_id': orderId});
+  }
+
+  Future<void> releaseClaim(String orderId) async {
+    await _db.rpc('release_order_claim', params: {'p_order_id': orderId});
   }
 
   /// Annulation : stock restitué, coupons libérés (cancel_order, migration 174).

@@ -58,4 +58,20 @@ void main() {
     expect(pickup.isCashOnDelivery, isFalse);
     expect(pickup.canHandOver, isTrue);
   });
+
+  test('« Préparer pour livraison » vient avant « Attribuer au livreur »', () {
+    final cod = order(method: 'cash');
+    expect(cod.isToPrepare, isTrue);
+    final prepared = order(method: 'cash', deliveryStatus: 'picking');
+    expect(prepared.isToPrepare, isFalse);
+    expect(prepared.isAwaitingDeparture, isTrue);
+    expect(orderStatusOf(prepared).$1, 'Préparée');
+    expect(order(deliveryType: 'pickup').isToPrepare, isFalse);
+  });
+
+  test('commande encaissée non traitée : jamais « Nouvelle »', () {
+    expect(orderStatusOf(order()).$1, 'Nouvelle');
+    expect(orderStatusOf(order(status: 'paid', paid: 5000)).$1, 'Payée · à préparer');
+    expect(orderStatusOf(order(status: 'paid', paid: 5000, deliveryType: 'pickup')).$1, 'Payée · à remettre');
+  });
 }

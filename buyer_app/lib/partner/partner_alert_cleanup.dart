@@ -1,0 +1,126 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'partner_models.dart';
+import 'partner_repository.dart';
+
+/// Type d'alerte de l'espace partenaire, lu dans le tag de la notification posé par
+/// /api/client-push/shop-alert (`shop-order-<id>`, `livreur-order-<id>`, `shop-rdv-<id>`)
+enum PartnerAlertKind { shopOrder, livreurOrder, appointment }
+
+class PartnerAlertTag {
+  const PartnerAlertTag(this.kind, this.id);
+
+  final PartnerAlertKind kind;
+  final String id;
+
+  static const _prefixes = {
+    'shop-order-': PartnerAlertKind.shopOrder,
+    'livreur-order-': PartnerAlertKind.livreurOrder,
+    'shop-rdv-': PartnerAlertKind.appointment,
+  };
+
+  /// null pour toute autre notification (suivi client, test, …) : jamais touchée
+  static PartnerAlertTag? parse(String? tag) {
+    if (tag == null) return null;
+    for (final entry in _prefixes.entries) {
+      if (tag.startsWith(entry.key)) {
+        final id = tag.substring(entry.key.length);
+        return id.isEmpty ? null : PartnerAlertTag(entry.value, id);
+      }
+    }
+    return null;
+  }
+
+  static String orderTag(String orderId) => 'shop-order-$orderId';
+  static String livreurTag(String orderId) => 'livreur-order-$orderId';
+}
+
+/// « Nouvelle commande » traitée par la boutique : annulée, remise, ou confiée à un
+/// livreur. Absente = plus visible pour ce compte (supprimée, autre boutique).
+bool shopOrderAlertDone(PartnerOrder? order) =>
+    order == null || order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
+
+/// « Commande attribuée » traitée par le livreur : sortie, livrée, annulée, ou
+/// retirée (la RLS ne la lui renvoie plus).
+bool livreurOrderAlertDone(PartnerOrder? order) =>
+    order == null || order.isCancelled || order.isHandedOver || order.isOutForDelivery;
+
+/// Demande de rendez-vous à laquelle la boutique a répondu
+bool appointmentAlertDone(String? status) => status != 'requested';
+
+/// Retire de la barre de notifications (Android) les alertes de l'espace partenaire
+/// déjà traitées — dans l'app ou sur le web — ou ouvertes : sinon elles restent, et
+/// avec elles le nombre sur l'icône de l'app (le lanceur compte les notifications
+/// affichées). iOS n'expose pas les notifications Firebase affichées : la pastille y
+/// est effacée à l'ouverture (PushService.clearBadge).
+class PartnerAlertCleanup {
+  PartnerAlertCleanup._();
+
+  static final _plugin = FlutterLocalNotificationsPlugin();
+  static Future<bool>? _init;
+  static bool _sweeping = false;
+
+  static bool get _supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static Future<bool> _ready() => _init ??= _plugin
+      .initialize(settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')))
+      .then((ok) => ok ?? true)
+      .catchError((Object error) {
+        debugPrint('Notifications locales indisponibles : $error');
+        return false;
+      });
+
+  /// Commande ouverte dans l'app : ses alertes sont vues
+  static Future<void> dismissOrder(String orderId) async {
+    if (!_supported) return;
+    try {
+      if (!await _ready()) return;
+      final tags = {PartnerAlertTag.orderTag(orderId), PartnerAlertTag.livreurTag(orderId)};
+      for (final n in await _plugin.getActiveNotifications()) {
+        if (tags.contains(n.tag)) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
+      }
+    } catch (error) {
+      debugPrint('Notification non retirée : $error');
+    }
+  }
+
+  /// Relit l'état des commandes / rendez-vous des alertes affichées et retire celles
+  /// déjà traitées. Sans réseau : rien n'est retiré.
+  static Future<void> sweep(PartnerRepository repository) async {
+    if (!_supported || _sweeping) return;
+    _sweeping = true;
+    try {
+      if (!await _ready()) return;
+      final shown = <(ActiveNotification, PartnerAlertTag)>[
+        for (final n in await _plugin.getActiveNotifications())
+          if (PartnerAlertTag.parse(n.tag) case final tag?) (n, tag),
+      ];
+      if (shown.isEmpty) return;
+      final orderIds = [
+        for (final (_, tag) in shown)
+          if (tag.kind != PartnerAlertKind.appointment) tag.id,
+      ];
+      final appointmentIds = [
+        for (final (_, tag) in shown)
+          if (tag.kind == PartnerAlertKind.appointment) tag.id,
+      ];
+      final orders = await repository.ordersByIds(orderIds);
+      final appointments = await repository.appointmentStatuses(appointmentIds);
+      for (final (n, tag) in shown) {
+        final done = switch (tag.kind) {
+          PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id]),
+          PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id]),
+          PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id]),
+        };
+        if (done) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
+      }
+    } catch (error) {
+      debugPrint('Nettoyage des notifications impossible : $error');
+    } finally {
+      _sweeping = false;
+    }
+  }
+}

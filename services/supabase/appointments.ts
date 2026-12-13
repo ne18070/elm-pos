@@ -81,3 +81,15 @@ export async function respondAppointment(
   } as never);
   if (error) throw new Error(error.message.replace(/^ACCES_REFUSE:\s*/, ''));
 }
+
+/** Statut des rendez-vous d'alertes affichées (nettoyage des notifications traitées) */
+export async function getAppointmentStatuses(ids: string[]): Promise<Map<string, AppointmentStatus>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from('appointments' as never)
+    .select('id, status')
+    .in('id', ids);
+  if (error) throw error;
+  const rows = (data ?? []) as unknown as { id: string; status: AppointmentStatus }[];
+  return new Map(rows.map((r) => [r.id, r.status]));
+}

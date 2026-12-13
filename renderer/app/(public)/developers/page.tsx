@@ -304,7 +304,7 @@ const SECTIONS: Section[] = [
           { name: 'from', description: 'Date de début ISO (défaut : 1er du mois courant)' },
           { name: 'to',   description: 'Date de fin ISO (défaut : maintenant)' },
         ],
-        response: { data: { revenue: 1250000, orders_count: 87, avg_basket: 14367, top_products: [{ product_id: 'uuid', name: 'Café Touba', revenue: 320000, count: 64 }], from: '2024-01-01T00:00:00Z', to: '2024-01-31T23:59:59Z' } },
+        response: { data: { revenue: 1250000, orders_count: 87, avg_basket: 14367, top_products: [{ product_id: 'uuid', name: 'Café Touba', revenue: 320000, quantity: 80, count: 64 }], from: '2024-01-01T00:00:00Z', to: '2024-01-31T23:59:59Z' } },
       },
     ],
   },

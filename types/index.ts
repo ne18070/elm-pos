@@ -213,6 +213,9 @@ export interface Order {
   /** Mode de paiement choisi par le client à la commande en ligne (migration 204). */
   requested_payment_method?: 'cash' | 'mobile_money' | 'lien_paiement' | null;
   out_for_delivery_at?: string | null;
+  /** ✋ Livreur qui s'est proposé pour cette commande (migration 206) */
+  livreur_claim_id?: string | null;
+  livreur_claimed_at?: string | null;
   student_id?: string | null;
   // joined
   cashier?: User;

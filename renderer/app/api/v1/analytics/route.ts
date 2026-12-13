@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
 
     const { data: orders, error } = await admin
       .from('orders')
-      .select('total, items:order_items(product_id, name, total)')
+      .select('total, items:order_items(product_id, name, quantity, total)')
       .eq('business_id', businessId)
       .eq('status', 'paid')
       .gte('created_at', from)
@@ -34,17 +34,19 @@ export async function GET(request: NextRequest) {
     const avgBasket    = ordersCount > 0 ? revenue / ordersCount : 0;
 
     // Aggregate items into top products
-    const productTotals = new Map<string, { name: string; revenue: number; count: number }>();
-    for (const order of ordersArr as Array<{ items: Array<{ product_id: string; name: string; total: number }> }>) {
+    const productTotals = new Map<string, { name: string; revenue: number; quantity: number; count: number }>();
+    for (const order of ordersArr as Array<{ items: Array<{ product_id: string; name: string; quantity: number; total: number }> }>) {
       for (const item of order.items ?? []) {
         const existing = productTotals.get(item.product_id);
         if (existing) {
           existing.revenue += item.total ?? 0;
+          existing.quantity += Number(item.quantity ?? 0);
           existing.count++;
         } else {
           productTotals.set(item.product_id, {
             name: item.name,
             revenue: item.total ?? 0,
+            quantity: Number(item.quantity ?? 0),
             count: 1,
           });
         }
@@ -53,7 +55,8 @@ export async function GET(request: NextRequest) {
 
     const topProducts = [...productTotals.entries()]
       .map(([product_id, v]) => ({ product_id, ...v }))
-      .sort((a, b) => b.revenue - a.revenue)
+      // Par quantité vendue, puis par montant
+      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
       .slice(0, 10);
 
     return Response.json(

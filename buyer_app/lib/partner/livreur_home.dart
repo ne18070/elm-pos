@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/push_service.dart';
 import '../utils/format.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
 
 /// Espace d'un compte au rôle « Livreur » (migration 204) : uniquement les
 /// commandes que la boutique lui a attribuées.
-/// Sortir pour livraison → (paiement à la livraison) Encaisser → Livrée.
+/// « À livrer » (le livreur part : En cours de livraison) → (paiement à la livraison)
+/// Encaisser → Livrée. « À prendre » (migration 206) : ✋ sur les commandes non attribuées.
 class LivreurHome extends StatefulWidget {
   const LivreurHome({
     super.key,
@@ -17,7 +22,11 @@ class LivreurHome extends StatefulWidget {
     required this.email,
     required this.onSignOut,
     required this.onNotifications,
+    this.initialBusinessId,
   });
+
+  /// Boutique d'une alerte « Nouvelle livraison » touchée
+  final String? initialBusinessId;
 
   final PartnerRepository repository;
   final List<PartnerBusiness> businesses;
@@ -30,19 +39,52 @@ class LivreurHome extends StatefulWidget {
 }
 
 class _LivreurHomeState extends State<LivreurHome> {
-  late PartnerBusiness _business = widget.businesses.first;
+  late PartnerBusiness _business = widget.businesses.firstWhere(
+    (b) => b.id == widget.initialBusinessId,
+    orElse: () => widget.businesses.first,
+  );
   List<PartnerOrder> _orders = [];
+  /// ✋ Commandes à prendre (migration 206)
+  List<ClaimableOrder> _claimable = [];
   bool _loading = true;
   String? _error;
   String? _busyId;
+
+  /// Retour dans l'app : livraisons relues (attribuées ou retirées entre-temps)
+  AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _registerAlerts();
+    _lifecycle = AppLifecycleListener(onResume: () => _load(silent: true, quiet: true));
   }
 
-  Future<void> _load({bool silent = false}) async {
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  /// Ce téléphone est prévenu quand la boutique lui attribue une commande (migration 205)
+  Future<void> _registerAlerts() async {
+    try {
+      final token = await PushService.instance.deviceToken();
+      if (token == null) return;
+      await widget.repository.registerPartnerPushDevice(_business.id, token, PushService.instance.platform);
+    } catch (_) {
+      // Migration 205 absente ou hors ligne : la liste reste à jour à l'ouverture
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await widget.onNotifications();
+    await _registerAlerts();
+  }
+
+  /// [quiet] : actualisation en arrière-plan, sans message si le réseau manque
+  Future<void> _load({bool silent = false, bool quiet = false}) async {
     if (!silent) {
       setState(() {
         _loading = true;
@@ -50,14 +92,21 @@ class _LivreurHomeState extends State<LivreurHome> {
       });
     }
     try {
-      final orders = await widget.repository.myDeliveries(_business.id);
+      final (orders, claimable) = await (
+        widget.repository.myDeliveries(_business.id),
+        // Migration 206 absente : pas de section « À prendre »
+        widget.repository.claimableOrders(_business.id).catchError((_) => <ClaimableOrder>[]),
+      ).wait;
       if (!mounted) return;
       setState(() {
         _orders = orders;
+        _claimable = claimable;
         _error = null;
       });
+      // Alertes « Commande attribuée » déjà démarrées, livrées ou retirées
+      unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || quiet) return;
       if (silent) {
         showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
       } else {
@@ -65,6 +114,25 @@ class _LivreurHomeState extends State<LivreurHome> {
       }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _claimAction(ClaimableOrder order, {bool release = false}) async {
+    setState(() => _busyId = order.id);
+    try {
+      if (release) {
+        await widget.repository.releaseClaim(order.id);
+      } else {
+        await widget.repository.claimOrder(order.id);
+      }
+      if (mounted) {
+        showPartnerToast(context, release ? 'Main baissée' : '✋ Noté : la boutique vous l’attribuera une fois prête');
+      }
+      await _load(silent: true);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
     }
   }
 
@@ -142,6 +210,7 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
     if (picked == null || picked.id == _business.id || !mounted) return;
     setState(() => _business = picked);
+    unawaited(_registerAlerts());
     await _load();
   }
 
@@ -167,7 +236,7 @@ class _LivreurHomeState extends State<LivreurHome> {
             ),
           PopupMenuButton<String>(
             onSelected: (value) {
-              if (value == 'notifications') widget.onNotifications();
+              if (value == 'notifications') _openNotifications();
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => const [
@@ -195,7 +264,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(silent: true),
-                  child: _orders.isEmpty
+                  child: _orders.isEmpty && _claimable.isEmpty
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: const [
@@ -231,6 +300,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                               ),
                               const SizedBox(height: 12),
                             ],
+                            if (_claimable.isNotEmpty) ..._claimSection(context),
                             if (done.isNotEmpty) ...[
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
@@ -251,6 +321,63 @@ class _LivreurHomeState extends State<LivreurHome> {
                         ),
                 ),
     );
+  }
+}
+
+/// ✋ « Je m'en charge » : commandes à livrer pas encore attribuées
+extension on _LivreurHomeState {
+  List<Widget> _claimSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final open = _claimable.first.myOpenCount;
+    final limit = _claimable.first.claimLimit;
+    final full = open >= limit;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+        child: Row(
+          children: [
+            Expanded(child: Text('À prendre', style: theme.textTheme.titleSmall)),
+            Text('✋ $open/$limit en cours',
+                style: theme.textTheme.bodySmall?.copyWith(color: full ? theme.colorScheme.error : null)),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+        child: Text(
+          full
+              ? 'Vous avez $limit commandes en cours : terminez-en une (payée et livrée) pour en prendre une autre.'
+              : 'Levez la main sur une commande que vous voulez livrer : la boutique vous la proposera en premier.',
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ),
+      for (final c in _claimable)
+        Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            enabled: !c.claimedByOther,
+            title: Text((c.customerName ?? '').trim().isEmpty ? 'Client' : c.customerName!.trim()),
+            subtitle: Text([
+              if ((c.deliveryAddress ?? '').trim().isNotEmpty) c.deliveryAddress!.trim(),
+              '${c.itemCount} article${c.itemCount > 1 ? 's' : ''} · ${formatCurrency(c.total, _business.currency)}'
+                  '${c.cashOnDelivery ? ' · à encaisser' : ''} · ${c.isPrepared ? 'Préparée' : 'À préparer'}',
+            ].join('\n')),
+            isThreeLine: (c.deliveryAddress ?? '').trim().isNotEmpty,
+            trailing: c.claimedByMe
+                ? OutlinedButton(
+                    onPressed: _busyId != null ? null : () => _claimAction(c, release: true),
+                    child: const Text('✋ Pris · annuler'),
+                  )
+                : c.claimedByOther
+                    ? const Text('Déjà pris')
+                    : FilledButton(
+                        onPressed: full || _busyId != null ? null : () => _claimAction(c),
+                        style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                        child: Semantics(label: 'Je m’en charge', child: const Text('✋', style: TextStyle(fontSize: 20))),
+                      ),
+          ),
+        ),
+    ];
   }
 }
 
@@ -283,7 +410,7 @@ class _DeliveryCard extends StatelessWidget {
       action = FilledButton.icon(
         onPressed: busy ? null : onStart,
         icon: const Icon(Icons.delivery_dining_outlined),
-        label: const Text('Sortir pour livraison'),
+        label: const Text('À livrer'),
       );
     } else if (!paid) {
       action = FilledButton.icon(

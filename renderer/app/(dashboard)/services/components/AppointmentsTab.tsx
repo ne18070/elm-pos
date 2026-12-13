@@ -16,6 +16,7 @@ import {
   getAppointments,
   respondAppointment,
 } from '@services/supabase/appointments';
+import { closeAppointmentAlert } from '@/lib/alert-cleanup';
 
 type Filter = 'todo' | 'upcoming' | 'past';
 
@@ -189,6 +190,7 @@ function AppointmentModal({ appointment: a, onClose, onDone }: {
         scheduledAt: action === 'confirm' || action === 'propose' ? scheduled : undefined,
         message,
       });
+      void closeAppointmentAlert(a.id);
       success({
         confirm: 'Rendez-vous confirmé, le client est prévenu',
         propose: 'Proposition envoyée au client',

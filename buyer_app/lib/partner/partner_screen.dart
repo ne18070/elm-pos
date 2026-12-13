@@ -18,6 +18,7 @@ import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
 import 'livreur_home.dart';
 import 'orders_tab.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_drawer.dart';
 import 'partner_login_screen.dart';
 import 'partner_nav.dart';
@@ -34,13 +35,46 @@ import 'service_catalog_tab.dart';
 import 'shop_settings_screen.dart';
 import '../services/crash_reporting.dart';
 
+/// Onglet ouvert par une alerte push de la boutique (/api/client-push/shop-alert)
+enum PartnerAlertTarget { appointments, orders, workshop, deliveries }
+
+/// Alerte push touchée : lien `/partenaire/<cible>?business=<id>[&commande=<id>]`
+class PartnerAlert {
+  const PartnerAlert({required this.businessId, required this.target, this.orderId});
+
+  final String? businessId;
+  final PartnerAlertTarget target;
+
+  /// Commande en ligne à ouvrir directement (nouvelle commande)
+  final String? orderId;
+
+  /// null : ce n'est pas un lien de l'espace partenaire
+  static PartnerAlert? fromUri(Uri uri) {
+    final segments = uri.pathSegments;
+    if (segments.isEmpty || segments.first != 'partenaire') return null;
+    final target = switch (segments.length > 1 ? segments[1] : '') {
+      'commandes' => PartnerAlertTarget.orders,
+      'atelier' => PartnerAlertTarget.workshop,
+      'livraisons' => PartnerAlertTarget.deliveries,
+      _ => PartnerAlertTarget.appointments,
+    };
+    final business = uri.queryParameters['business'];
+    final order = uri.queryParameters['commande'];
+    return PartnerAlert(
+      businessId: business == null || business.isEmpty ? null : business,
+      target: target,
+      orderId: order == null || order.isEmpty ? null : order,
+    );
+  }
+}
+
 /// Point d'entrée de l'espace partenaire : connexion, puis produits, commandes en
 /// ligne et ordres de travail de la boutique choisie.
 class PartnerScreen extends StatefulWidget {
-  const PartnerScreen({super.key, this.openAppointmentsFor});
+  const PartnerScreen({super.key, this.alert});
 
-  /// Alerte « nouvelle demande de rendez-vous » : boutique à ouvrir sur Atelier › Rendez-vous
-  final String? openAppointmentsFor;
+  /// Alerte touchée : boutique et onglet à ouvrir
+  final PartnerAlert? alert;
 
   @override
   State<PartnerScreen> createState() => _PartnerScreenState();
@@ -71,7 +105,7 @@ class _PartnerScreenState extends State<PartnerScreen> {
                   // Nouvelle instance à chaque compte : rien ne reste du précédent
                   key: ValueKey(_session.user?.id),
                   session: _session,
-                  openAppointmentsFor: widget.openAppointmentsFor,
+                  alert: widget.alert,
                 )
               // Hors ligne au rafraîchissement du jeton : la session existe
               // toujours. Ne pas afficher l'écran de blocage, qui pousserait à
@@ -190,10 +224,10 @@ class _ClientConnectedView extends StatelessWidget {
 enum _Visibility { online, hidden }
 
 class _ProductsHome extends StatefulWidget {
-  const _ProductsHome({super.key, required this.session, this.openAppointmentsFor});
+  const _ProductsHome({super.key, required this.session, this.alert});
 
   final PartnerSession session;
-  final String? openAppointmentsFor;
+  final PartnerAlert? alert;
 
   @override
   State<_ProductsHome> createState() => _ProductsHomeState();
@@ -351,8 +385,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   /// Ce téléphone reçoit les alertes de la boutique choisie (nouvelle demande de
   /// rendez-vous). Permission demandée ici : l'espace partenaire est le bon moment.
+  /// Abonne ce téléphone aux alertes de la boutique ouverte : nouvelles commandes
+  /// en ligne, demandes de prestation et de rendez-vous (migrations 186, 205)
   Future<void> _registerAlerts(PartnerBusiness business) async {
-    if (!business.hasServices) return;
     try {
       final token = await PushService.instance.deviceToken();
       if (token == null) return;
@@ -369,9 +404,11 @@ class _ProductsHomeState extends State<_ProductsHome> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsScreen(
-          enabledMessage: business != null && business.hasServices
-              ? 'Ce téléphone sera prévenu de chaque nouvelle demande de rendez-vous.'
-              : 'Ce téléphone peut recevoir les notifications d’ELM Boutique.',
+          enabledMessage: business == null
+              ? 'Ce téléphone peut recevoir les notifications d’ELM Boutique.'
+              : business.hasServices && !business.sellsProducts
+                  ? 'Ce téléphone sera prévenu de chaque nouvelle demande de prestation ou de rendez-vous.'
+                  : 'Ce téléphone sera prévenu de chaque nouvelle commande en ligne.',
         ),
       ),
     );
@@ -495,6 +532,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
     _lifecycle = AppLifecycleListener(onResume: () {
       unawaited(_checkSubscription());
       unawaited(_checkOnboarding());
+      // Alertes traitées entre-temps (web, autre téléphone) : retirées de la barre
+      if (_business != null) unawaited(PartnerAlertCleanup.sweep(_repository));
     });
     _loadBusinesses();
   }
@@ -578,20 +617,11 @@ class _ProductsHomeState extends State<_ProductsHome> {
         }
         return;
       }
-      final lastId = widget.openAppointmentsFor ?? prefs.getString(_lastBusinessKey);
+      final alert = widget.alert;
+      final lastId = alert?.businessId ?? prefs.getString(_lastBusinessKey);
       final initial = manageable.firstWhere((b) => b.id == lastId, orElse: () => manageable.first);
       await _selectBusiness(initial);
-      // Ouvert par une alerte de rendez-vous : directement l'onglet Atelier
-      // Une demande de rendez-vous arrive : la boutique reçoit déjà des clients
-      if (mounted && widget.openAppointmentsFor == initial.id && _business?.hasServices == true) {
-        await _unlockFullNav(announce: false);
-      }
-      if (mounted && widget.openAppointmentsFor == initial.id && _tabs.contains(PartnerTab.workshop)) {
-        setState(() {
-          _tab = PartnerTab.workshop;
-          _openAppointments = true;
-        });
-      }
+      if (mounted && alert != null && alert.businessId == initial.id) await _openAlert(alert);
     } on AuthException {
       await widget.session.signOut();
     } catch (_) {
@@ -601,6 +631,37 @@ class _ProductsHomeState extends State<_ProductsHome> {
           _error = 'Impossible de charger vos boutiques. Vérifiez votre connexion.';
         });
       }
+    }
+  }
+
+  /// Alerte touchée : l'onglet concerné (une commande ou une demande arrive : la
+  /// boutique reçoit déjà des clients, la navigation complète s'affiche)
+  Future<void> _openAlert(PartnerAlert alert) async {
+    final tab = switch (alert.target) {
+      PartnerAlertTarget.orders => PartnerTab.orders,
+      PartnerAlertTarget.appointments || PartnerAlertTarget.workshop => PartnerTab.workshop,
+      PartnerAlertTarget.deliveries => null,
+    };
+    if (tab == null) return;
+    if (_navPhase == PartnerNavPhase.onboarding) await _unlockFullNav(announce: false);
+    if (!mounted || !_tabs.contains(tab)) return;
+    setState(() {
+      _tab = tab;
+      _openAppointments = alert.target == PartnerAlertTarget.appointments;
+    });
+    final orderId = alert.orderId;
+    if (tab != PartnerTab.orders || orderId == null) return;
+    try {
+      final order = await _repository.boutiqueOrder(orderId);
+      final business = _business;
+      if (order == null || business == null || !mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => PartnerOrderScreen(repository: _repository, business: business, order: order),
+        ),
+      );
+    } catch (_) {
+      // Hors ligne : l'onglet Commandes reste ouvert
     }
   }
 
@@ -817,6 +878,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       return LivreurHome(
         repository: _repository,
         businesses: _livreurBusinesses,
+        initialBusinessId: widget.alert?.businessId,
         email: widget.session.user?.email,
         onSignOut: _signOut,
         onNotifications: _openNotifications,

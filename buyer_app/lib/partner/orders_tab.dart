@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../utils/format.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -33,6 +36,10 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   String? _error;
   _OrderFilter _filter = _OrderFilter.todo;
 
+  /// Retour dans l'app : commandes (et pastille) relues — elles ont pu être
+  /// traitées sur le web entre-temps
+  AppLifecycleListener? _lifecycle;
+
   @override
   bool get wantKeepAlive => true;
 
@@ -40,9 +47,17 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   void initState() {
     super.initState();
     _load();
+    _lifecycle = AppLifecycleListener(onResume: () => _load(silent: true, quiet: true));
   }
 
-  Future<void> _load({bool silent = false}) async {
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
+  }
+
+  /// [quiet] : actualisation en arrière-plan, sans message si le réseau manque
+  Future<void> _load({bool silent = false, bool quiet = false}) async {
     if (!silent) {
       setState(() {
         _loading = true;
@@ -57,8 +72,10 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
         _error = null;
       });
       widget.onTodoCount(orders.where((o) => o.needsAction).length);
+      // Alertes « Nouvelle commande » déjà traitées : retirées de la barre de notifications
+      unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || quiet) return;
       if (silent) {
         showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
       } else {
@@ -157,7 +174,11 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   if (order.isHandedOver) return ('À encaisser', StatusTone.warning);
   if (order.isOutForDelivery) return ('En cours de livraison', StatusTone.info);
   if (order.deliveryStatus == 'assigned') return ('À livrer', StatusTone.info);
-  if (order.deliveryStatus == 'picking') return ('En préparation', StatusTone.info);
+  if (order.deliveryStatus == 'picking') {
+    return (order.isDelivery ? 'Préparée' : 'En préparation', StatusTone.info);
+  }
+  // Encaissée mais pas encore traitée : surtout pas « Nouvelle »
+  if (order.isPaid) return (order.isDelivery ? 'Payée · à préparer' : 'Payée · à remettre', StatusTone.info);
   return ('Nouvelle', StatusTone.info);
 }
 
@@ -195,6 +216,11 @@ class _OrderRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       StatusChip(label: label, tone: tone),
+                      if (order.hasPendingClaim)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Text('✋', semanticsLabel: 'Un livreur se charge de cette commande'),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -250,6 +276,13 @@ class PartnerOrderScreen extends StatefulWidget {
 class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
   late PartnerOrder _order = widget.order;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Commande ouverte : son alerte est vue
+    unawaited(PartnerAlertCleanup.dismissOrder(widget.order.id));
+  }
 
   String get _currency => widget.business.currency;
 
@@ -343,6 +376,14 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
+    // ✋ Le livreur qui s'est proposé en tête de liste (proposé par défaut)
+    final claimId = _order.hasPendingClaim ? _order.livreurClaimId : null;
+    if (claimId != null) {
+      livreurs = [
+        ...livreurs.where((l) => l.id == claimId),
+        ...livreurs.where((l) => l.id != claimId),
+      ];
+    }
     // '' = retirer le livreur ; null = sheet fermée
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -369,8 +410,11 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
               for (final l in livreurs)
                 ListTile(
                   leading: const Icon(Icons.delivery_dining_outlined),
-                  title: Text(l.name),
-                  subtitle: l.phone == null ? null : Text(l.phone!),
+                  title: Text(l.id == claimId ? '${l.name}  ✋' : l.name),
+                  subtitle: l.id == claimId
+                      ? const Text('S’est proposé pour cette commande')
+                      : (l.phone == null ? null : Text(l.phone!)),
+                  selected: l.id == claimId,
                   trailing: l.id == _order.livreurId ? const Icon(Icons.check_rounded) : null,
                   onTap: () => Navigator.of(context).pop(l.id),
                 ),
@@ -393,9 +437,14 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     );
   }
 
+  Future<void> _prepare() => _run(
+        () => widget.repository.prepareDelivery(_order.id),
+        'Commande préparée : attribuez-la au livreur',
+      );
+
   Future<void> _startDelivery() => _run(
         () => widget.repository.startDelivery(_order.id),
-        'Commande sortie pour livraison',
+        'Livraison démarrée : le client est prévenu',
       );
 
   Future<void> _handOver() => _run(
@@ -447,8 +496,9 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     final assignLabel = order.livreurId == null ? 'Attribuer au livreur' : 'Changer de livreur';
 
     // Commande à livrer (migration 204) :
-    //  payée d'avance → Encaisser → Attribuer au livreur → Sortir pour livraison → Livrée
-    //  paiement à la livraison → Attribuer → Sortir pour livraison → Encaisser → Livrée
+    //  payée d'avance → Encaisser → Préparer pour livraison → Attribuer au livreur
+    //    → Démarrer la livraison → Livrée
+    //  paiement à la livraison → Préparer → Attribuer → Démarrer → Encaisser → Livrée
     final deliveryFlow = order.isDelivery && !order.isCancelled && !order.isHandedOver;
     final Widget? primary;
     final Widget? secondary;
@@ -456,27 +506,44 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       if (!order.deliveryStepsOpen) {
         primary = collectButton;
         secondary = null;
+      } else if (order.isToPrepare) {
+        primary = FilledButton.icon(
+          onPressed: _busy ? null : _prepare,
+          icon: const Icon(Icons.inventory_2_outlined),
+          label: const Text('Préparer pour livraison'),
+        );
+        secondary = null;
       } else if (order.isAwaitingDeparture) {
-        final startButton = order.livreurId == null
-            ? OutlinedButton.icon(
-                onPressed: _busy ? null : _startDelivery,
-                icon: const Icon(Icons.delivery_dining_outlined),
-                label: const Text('Sortir pour livraison'),
-              )
-            : FilledButton.icon(
-                onPressed: _busy ? null : _startDelivery,
-                icon: const Icon(Icons.delivery_dining_outlined),
-                label: const Text('Sortir pour livraison'),
-              );
-        final assignButton = order.livreurId == null
-            ? FilledButton.icon(
-                onPressed: _busy ? null : _assign,
-                icon: const Icon(Icons.person_add_alt_1_outlined),
-                label: Text(assignLabel),
-              )
-            : OutlinedButton(onPressed: _busy ? null : _assign, child: Text(assignLabel));
-        primary = order.livreurId == null ? assignButton : startButton;
-        secondary = order.livreurId == null ? startButton : assignButton;
+        if (order.livreurId == null && order.hasPendingClaim) {
+          // ✋ Proposé par défaut : un tap pour lui attribuer
+          primary = FilledButton.icon(
+            onPressed: _busy
+                ? null
+                : () => _run(
+                      () => widget.repository.assignLivreur(order.id, order.livreurClaimId),
+                      'Commande attribuée à ${order.claimName ?? 'votre livreur'}',
+                    ),
+            icon: const Text('✋'),
+            label: Text('Attribuer à ${order.claimName ?? 'ce livreur'}'),
+          );
+          secondary = OutlinedButton(onPressed: _busy ? null : _assign, child: const Text('Autre livreur'));
+        } else if (order.livreurId == null) {
+          primary = FilledButton.icon(
+            onPressed: _busy ? null : _assign,
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: Text(assignLabel),
+          );
+          secondary = null;
+        } else {
+          // Normalement le livreur démarre depuis son espace ; ici pour un livreur
+          // sans compte dans l'app
+          primary = FilledButton.icon(
+            onPressed: _busy ? null : _startDelivery,
+            icon: const Icon(Icons.delivery_dining_outlined),
+            label: const Text('Démarrer la livraison'),
+          );
+          secondary = OutlinedButton(onPressed: _busy ? null : _assign, child: Text(assignLabel));
+        }
       } else {
         // En route : le livreur encaisse (paiement à la livraison), puis « Livrée »
         primary = order.canCollect ? collectButton : deliveredButton;
@@ -665,7 +732,11 @@ class _DeliveryInfo extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                order.livreurName != null ? 'Livreur : ${order.livreurName}' : 'Aucun livreur attribué',
+                order.livreurName != null
+                    ? 'Livreur : ${order.livreurName}'
+                    : order.hasPendingClaim
+                        ? '✋ ${order.claimName ?? 'Un livreur'} se charge de cette commande'
+                        : 'Aucun livreur attribué',
                 style: muted,
               ),
             ),

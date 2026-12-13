@@ -12,7 +12,7 @@ export function toUserError(err: unknown): string {
     return raw.replace(/^MONTANT_SUPERIEUR_AU_RESTE:\s*/, '');
   }
   // Circuit de livraison (migration 204) : messages déjà rédigés
-  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ACCES_REFUSE):\s*(.+)$/);
+  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*(.+)$/);
   if (delivery) {
     return delivery[1].charAt(0).toUpperCase() + delivery[1].slice(1) + '.';
   }
