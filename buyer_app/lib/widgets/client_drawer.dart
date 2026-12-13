@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../data/client_account.dart';
+import '../partner/partner_session.dart';
 import 'drawer_items.dart';
 import 'update_banner.dart';
 
@@ -42,10 +43,17 @@ class _ClientDrawerState extends State<ClientDrawer> {
   /// serveur ancien) : rien n'est affiché plutôt qu'un faux « non vérifié »
   Future<PhoneStatus?>? _phoneStatus;
 
+  /// Espace partenaire connecté sur ce téléphone (gérant, livreur…) : exclusif du
+  /// compte client pour une nouvelle session — on ne propose donc pas d'en créer un
+  bool _partnerConnected = false;
+
   @override
   void initState() {
     super.initState();
     _loadPhoneStatus();
+    PartnerSession.hasSavedSession().then((connected) {
+      if (mounted && connected != _partnerConnected) setState(() => _partnerConnected = connected);
+    });
   }
 
   void _loadPhoneStatus() {
@@ -76,7 +84,9 @@ class _ClientDrawerState extends State<ClientDrawer> {
                 _Header(
                   profile: profile,
                   phoneStatus: _phoneStatus,
+                  partnerConnected: _partnerConnected,
                   onOpenAccount: _closeThen(widget.onOpenAccount),
+                  onOpenPartner: _closeThen(widget.onOpenPartner),
                 ),
                 Expanded(
                   child: ListView(
@@ -95,7 +105,11 @@ class _ClientDrawerState extends State<ClientDrawer> {
                       DrawerItem(
                         icon: Icons.account_circle_outlined,
                         label: 'Mon compte client',
-                        subtitle: profile == null ? 'Créer mon compte' : 'Numéro, téléphones, sécurité',
+                        subtitle: profile != null
+                            ? 'Numéro, téléphones, sécurité'
+                            : _partnerConnected
+                                ? 'Indisponible : espace partenaire connecté'
+                                : 'Créer mon compte',
                         onTap: _closeThen(widget.onOpenAccount),
                       ),
                       DrawerItem(
@@ -103,9 +117,11 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         label: 'Espace partenaire',
                         // Exclusif du compte client sur un même téléphone : l'écran
                         // explique pourquoi et comment se déconnecter
-                        subtitle: profile == null
-                            ? 'Gérer ma boutique'
-                            : 'Indisponible : compte client connecté',
+                        subtitle: _partnerConnected
+                            ? 'Connecté sur ce téléphone'
+                            : profile == null
+                                ? 'Gérer ma boutique'
+                                : 'Indisponible : compte client connecté',
                         onTap: _closeThen(widget.onOpenPartner),
                       ),
 
@@ -165,11 +181,19 @@ class _ClientDrawerState extends State<ClientDrawer> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.profile, required this.phoneStatus, required this.onOpenAccount});
+  const _Header({
+    required this.profile,
+    required this.phoneStatus,
+    required this.partnerConnected,
+    required this.onOpenAccount,
+    required this.onOpenPartner,
+  });
 
   final ClientProfile? profile;
   final Future<PhoneStatus?>? phoneStatus;
+  final bool partnerConnected;
   final VoidCallback onOpenAccount;
+  final VoidCallback onOpenPartner;
 
   @override
   Widget build(BuildContext context) {
@@ -177,14 +201,38 @@ class _Header extends StatelessWidget {
     final scheme = theme.colorScheme;
     final p = profile;
     final onHeader = scheme.onPrimaryContainer;
+    // Espace partenaire connecté, sans compte client : pas d'invitation à en créer un
+    final partnerOnly = p == null && partnerConnected;
     return Material(
       color: scheme.primaryContainer,
       child: InkWell(
-        onTap: onOpenAccount,
+        onTap: partnerOnly ? onOpenPartner : onOpenAccount,
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.fromLTRB(20, 20, 16, 16),
-          child: p == null
+          child: partnerOnly
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CircleAvatar(
+                      radius: 28,
+                      backgroundColor: scheme.primary,
+                      foregroundColor: scheme.onPrimary,
+                      child: const Icon(Icons.storefront_outlined, size: 30),
+                    ),
+                    const SizedBox(height: 12),
+                    Text('Espace partenaire connecté', style: theme.textTheme.titleMedium?.copyWith(color: onHeader)),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Ce téléphone sert à votre activité (boutique, livraisons). '
+                      'Vous pouvez toujours parcourir les boutiques.',
+                      style: theme.textTheme.bodySmall?.copyWith(color: onHeader.withValues(alpha: 0.8)),
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(onPressed: onOpenPartner, child: const Text('Ouvrir mon espace')),
+                  ],
+                )
+              : p == null
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
