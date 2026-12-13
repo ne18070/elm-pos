@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../services/push_service.dart';
 import '../utils/format.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -17,7 +20,11 @@ class LivreurHome extends StatefulWidget {
     required this.email,
     required this.onSignOut,
     required this.onNotifications,
+    this.initialBusinessId,
   });
+
+  /// Boutique d'une alerte « Nouvelle livraison » touchée
+  final String? initialBusinessId;
 
   final PartnerRepository repository;
   final List<PartnerBusiness> businesses;
@@ -30,7 +37,10 @@ class LivreurHome extends StatefulWidget {
 }
 
 class _LivreurHomeState extends State<LivreurHome> {
-  late PartnerBusiness _business = widget.businesses.first;
+  late PartnerBusiness _business = widget.businesses.firstWhere(
+    (b) => b.id == widget.initialBusinessId,
+    orElse: () => widget.businesses.first,
+  );
   List<PartnerOrder> _orders = [];
   bool _loading = true;
   String? _error;
@@ -40,6 +50,23 @@ class _LivreurHomeState extends State<LivreurHome> {
   void initState() {
     super.initState();
     _load();
+    _registerAlerts();
+  }
+
+  /// Ce téléphone est prévenu quand la boutique lui attribue une commande (migration 205)
+  Future<void> _registerAlerts() async {
+    try {
+      final token = await PushService.instance.deviceToken();
+      if (token == null) return;
+      await widget.repository.registerPartnerPushDevice(_business.id, token, PushService.instance.platform);
+    } catch (_) {
+      // Migration 205 absente ou hors ligne : la liste reste à jour à l'ouverture
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    await widget.onNotifications();
+    await _registerAlerts();
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -142,6 +169,7 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
     if (picked == null || picked.id == _business.id || !mounted) return;
     setState(() => _business = picked);
+    unawaited(_registerAlerts());
     await _load();
   }
 
@@ -167,7 +195,7 @@ class _LivreurHomeState extends State<LivreurHome> {
             ),
           PopupMenuButton<String>(
             onSelected: (value) {
-              if (value == 'notifications') widget.onNotifications();
+              if (value == 'notifications') _openNotifications();
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => const [

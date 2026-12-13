@@ -225,11 +225,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     // Lien de suivi (/track/<jeton>) : WhatsApp, QR code ou notification.
     // Une seule opération de navigation (pas de popUntil puis push qui s'animent
     // en même temps) : l'écran de suivi remplace tout ce qui était ouvert.
-    // Alerte boutique (/partenaire/rendez-vous) : espace partenaire, Atelier › Rendez-vous
-    if (uri.path.startsWith('/partenaire')) {
+    // Alerte boutique (/partenaire/commandes, /atelier, /rendez-vous, /livraisons) :
+    // espace partenaire sur l'onglet concerné
+    final partnerAlert = PartnerAlert.fromUri(uri);
+    if (partnerAlert != null) {
       await Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
-          builder: (_) => PartnerScreen(openAppointmentsFor: uri.queryParameters['business']),
+          builder: (_) => PartnerScreen(alert: partnerAlert),
         ),
         (route) => route.isFirst,
       );

@@ -6,12 +6,17 @@ import { sendFcm, isFcmConfigured } from '@/lib/fcm';
 export const runtime = 'nodejs';
 
 /**
- * Rendez-vous (migration 186) → alerte à la boutique : nouvelle demande
- * (event 'requested'), le client accepte une proposition ('accepted') ou annule
- * ('cancelled'). Destinataires :
- * navigateurs du dashboard (Web Push, push_subscriptions) et téléphones de l'espace
- * partenaire de l'app (FCM, partner_push_devices). Appelée uniquement par le trigger
- * trg_appointments_shop_alert (pg_net, secret CLIENT_PUSH_WEBHOOK_SECRET).
+ * Alertes de l'équipe d'une boutique. Appelée uniquement par des triggers
+ * (pg_net, secret CLIENT_PUSH_WEBHOOK_SECRET) :
+ *
+ * - rendez-vous (migration 186, `{ appointmentId, event }`) : nouvelle demande
+ *   ('requested'), le client accepte une proposition ('accepted') ou annule ('cancelled') ;
+ * - migration 205, `{ kind, ... }` : nouvelle commande en ligne (`order`), nouvelle
+ *   demande de prestation (`service_order`), commande attribuée à un livreur
+ *   (`livreur_assigned` → téléphones de CE livreur uniquement).
+ *
+ * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
+ * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
  */
 
 type AppointmentRow = {
@@ -51,13 +56,201 @@ async function getWebPush() {
   return webpush;
 }
 
+type Alert = {
+  businessId: string;
+  title: string;
+  body: string;
+  tag: string;
+  /** Page du dashboard ouverte au toucher (Web Push) ; null = pas d'envoi web */
+  webUrl: string | null;
+  /** Chemin de l'app (/partenaire/...) ouvert au toucher */
+  appPath: string;
+};
+
+function siteUrl(): string {
+  return (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.elm-app.click').replace(/\/$/, '');
+}
+
+/** Envoie l'alerte aux navigateurs et aux téléphones donnés. */
+async function deliver(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  alert: Alert,
+  recipients: Recipients,
+): Promise<{ web: number; app: number; webTotal: number; appTotal: number }> {
+  const subs = alert.webUrl ? recipients.web ?? [] : [];
+
+  // ── Dashboard web ──
+  let webSent = 0;
+  if (subs.length && process.env.VAPID_PRIVATE_KEY && process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
+    const webpush = await getWebPush();
+    const payload = JSON.stringify({ title: alert.title, body: alert.body, url: alert.webUrl, vibrate: [200, 100, 200], tag: alert.tag });
+    const results = await Promise.allSettled(
+      subs.map((sub) =>
+        webpush
+          .sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+          .catch(async (err) => {
+            if (err.statusCode === 410 || err.statusCode === 404) {
+              await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
+            }
+            throw err;
+          }),
+      ),
+    );
+    webSent = results.filter((r) => r.status === 'fulfilled').length;
+  }
+
+  // ── Espace partenaire de l'app ──
+  let appSent = 0;
+  const tokens = [...new Set(recipients.fcm_tokens ?? [])];
+  if (tokens.length && isFcmConfigured()) {
+    // Lien interne à l'app : ouvre l'espace partenaire sur le bon onglet
+    const url = `${siteUrl()}${alert.appPath}`;
+    const results = await Promise.all(
+      tokens.map(async (fcmToken) => {
+        const result = await sendFcm(fcmToken, { title: alert.title, body: alert.body, url, tag: alert.tag });
+        if (result === 'unregistered') {
+          await admin.from('partner_push_devices').delete().eq('fcm_token', fcmToken);
+        }
+        return result;
+      }),
+    );
+    appSent = results.filter((r) => r === 'sent').length;
+  }
+  return { web: webSent, app: appSent, webTotal: subs.length, appTotal: tokens.length };
+}
+
+async function shopRecipients(admin: ReturnType<typeof getSupabaseAdmin>, businessId: string): Promise<Recipients | null> {
+  // Membres encore en poste uniquement (rôle owner/admin/manager pour les téléphones)
+  const { data, error } = await admin.rpc('shop_alert_recipients', { p_business_id: businessId });
+  if (error) {
+    console.error('[client-push/shop-alert] recipients', error.message);
+    return null;
+  }
+  return (data ?? { fcm_tokens: [], web: [] }) as unknown as Recipients;
+}
+
+const q = (id: string) => encodeURIComponent(id);
+
+/** Nouvelle commande en ligne (migration 205) */
+async function orderAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
+  const { data } = await admin
+    .from('orders')
+    .select('id, business_id, customer_name, total, delivery_type, status, source, business:businesses(currency)')
+    .eq('id', orderId)
+    .maybeSingle();
+  const o = data as unknown as {
+    id: string; business_id: string; customer_name: string | null; total: number;
+    delivery_type: string | null; status: string; source: string | null;
+    business: { currency: string | null } | null;
+  } | null;
+  if (!o || o.source !== 'boutique' || o.status === 'cancelled') return null;
+  const total = new Intl.NumberFormat('fr-FR', {
+    style: 'currency', currency: o.business?.currency || 'XOF', maximumFractionDigits: 0,
+  }).format(o.total);
+  const mode = o.delivery_type === 'delivery' ? 'à livrer' : 'à retirer';
+  return {
+    businessId: o.business_id,
+    title: '🛍️ Nouvelle commande en ligne',
+    body: `${o.customer_name?.trim() || 'Un client'} · ${total} · ${mode}`,
+    tag: `shop-order-${o.id}`,
+    webUrl: '/orders?tab=online',
+    appPath: `/partenaire/commandes?business=${q(o.business_id)}&commande=${q(o.id)}`,
+  };
+}
+
+/** Nouvelle demande de prestation (formulaire public / app, migration 205) */
+async function serviceOrderAlert(admin: ReturnType<typeof getSupabaseAdmin>, serviceOrderId: string): Promise<Alert | null> {
+  const { data } = await admin
+    .from('service_orders')
+    .select('id, business_id, client_name, subject_ref, source, status')
+    .eq('id', serviceOrderId)
+    .maybeSingle();
+  const so = data as unknown as {
+    id: string; business_id: string; client_name: string | null; subject_ref: string | null;
+    source: string | null; status: string;
+  } | null;
+  if (!so || so.source !== 'public') return null;
+  return {
+    businessId: so.business_id,
+    title: '🛠️ Nouvelle demande de prestation',
+    body: `${so.client_name?.trim() || 'Un client'}${so.subject_ref ? ` · ${so.subject_ref}` : ''}`,
+    tag: `shop-service-${so.id}`,
+    // Le dashboard est déjà prévenu par /api/notify (webhook service_orders) : app seulement
+    webUrl: null,
+    appPath: `/partenaire/atelier?business=${q(so.business_id)}`,
+  };
+}
+
+/** Commande attribuée à un livreur (migration 204) : ses téléphones seulement */
+async function livreurAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string) {
+  const { data } = await admin
+    .from('orders')
+    .select('id, business_id, livreur_id, customer_name, delivery_address, delivery_status, status')
+    .eq('id', orderId)
+    .maybeSingle();
+  const o = data as unknown as {
+    id: string; business_id: string; livreur_id: string | null; customer_name: string | null;
+    delivery_address: string | null; delivery_status: string | null; status: string;
+  } | null;
+  if (!o?.livreur_id || o.status === 'cancelled' || o.status === 'refunded' || o.delivery_status === 'delivered') {
+    return null;
+  }
+  const { data: rec, error } = await admin.rpc('livreur_alert_recipients', { p_livreur_id: o.livreur_id });
+  if (error) {
+    console.error('[client-push/shop-alert] livreur recipients', error.message);
+    return null;
+  }
+  const alert: Alert = {
+    businessId: o.business_id,
+    title: '🛵 Nouvelle livraison',
+    body: `${o.customer_name?.trim() || 'Client'}${o.delivery_address ? ` · ${o.delivery_address}` : ''}`,
+    tag: `livreur-order-${o.id}`,
+    webUrl: null,
+    appPath: `/partenaire/livraisons?business=${q(o.business_id)}`,
+  };
+  const recipients = { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] };
+  return { alert, recipients };
+}
+
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
-  const { appointmentId, event: rawEvent } = await req.json().catch(() => ({}));
+  const payload = await req.json().catch(() => ({})) as {
+    appointmentId?: string; event?: string; kind?: string; orderId?: string; serviceOrderId?: string;
+  };
+  const admin = getSupabaseAdmin();
+
+  if (payload.kind === 'order' || payload.kind === 'service_order') {
+    const id = payload.kind === 'order' ? payload.orderId : payload.serviceOrderId;
+    if (!id) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const alert = payload.kind === 'order' ? await orderAlert(admin, id) : await serviceOrderAlert(admin, id);
+    if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const recipients = await shopRecipients(admin, alert.businessId);
+    if (!recipients) return NextResponse.json({ error: 'Destinataires indisponibles' }, { status: 500 });
+    const sent = await deliver(admin, alert, recipients);
+    console.info('[client-push/shop-alert]', payload.kind, id, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  if (payload.kind === 'livreur_assigned') {
+    if (!payload.orderId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const res = await livreurAlert(admin, payload.orderId);
+    if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const sent = await deliver(admin, res.alert, res.recipients);
+    console.info('[client-push/shop-alert] livreur_assigned', payload.orderId, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  return appointmentAlert(admin, payload.appointmentId, payload.event);
+}
+
+/** Rendez-vous (migration 186) */
+async function appointmentAlert(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  appointmentId: string | undefined,
+  rawEvent: string | undefined,
+) {
   const event: ShopEvent = rawEvent === 'accepted' || rawEvent === 'cancelled' ? rawEvent : 'requested';
   if (!appointmentId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
-
-  const admin = getSupabaseAdmin();
   const { data: row } = await admin
     .from('appointments')
     .select('id, business_id, client_name, service_name, requested_date, requested_slot, requested_time, scheduled_at, status')
@@ -93,56 +286,16 @@ export async function POST(req: NextRequest) {
   }
   const tag = `shop-rdv-${a.id}`;
 
-  // Membres encore en poste uniquement (rôle owner/admin/manager pour les téléphones)
-  const { data: recipientsData, error: recipientsError } = await admin.rpc('shop_alert_recipients', {
-    p_business_id: a.business_id,
-  });
-  if (recipientsError) {
-    console.error('[client-push/shop-alert] recipients', recipientsError.message);
-    return NextResponse.json({ error: 'Destinataires indisponibles' }, { status: 500 });
-  }
-  const recipients = (recipientsData ?? { fcm_tokens: [], web: [] }) as unknown as Recipients;
-  const subs = recipients.web ?? [];
-
-  // ── Dashboard web ──
-  let webSent = 0;
-  if (subs.length && process.env.VAPID_PRIVATE_KEY && process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
-    const webpush = await getWebPush();
-    const payload = JSON.stringify({ title, body, url: '/services?tab=rendezvous', vibrate: [200, 100, 200], tag });
-    const results = await Promise.allSettled(
-      subs.map((sub) =>
-        webpush
-          .sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
-          .catch(async (err) => {
-            if (err.statusCode === 410 || err.statusCode === 404) {
-              await admin.from('push_subscriptions').delete().eq('endpoint', sub.endpoint);
-            }
-            throw err;
-          }),
-      ),
-    );
-    webSent = results.filter((r) => r.status === 'fulfilled').length;
-  }
-
-  // ── Espace partenaire de l'app ──
-  let appSent = 0;
-  const tokens = [...new Set(recipients.fcm_tokens ?? [])];
-  if (tokens.length && isFcmConfigured()) {
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.elm-app.click').replace(/\/$/, '');
-    // Lien interne à l'app : ouvre l'espace partenaire sur Atelier › Rendez-vous
-    const url = `${site}/partenaire/rendez-vous?business=${encodeURIComponent(a.business_id)}`;
-    const results = await Promise.all(
-      tokens.map(async (fcmToken) => {
-        const result = await sendFcm(fcmToken, { title, body, url, tag });
-        if (result === 'unregistered') {
-          await admin.from('partner_push_devices').delete().eq('fcm_token', fcmToken);
-        }
-        return result;
-      }),
-    );
-    appSent = results.filter((r) => r === 'sent').length;
-  }
-
-  console.info('[client-push/shop-alert]', a.id, { event, web: `${webSent}/${subs.length}`, app: `${appSent}/${tokens.length}` });
-  return NextResponse.json({ ok: true, sent: { web: webSent, app: appSent } });
+  const recipients = await shopRecipients(admin, a.business_id);
+  if (!recipients) return NextResponse.json({ error: 'Destinataires indisponibles' }, { status: 500 });
+  const sent = await deliver(admin, {
+    businessId: a.business_id,
+    title,
+    body,
+    tag,
+    webUrl: '/services?tab=rendezvous',
+    appPath: `/partenaire/rendez-vous?business=${q(a.business_id)}`,
+  }, recipients);
+  console.info('[client-push/shop-alert]', a.id, { event, web: `${sent.web}/${sent.webTotal}`, app: `${sent.app}/${sent.appTotal}` });
+  return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
 }
