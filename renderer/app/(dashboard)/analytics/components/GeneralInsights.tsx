@@ -141,7 +141,8 @@ export function TopProductsCard({
   margin?: GrossMarginEstimate | null;
 }) {
   const top = products.slice(0, 5);
-  const max = top[0]?.revenue ?? 0;
+  // Classés par quantité vendue (services/supabase/analytics.ts) : la barre aussi
+  const max = top[0]?.quantity_sold ?? 0;
   const pct = (part: number, whole: number) => Math.round((part / (whole || 1)) * 100);
   const hasMargin = !!margin && margin.revenue_with_cost > 0;
   const coverage = margin ? pct(margin.revenue_with_cost, margin.revenue_total) : 0;
@@ -177,19 +178,22 @@ export function TopProductsCard({
       ) : (
         <div className="space-y-3">
           {top.map((p) => {
-            const qty = `${p.quantity_sold} vendu${p.quantity_sold > 1 ? 's' : ''}`;
             const m = margin && p.unit_cost != null && p.revenue > 0
               ? ` · marge ${pct(p.revenue - p.quantity_sold * p.unit_cost, p.revenue)} %`
               : '';
             return (
-              <RankBar key={p.product_id} label={p.name} sub={qty + m}
-                value={p.revenue} max={max} color="bg-brand-500" fmt={fmt} />
+              <RankBar key={p.product_id} label={p.name} sub={fmt(p.revenue) + m}
+                value={p.quantity_sold} max={max} color="bg-brand-500" fmt={soldLabel} />
             );
           })}
         </div>
       )}
     </CardShell>
   );
+}
+
+function soldLabel(qty: number): string {
+  return `${qty.toLocaleString('fr-FR')} vendu${qty > 1 ? 's' : ''}`;
 }
 
 // ── Moyens de paiement ────────────────────────────────────────────────────────

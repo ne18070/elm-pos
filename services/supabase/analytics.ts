@@ -152,8 +152,10 @@ export async function getAnalyticsSummary(
     productMap.set(key, existing);
   }
 
+  // Classement par QUANTITÉ vendue (pas par montant) : un article 10× plus cher ne
+  // doit pas passer devant un article plus vendu — et c'est ce qui guide le stock.
   const top_products = Array.from(productMap.values())
-    .sort((a, b) => b.revenue - a.revenue)
+    .sort((a, b) => b.quantity_sold - a.quantity_sold || b.revenue - a.revenue)
     .slice(0, 10);
 
   // Encaissements par moyen de paiement, sur les mêmes ventes que « Encaissé ».

@@ -194,7 +194,7 @@ export function ProductsTab({
       <ProductSalesLookup businessId={businessId} period={period} fmt={fmt} />
 
       <div className="card p-4">
-        <h2 className="text-sm font-semibold text-content-secondary mb-4">Top produits</h2>
+        <h2 className="text-sm font-semibold text-content-secondary mb-4">Top produits <span className="font-normal text-content-muted">· par quantité vendue</span></h2>
         {!data || data.top_products.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-content-muted">
             <p className="text-sm">Aucune vente enregistrée sur {periodLabel}</p>
@@ -202,18 +202,18 @@ export function ProductsTab({
         ) : (
           <div className="space-y-3">
             {data.top_products.map((p, i) => {
-              const maxRev = data.top_products[0].revenue;
+              const maxQty = data.top_products[0].quantity_sold;
               return (
                 <div key={p.product_id} className="flex items-center gap-3">
                   <span className="text-xs font-mono text-content-muted w-4 shrink-0">{i + 1}</span>
                   <div className="flex-1 min-w-0">
                     <RankBar
                       label={p.name}
-                      value={p.revenue}
-                      max={maxRev}
+                      value={p.quantity_sold}
+                      max={maxQty}
                       color="bg-brand-500"
-                      fmt={fmt}
-                      sub={`${p.quantity_sold} ventes`}
+                      fmt={(q) => `${q.toLocaleString('fr-FR')} vendu${q > 1 ? 's' : ''}`}
+                      sub={fmt(p.revenue)}
                     />
                   </div>
                 </div>
