@@ -16,19 +16,26 @@ ShareItem _product({String name = 'Robe wax', double price = 15000, String? desc
     );
 
 void main() {
-  test('produit : nom en gras, prix, description, boutique et lien direct', () {
+  test('légende du visuel : seulement « Commandez ici » et le lien direct', () {
+    expect(
+      ProductShare.buildCaption(_product(description: 'Taille unique, coton.')),
+      'Commandez ici 👉 https://www.elm-app.click/boutique/chez-awa?produit=$_id',
+    );
+  });
+
+  test('sans visuel : nom en gras, prix, description, boutique et lien direct', () {
     final text = ProductShare.buildText(_product(name: ' Robe wax ', description: 'Taille unique, coton.'));
     expect(
       text,
       '*Robe wax*\n${formatCurrency(15000, 'XOF')}\n\nTaille unique, coton.\n\n'
-      'Disponible chez Chez Awa — commandez en ligne :\n'
-      'https://www.elm-app.click/boutique/chez-awa?produit=$_id',
+      'Disponible chez Chez Awa\n'
+      'Commandez ici 👉 https://www.elm-app.click/boutique/chez-awa?produit=$_id',
     );
   });
 
   test('sans description : pas de ligne vide en trop', () {
     final lines = ProductShare.buildText(_product(name: 'Savon', price: 500, description: '   ')).split('\n');
-    expect(lines.take(4), ['*Savon*', formatCurrency(500, 'XOF'), '', 'Disponible chez Chez Awa — commandez en ligne :']);
+    expect(lines.take(4), ['*Savon*', formatCurrency(500, 'XOF'), '', 'Disponible chez Chez Awa']);
   });
 
   test('description longue coupée sur un mot (légende de Statut WhatsApp)', () {
@@ -52,8 +59,12 @@ void main() {
     expect(
       ProductShare.buildText(item),
       '*Vidange*\nPrix sur devis · Durée : 1 h 30\n\n'
-      'Proposé par Garage Diallo — faites votre demande en ligne :\n'
-      'https://www.elm-app.click/services/garage-diallo?prestation=$_id',
+      'Proposé par Garage Diallo\n'
+      'Faites votre demande ici 👉 https://www.elm-app.click/services/garage-diallo?prestation=$_id',
+    );
+    expect(
+      ProductShare.buildCaption(item),
+      'Faites votre demande ici 👉 https://www.elm-app.click/services/garage-diallo?prestation=$_id',
     );
     expect(item.shopUrl, 'https://www.elm-app.click/services/garage-diallo');
   });

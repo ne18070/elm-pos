@@ -34,10 +34,10 @@ export function isOutForDelivery(order: Pick<Order, 'delivery_status'>): boolean
 }
 
 export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
-  pending:          'À préparer',
-  picking:          'Préparée',
+  pending:          'Nouvelle',
+  picking:          'En préparation',
   assigned:         'À livrer',
-  out_for_delivery: 'En cours de livraison',
+  out_for_delivery: 'À livrer · en route',
   delivered:        'Livrée',
 };
 
@@ -45,10 +45,42 @@ export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
 export function deliveryStatusBadge(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status'>): { label: string; tone: BadgeTone } | null {
   if (!isDeliveryOrder(order)) return null;
   switch (order.delivery_status) {
-    case 'picking':          return { label: 'Préparée', tone: 'info' };
+    case 'picking':          return { label: 'En préparation', tone: 'info' };
     case 'assigned':         return { label: 'À livrer', tone: 'info' };
-    case 'out_for_delivery': return { label: 'En cours de livraison', tone: 'brand' };
+    case 'out_for_delivery': return { label: 'À livrer · en route', tone: 'brand' };
     case 'delivered':        return { label: 'Livrée', tone: 'success' };
     default:                 return null;
   }
+}
+
+/**
+ * Statut UNIQUE d'une commande en ligne (boutique, WhatsApp) — même règle que
+ * l'appli partenaire (`orderStatusOf`, buyer_app/lib/partner/orders_tab.dart) :
+ *
+ *   Nouvelle → Payée · à préparer → En préparation → À livrer (· en route)
+ *   → Payée & Livrée (Payée & Retirée pour un retrait), ou Annulée.
+ *
+ * L'étape (préparation, livreur) l'emporte sur le paiement : une commande payée
+ * à la livraison passe de « À livrer · en route » à « Payée & Livrée ». Payée
+ * d'avance mais pas encore traitée : en orange, c'est une action à faire.
+ */
+export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status'>): { label: string; tone: BadgeTone } {
+  const paid = order.status === 'paid';
+  if (order.status === 'refunded')  return { label: 'Remboursée', tone: 'purple' };
+  if (order.status === 'cancelled') return { label: 'Annulée', tone: 'error' };
+  if (order.delivery_status === 'delivered') {
+    // Retrait en boutique : « Retirée », comme le voit le client. Remise sans
+    // encaissement : seulement un retrait (une livraison doit être soldée avant)
+    const handedOver = order.delivery_type === 'delivery' ? 'Livrée' : 'Retirée';
+    return paid
+      ? { label: `Payée & ${handedOver}`, tone: 'success' }
+      : { label: `${handedOver} · à encaisser`, tone: 'warning' };
+  }
+  switch (order.delivery_status) {
+    case 'out_for_delivery': return { label: 'À livrer · en route', tone: 'brand' };
+    case 'assigned':         return { label: 'À livrer', tone: 'info' };
+    case 'picking':          return { label: 'En préparation', tone: 'info' };
+  }
+  if (paid) return { label: order.delivery_type === 'delivery' ? 'Payée · à préparer' : 'Payée · à remettre', tone: 'orange' };
+  return { label: 'Nouvelle', tone: 'info' };
 }

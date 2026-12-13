@@ -7,7 +7,10 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 
 /// Visuel 1080 × 1920 (format 9:16 des Statuts WhatsApp et des stories) d'un produit :
-/// nom de la boutique, photo, prix, nom, début de la description et lien de la boutique.
+/// nom de la boutique et son lien en haut, photo, prix, nom, début de la description.
+///
+/// Le lien est en haut : en bas, la légende du Statut (« Commandez ici 👉 lien », le
+/// seul lien cliquable) recouvre l'image.
 ///
 /// Dessiné directement sur un Canvas (pas de widget hors écran) : fonctionne depuis
 /// n'importe quel écran, sans rien afficher. Les zones recouvertes par WhatsApp (barre
@@ -29,7 +32,6 @@ class ProductStatusCard {
     required String shopUrl,
     String? description,
     String? detail,
-    String callToAction = 'Commandez en ligne',
     Uint8List? photo,
     bool photoIsLogo = false,
     IconData placeholderIcon = Icons.shopping_bag_outlined,
@@ -70,9 +72,10 @@ class ProductStatusCard {
         ),
     );
 
-    // Boutique (sous la barre de progression du Statut)
+    // Boutique et son lien (lisible, à recopier), sous la barre de progression du Statut
     _text(canvas, shopName.trim().toUpperCase(), style(44, Colors.white, FontWeight.w800),
-        top: 210, maxLines: 1, letterSpacing: 3);
+        top: 186, maxLines: 1, letterSpacing: 3);
+    _text(canvas, _displayUrl(shopUrl), style(34, ElmColors.sun, FontWeight.w700), top: 250, maxLines: 1);
 
     // Photo : carte blanche arrondie, photo recadrée au centre
     const photoRect = Rect.fromLTWH(110, 320, 860, 860);
@@ -145,18 +148,15 @@ class ProductStatusCard {
       y += _text(canvas, detail!.trim(), style(40, ElmColors.blueSoft, FontWeight.w700), top: y, maxLines: 1);
     }
     final details = (description ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
-    // Description : autant de lignes (2 max) qu'il en tient avant le pied de page
-    const footerTop = 1600.0;
+    // Description : autant de lignes (3 max) qu'il en tient avant la signature
+    const footerTop = 1700.0;
     const detailsLine = 38 * 1.2;
-    final detailsLines = math.min(2, ((footerTop - 40 - (y + 20)) / detailsLine).floor());
+    final detailsLines = math.min(3, ((footerTop - 40 - (y + 20)) / detailsLine).floor());
     if (details.isNotEmpty && detailsLines > 0) {
       _text(canvas, details, style(38, Colors.white.withValues(alpha: 0.75)), top: y + 20, maxLines: detailsLines);
     }
 
-    // Lien de la boutique (lisible, à recopier) puis signature ELM, au-dessus de « Répondre »
-    _text(canvas, callToAction, style(36, Colors.white.withValues(alpha: 0.7)), top: footerTop, maxLines: 1);
-    _text(canvas, _displayUrl(shopUrl), style(42, ElmColors.sun, FontWeight.w700), top: footerTop + 50, maxLines: 1);
-
+    // Signature ELM, au-dessus de « Répondre »
     const logoSize = 64.0;
     final brand = _painter('ELM Boutique', style(36, Colors.white, FontWeight.w700), maxWidth: width, maxLines: 1);
     final rowWidth = (logoImage != null ? logoSize + 18 : 0) + brand.width;

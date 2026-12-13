@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
 import '../widgets/common.dart';
+import 'invite_clients_screen.dart';
 import 'partner_drawer.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -414,6 +415,18 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
               ),
             ],
           ),
+          if (PartnerMenuAccess(_business.role).canInviteClients) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => InviteClientsScreen(repository: widget.repository, business: _business),
+                ),
+              ),
+              icon: const Icon(Icons.person_add_alt_outlined),
+              label: const Text('Inviter mes contacts'),
+            ),
+          ],
           // Établissement mixte : le catalogue de prestations a son propre lien
           if (_business.sellsProducts && _business.hasServices) ...[
             const SizedBox(height: 6),

@@ -64,7 +64,6 @@ void main() {
         name: 'Vidange complète',
         priceText: 'Prix sur devis',
         detail: 'Durée : 1 h 30',
-        callToAction: 'Faites votre demande en ligne',
         shopName: 'Garage Diallo',
         shopUrl: 'https://www.elm-app.click/services/garage-diallo',
         photo: await _photo(),

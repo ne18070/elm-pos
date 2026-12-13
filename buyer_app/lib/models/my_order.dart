@@ -160,21 +160,31 @@ class MyOrder {
   bool get isOutForDelivery => isDelivery && deliveryStatus == 'out_for_delivery';
 
   String get stageLabel => switch (stage) {
+        // Livraison non payée déjà préparée ou attribuée : paiement à la livraison
+        // (la boutique n'avance une commande non payée que dans ce cas)
         MyOrderStage.toPay => isOutForDelivery
             ? 'En route · à régler au livreur'
-            : isOnline
-                ? 'En attente de paiement'
-                : 'À régler',
-        MyOrderStage.toHandOver => !isDelivery
-            ? 'Payée · à retirer'
-            : isOutForDelivery
-                ? 'Payée · en cours de livraison'
-                : 'Payée · à livrer',
+            : isDelivery && deliveryStatus == 'picking'
+                ? 'En préparation · à régler au livreur'
+                : isDelivery && deliveryStatus == 'assigned'
+                    ? 'À livrer · à régler au livreur'
+                    : isOnline
+                        ? 'En attente de paiement'
+                        : 'À régler',
+        // Mêmes étapes que la boutique (Payée · En préparation · À livrer · en route ·
+        // Payée & Livrée), dans les mots du client
+        MyOrderStage.toHandOver => deliveryStatus == 'picking'
+            ? 'Payée · en préparation'
+            : !isDelivery
+                ? 'Payée · à retirer'
+                : isOutForDelivery
+                    ? 'Payée · en route'
+                    : 'Payée · à livrer',
         MyOrderStage.done => !isOnline
             ? 'Payée'
             : isDelivery
-                ? 'Livrée'
-                : 'Retirée',
+                ? 'Payée & Livrée'
+                : 'Payée & Retirée',
         MyOrderStage.cancelled => status == 'refunded' ? 'Remboursée' : 'Annulée',
         MyOrderStage.unknown => 'Envoyée',
       };

@@ -20,7 +20,7 @@ import { getOrderById, getOrders } from '@services/supabase/orders';
 import { getResellers, type Reseller } from '@services/supabase/resellers';
 import type { Order, OrderStatus } from '@pos-types';
 import { Badge } from '@/components/ui/Badge';
-import { getPaidAmount, isAcompte, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { getPaidAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
 import { deliveryStatusBadge } from '@/lib/order-delivery';
 
 // Vues de travail (onglets) : une question chacune. Le statut, le revendeur et
@@ -538,7 +538,8 @@ export default function OrdersPage() {
                   const partial   = isAcompte(order);
                   const toCollect = isOnlineToCollect(order);
                   const status    = orderStatusBadge(order);
-                  const delivery  = deliveryStatusBadge(order);
+                  // Commande en ligne : l'étape de livraison est déjà dans son statut
+                  const delivery  = isOnlineOrder(order) ? null : deliveryStatusBadge(order);
                   const paidAmt   = getPaidAmount(order);
                   const remaining = order.total - paidAmt;
                   const qty       = order.items?.reduce((s, i) => s + i.quantity, 0) ?? 0;

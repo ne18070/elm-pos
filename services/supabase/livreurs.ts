@@ -98,6 +98,24 @@ export async function releaseOrderClaim(orderId: string): Promise<void> {
   await q(supabase.rpc('release_order_claim', { p_order_id: orderId }));
 }
 
+/** Compte livreur et appli installée, par fiche livreur — migration 207. */
+export interface LivreurAppStatus {
+  livreur_id: string;
+  /** Compte du personnel (rôle livreur) relié à la fiche */
+  has_account: boolean;
+  /** Un de ses téléphones reçoit les alertes de la boutique (appli ouverte au moins une fois) */
+  has_app: boolean;
+}
+
+/**
+ * Livreurs actifs : ont-ils un compte et l'appli ? Sans l'appli, la boutique les
+ * prévient par WhatsApp (commande + lien de téléchargement). Équipe uniquement.
+ */
+export async function getLivreursAppStatus(businessId: string): Promise<Record<string, LivreurAppStatus>> {
+  const rows = await q<LivreurAppStatus[]>(supabase.rpc('livreurs_app_status', { p_business_id: businessId }));
+  return Object.fromEntries((rows ?? []).map((r) => [r.livreur_id, r]));
+}
+
 /**
  * Rattache une fiche livreur à un compte du personnel (rôle livreur) — `null` pour
  * détacher. La fiche créée automatiquement pour ce compte est désactivée et ses

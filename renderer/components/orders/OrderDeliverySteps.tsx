@@ -1,15 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bike, Check, MapPin, Package, PackageCheck, Truck, UserCheck } from 'lucide-react';
+import { Bike, Check, MapPin, MessageCircle, Package, PackageCheck, Truck, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { toUserError } from '@/lib/user-error';
 import { useCan } from '@/hooks/usePermission';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { confirmOrderDelivery, startOrderPicking } from '@services/supabase/orders';
-import { assignLivreur, getLivreurs, startOrderDelivery, type Livreur } from '@services/supabase/livreurs';
+import {
+  assignLivreur, getLivreurs, getLivreursAppStatus, startOrderDelivery,
+  type Livreur, type LivreurAppStatus,
+} from '@services/supabase/livreurs';
 import { isCashOnDelivery } from '@/lib/order-delivery';
+import { notifyLivreurOnWhatsApp } from '@/lib/delivery-share';
 import type { Order } from '@pos-types';
 
 interface Props {
@@ -48,10 +52,17 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
     getLivreurs(business.id).then(setLivreurs).catch(() => {});
   }, [business?.id]);
 
+  // Le livreur attribué a-t-il l'appli ? (migration 207 ; absente : rien n'est proposé)
+  const [appStatus, setAppStatus] = useState<Record<string, LivreurAppStatus>>({});
+  useEffect(() => {
+    if (!business?.id || !canAssign || !order.livreur_id) return;
+    getLivreursAppStatus(business.id).then(setAppStatus).catch(() => {});
+  }, [business?.id, canAssign, order.livreur_id]);
+
   const cod      = isCashOnDelivery(order);
   const paid     = remaining <= 0.01;
   const status   = order.delivery_status;
-  // Préparée (start_order_picking) : on peut attribuer le livreur
+  // En préparation (start_order_picking) : on peut attribuer le livreur
   const toPrepare = status === 'pending';
   const prepared  = status === 'picking' || status === 'assigned';
   const onTheWay  = status === 'out_for_delivery';
@@ -60,14 +71,18 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
     ? livreurs.find((l) => l.id === order.livreur_claim_id) : undefined;
   // Payée d'avance mais pas encore encaissée : on encaisse d'abord (bouton du panneau)
   const waitingPayment = !paid && !cod;
+  // Livreur attribué sans l'appli : le prévenir par WhatsApp
+  const assignedStatus = order.livreur_id ? appStatus[order.livreur_id] : undefined;
+  const withoutApp = !!assigned && assignedStatus?.has_app === false && status !== 'delivered';
 
   const steps: Step[] = [
-    ...(cod ? [] : [{ key: 'pay', label: 'Encaissée', done: paid, current: !paid }]),
-    { key: 'prepare', label: 'Préparée pour livraison', done: !toPrepare, current: !waitingPayment && toPrepare },
-    { key: 'assign', label: 'Livreur attribué', done: !!order.livreur_id || onTheWay, current: !waitingPayment && prepared && !order.livreur_id },
-    { key: 'out', label: 'En cours de livraison', done: onTheWay, current: !waitingPayment && prepared && !!order.livreur_id },
-    ...(cod ? [{ key: 'pay', label: 'Encaissée par le livreur', done: paid, current: onTheWay && !paid }] : []),
-    { key: 'delivered', label: 'Livrée', done: status === 'delivered', current: onTheWay && paid },
+    // Mêmes mots que le statut de la commande (onlineOrderStatus, lib/order-delivery.ts)
+    ...(cod ? [] : [{ key: 'pay', label: 'Payée', done: paid, current: !paid }]),
+    { key: 'prepare', label: 'En préparation', done: !toPrepare, current: !waitingPayment && toPrepare },
+    { key: 'assign', label: 'À livrer · livreur attribué', done: !!order.livreur_id || onTheWay, current: !waitingPayment && prepared && !order.livreur_id },
+    { key: 'out', label: 'En route', done: onTheWay, current: !waitingPayment && prepared && !!order.livreur_id },
+    ...(cod ? [{ key: 'pay', label: 'Payée au livreur', done: paid, current: onTheWay && !paid }] : []),
+    { key: 'delivered', label: 'Payée & Livrée', done: status === 'delivered', current: onTheWay && paid },
   ];
 
   async function run(kind: 'prepare' | 'assign' | 'out' | 'delivered', fn: () => Promise<void>, patch: Partial<Order>, message: string) {
@@ -140,7 +155,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
           disabled={busy !== null}
           onClick={() => run('prepare', () => startOrderPicking(order.id),
             { delivery_status: 'picking' },
-            'Commande préparée : attribuez-la au livreur')}
+            'Commande en préparation : attribuez-la au livreur dès qu’elle est prête')}
         >
           <Package className="w-4 h-4" />
           Préparer pour livraison
@@ -182,6 +197,42 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
                 {order.livreur_id ? 'Changer' : 'Attribuer'}
               </Button>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Livreur sans l'appli : WhatsApp s'ouvre sur son numéro, message prêt */}
+      {withoutApp && canAssign && assigned && assignedStatus && (
+        <div className="rounded-lg bg-badge-warning px-2.5 py-2 space-y-2">
+          <p className="text-xs text-status-warning">
+            <span className="font-semibold">{assigned.name}</span> n&apos;a pas encore l&apos;appli : prévenez-le par
+            WhatsApp avec la commande et le lien pour l&apos;installer, indispensable pour effectuer la livraison.
+          </p>
+          {!assignedStatus.has_account && (
+            <p className="text-xs text-content-secondary">
+              Il n&apos;a pas non plus de compte livreur : invitez-le dans Administration › Équipe (rôle « Livreur »).
+            </p>
+          )}
+          {assigned.phone?.trim() ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full h-10"
+              onClick={() => notifyLivreurOnWhatsApp(assigned.phone, {
+                order,
+                shopName: business?.name ?? '',
+                currency: business?.currency,
+                remaining,
+                hasAccount: assignedStatus.has_account,
+              })}
+            >
+              <MessageCircle className="w-4 h-4" />
+              Prévenir par WhatsApp
+            </Button>
+          ) : (
+            <p className="text-xs text-content-secondary">
+              Ajoutez son numéro dans « Gestion Livreurs » pour le prévenir par WhatsApp.
+            </p>
           )}
         </div>
       )}

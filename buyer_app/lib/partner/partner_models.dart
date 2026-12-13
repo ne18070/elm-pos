@@ -1,5 +1,6 @@
 // Modèles de l'espace partenaire — colonnes de public.products / categories.
 
+import '../models/delivery_point.dart';
 import '../utils/format.dart';
 
 double _toDouble(Object? value) =>
@@ -205,9 +206,11 @@ class PartnerOrder {
     this.customerName,
     this.customerPhone,
     this.deliveryAddress,
+    this.deliveryLocation,
     this.notes,
     this.livreurId,
     this.livreurName,
+    this.livreurPhone,
     this.requestedPaymentMethod,
     this.livreurClaimId,
     this.claimName,
@@ -228,9 +231,11 @@ class PartnerOrder {
         customerName: json['customer_name'] as String?,
         customerPhone: json['customer_phone'] as String?,
         deliveryAddress: json['delivery_address'] as String?,
+        deliveryLocation: DeliveryPoint.fromJson(json['delivery_location']),
         notes: json['notes'] as String?,
         livreurId: json['livreur_id'] as String?,
         livreurName: (json['livreur'] is Map) ? (json['livreur'] as Map)['name'] as String? : null,
+        livreurPhone: (json['livreur'] is Map) ? (json['livreur'] as Map)['phone'] as String? : null,
         requestedPaymentMethod: json['requested_payment_method'] as String?,
         livreurClaimId: json['livreur_claim_id'] as String?,
         claimName: (json['claim'] is Map) ? (json['claim'] as Map)['name'] as String? : null,
@@ -254,11 +259,30 @@ class PartnerOrder {
   final String? customerName;
   final String? customerPhone;
   final String? deliveryAddress;
+
+  /// Point GPS choisi par le client sur la carte (migration 208)
+  final DeliveryPoint? deliveryLocation;
   final String? notes;
 
-  /// Livreur attribué (livreurs.id) et son nom
+  /// Adresse à afficher : celle saisie, sinon celle jointe au point
+  String get displayAddress => (deliveryAddress ?? '').trim().isNotEmpty
+      ? deliveryAddress!.trim()
+      : (deliveryLocation?.address ?? '').trim();
+
+  /// Itinéraire : jusqu'au point exact s'il existe, sinon recherche de l'adresse ;
+  /// null sans l'un ni l'autre
+  Uri? get directionsUri {
+    final point = deliveryLocation;
+    if (point != null) return point.directionsUri;
+    final address = displayAddress;
+    if (address.isEmpty) return null;
+    return Uri.parse('https://www.google.com/maps/search/?api=1&query=${Uri.encodeComponent(address)}');
+  }
+
+  /// Livreur attribué (livreurs.id), son nom et son téléphone
   final String? livreurId;
   final String? livreurName;
+  final String? livreurPhone;
 
   /// Mode de paiement choisi par le client en commandant : cash · mobile_money · lien_paiement
   final String? requestedPaymentMethod;
@@ -321,6 +345,17 @@ class PartnerLivreur {
   final String name;
   final String? phone;
   final String? userId;
+}
+
+/// Livreur sans l'appli : la boutique le prévient par WhatsApp (migration 207)
+class LivreurAppStatus {
+  const LivreurAppStatus({required this.hasAccount, required this.hasApp});
+
+  /// Compte livreur relié à la fiche (sinon : l'inviter depuis le site, Équipe)
+  final bool hasAccount;
+
+  /// Un de ses téléphones reçoit les alertes de la boutique
+  final bool hasApp;
 }
 
 // ── Ordres de travail (service_orders, migration 024) ───────────────────────
@@ -591,6 +626,7 @@ class ClaimableOrder {
     required this.deliveryStatus,
     required this.total,
     required this.itemCount,
+    this.status = 'pending',
     required this.cashOnDelivery,
     required this.claimedByMe,
     required this.claimedByOther,
@@ -604,6 +640,7 @@ class ClaimableOrder {
         id: '${json['id']}',
         createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal() ?? DateTime.now(),
         deliveryStatus: '${json['delivery_status'] ?? 'pending'}',
+        status: '${json['status'] ?? 'pending'}',
         total: (json['total'] as num?)?.toDouble() ?? 0,
         itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
         cashOnDelivery: json['cash_on_delivery'] == true,
@@ -618,6 +655,9 @@ class ClaimableOrder {
   final String id;
   final DateTime createdAt;
   final String deliveryStatus;
+
+  /// pending (non soldée) · paid
+  final String status;
   final double total;
   final int itemCount;
   final bool cashOnDelivery;
@@ -631,4 +671,12 @@ class ClaimableOrder {
   final String? deliveryAddress;
 
   bool get isPrepared => deliveryStatus == 'picking';
+
+  /// Étape, dans les mots de la boutique (orderStatusOf) : une commande payée pas
+  /// encore préparée est « Payée · à préparer », jamais « Nouvelle »
+  String get stageLabel => isPrepared
+      ? 'En préparation'
+      : status == 'paid'
+          ? 'Payée · à préparer'
+          : 'Nouvelle';
 }

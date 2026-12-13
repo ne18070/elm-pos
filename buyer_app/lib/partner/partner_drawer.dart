@@ -32,6 +32,9 @@ class PartnerMenuAccess {
   /// La mise en route (logo, coordonnées, annuaire) relève des responsables ;
   /// un gérant travaille sur une boutique déjà configurée
   bool get seesSetupGuide => role == 'owner' || role == 'admin';
+
+  /// « Inviter mes clients » : les responsables de la boutique, pas un livreur
+  bool get canInviteClients => role == 'owner' || role == 'admin' || role == 'manager';
 }
 
 // ─── Mise en route ────────────────────────────────────────────────────────────
@@ -148,6 +151,7 @@ class PartnerDrawer extends StatelessWidget {
     required this.onDeleteAccount,
     required this.onSignOut,
     this.onOpenDeliveries,
+    this.onInviteClients,
     this.onLeave,
     this.onShowAllTabs,
     this.canRenewInApp = true,
@@ -171,6 +175,9 @@ class PartnerDrawer extends StatelessWidget {
   /// « Mes livraisons » : le compte livre aussi pour une boutique (rôle Livreur).
   /// null : pas livreur
   final VoidCallback? onOpenDeliveries;
+
+  /// Contacts du téléphone → invitation par WhatsApp (invite_clients_screen.dart)
+  final VoidCallback? onInviteClients;
 
   /// Retour à l'annuaire (l'espace est ouvert par-dessus) : sur iPhone, le
   /// balayage depuis le bord ouvre ce menu au lieu de revenir en arrière
@@ -268,6 +275,13 @@ class PartnerDrawer extends StatelessWidget {
                       badge: unansweredReviews,
                       onTap: _closeThen(context, onOpenReviews),
                     ),
+                    if (onInviteClients != null && access.canInviteClients)
+                      DrawerItem(
+                        icon: Icons.person_add_alt_outlined,
+                        label: 'Inviter mes clients',
+                        subtitle: 'Depuis vos contacts, par WhatsApp',
+                        onTap: _closeThen(context, onInviteClients!),
+                      ),
                   ],
                   DrawerItem(
                     icon: Icons.notifications_outlined,

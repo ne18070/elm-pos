@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/appointment.dart';
 import '../models/boutique.dart';
+import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/review.dart';
 import '../models/service.dart';
@@ -164,6 +165,7 @@ class BoutiqueRepository {
     required PaymentMethod paymentMethod,
     required List<Map<String, Object?>> items,
     String? deliveryAddress,
+    DeliveryPoint? deliveryLocation,
     String? notes,
   }) async {
     final data = await _db.rpc(
@@ -174,6 +176,8 @@ class BoutiqueRepository {
           'customer_name': customerName,
           'customer_phone': customerPhone,
           'delivery_address': deliveryAddress,
+          // Point GPS choisi sur la carte (migration 208 ; ignoré par un serveur plus ancien)
+          if (deliveryLocation != null) 'delivery_location': deliveryLocation.toJson(),
           'delivery_type': deliveryType.apiValue,
           'payment_method': paymentMethod.apiValue,
           'notes': notes,

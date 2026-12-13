@@ -38,26 +38,27 @@ class PartnerAlertTag {
   static String livreurTag(String orderId) => 'livreur-order-$orderId';
 }
 
-// Alerte introuvable (null ci-dessous) : la RLS ne renvoie que la boutique affichée.
-// Commande supprimée, accès retiré, livraison confiée à un autre… ou alerte d'une
-// AUTRE boutique du compte, pas encore traitée. Elle n'est donc retirée que si le
-// compte n'a qu'une boutique ([singleBusiness]) ; sinon elle le sera à l'ouverture
-// de sa boutique, qui relit ses propres alertes.
+// Alerte introuvable (null ci-dessous) : [missingIsDone] dit si elle est traitée.
+// - partner_alert_states (migration 209) lit toutes les boutiques du compte :
+//   absente = supprimée, accès retiré ou confiée à un autre livreur → retirée.
+// - Sans elle, la RLS ne renvoie que la boutique affichée : absente peut aussi
+//   être l'alerte d'une AUTRE boutique du compte, pas encore traitée. Elle n'est
+//   alors retirée que si le compte n'a qu'une boutique.
 
 /// « Nouvelle commande » traitée par la boutique : annulée, remise, ou confiée à un
 /// livreur.
-bool shopOrderAlertDone(PartnerOrder? order, {required bool singleBusiness}) => order == null
-    ? singleBusiness
+bool shopOrderAlertDone(PartnerOrder? order, {required bool missingIsDone}) => order == null
+    ? missingIsDone
     : order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
 
 /// « Commande attribuée » traitée par le livreur : sortie, livrée, annulée, ou
-/// retirée (la RLS ne la lui renvoie plus).
-bool livreurOrderAlertDone(PartnerOrder? order, {required bool singleBusiness}) =>
-    order == null ? singleBusiness : order.isCancelled || order.isHandedOver || order.isOutForDelivery;
+/// retirée (elle ne lui est plus renvoyée).
+bool livreurOrderAlertDone(PartnerOrder? order, {required bool missingIsDone}) =>
+    order == null ? missingIsDone : order.isCancelled || order.isHandedOver || order.isOutForDelivery;
 
 /// Demande de rendez-vous à laquelle la boutique a répondu
-bool appointmentAlertDone(String? status, {required bool singleBusiness}) =>
-    status == null ? singleBusiness : status != 'requested';
+bool appointmentAlertDone(String? status, {required bool missingIsDone}) =>
+    status == null ? missingIsDone : status != 'requested';
 
 /// Retire de la barre de notifications (Android) les alertes de l'espace partenaire
 /// déjà traitées — dans l'app ou sur le web — ou ouvertes : sinon elles restent, et
@@ -115,14 +116,16 @@ class PartnerAlertCleanup {
         for (final (_, tag) in shown)
           if (tag.kind == PartnerAlertKind.appointment) tag.id,
       ];
-      final orders = await repository.ordersByIds(orderIds);
-      final appointments = await repository.appointmentStatuses(appointmentIds);
-      final single = repository.hasSingleBusiness;
+      // Toutes les boutiques du compte (migration 209) ; sans elle, la boutique affichée
+      final states = await repository.alertStates(orderIds, appointmentIds);
+      final orders = states?.orders ?? await repository.ordersByIds(orderIds);
+      final appointments = states?.appointments ?? await repository.appointmentStatuses(appointmentIds);
+      final missingIsDone = states != null || repository.hasSingleBusiness;
       for (final (n, tag) in shown) {
         final done = switch (tag.kind) {
-          PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id], singleBusiness: single),
-          PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id], singleBusiness: single),
-          PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id], singleBusiness: single),
+          PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
+          PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
+          PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id], missingIsDone: missingIsDone),
         };
         if (done) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
       }

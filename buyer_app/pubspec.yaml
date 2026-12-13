@@ -40,6 +40,12 @@ dependencies:
   passkeys: ^2.24.2
   # Espace partenaire : retire de la barre de notifications les alertes de commandes déjà traitées
   flutter_local_notifications: ^22.3.3
+  # Commande en livraison : point exact choisi sur une carte OpenStreetMap (« Ma position »)
+  flutter_map: ^8.2.2
+  latlong2: ^0.9.1
+  geolocator: ^14.0.2
+  # Espace partenaire « Inviter mes clients » : contacts lus sur le téléphone, jamais envoyés
+  flutter_contacts: ^1.1.9+2
 
 dev_dependencies:
   flutter_test:

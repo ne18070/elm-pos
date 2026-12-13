@@ -47,6 +47,12 @@ class PushService {
 
   bool get isAvailable => _ready;
 
+  final _foregroundLinks = StreamController<Uri>.broadcast();
+
+  /// Lien des notifications reçues app ouverte : l'écran concerné se relit sans
+  /// attendre un geste (« Nouvelle livraison » pendant que le livreur regarde sa liste)
+  Stream<Uri> get foregroundLinks => _foregroundLinks.stream;
+
   /// Pourquoi les notifications sont indisponibles (null si elles marchent) : affiché
   /// à l'utilisateur plutôt qu'un échec silencieux — notamment une build compilée sans
   /// configuration Firebase valide.
@@ -72,6 +78,8 @@ class PushService {
 
       FirebaseMessaging.onMessage.listen((message) {
         if (message.data['kind'] == 'test') lastTestReceived.value = DateTime.now();
+        final link = Uri.tryParse('${message.data['url'] ?? ''}');
+        if (link != null && link.path.isNotEmpty) _foregroundLinks.add(link);
         // Ce téléphone vient d'être déconnecté de son compte (récupération sur un
         // autre téléphone) : l'avis s'affiche tout de suite, pas au prochain appel
         if (message.data['kind'] == 'signed_out') unawaited(ClientAccount.instance.checkConnection());

@@ -1,0 +1,85 @@
+/// Point GPS de livraison choisi sur la carte au moment de commander.
+///
+/// Même forme que `orders.delivery_location` lu par le web (migration 003) :
+/// `{ latitude, longitude, address? }` — gardé par create_boutique_order
+/// (migration 208). Le livreur est guidé jusqu'au point exact.
+class DeliveryPoint {
+  const DeliveryPoint({required this.latitude, required this.longitude, this.address});
+
+  /// null si le point est absent ou invalide (hors bornes, 0,0 d'un GPS sans signal)
+  static DeliveryPoint? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final lat = _toDouble(json['latitude']);
+    final lng = _toDouble(json['longitude']);
+    if (lat == null || lng == null || !isValid(lat, lng)) return null;
+    final address = '${json['address'] ?? ''}'.trim();
+    return DeliveryPoint(latitude: lat, longitude: lng, address: address.isEmpty ? null : address);
+  }
+
+  static bool isValid(double lat, double lng) =>
+      lat.isFinite && lng.isFinite && lat.abs() <= 90 && lng.abs() <= 180 && !(lat == 0 && lng == 0);
+
+  final double latitude;
+  final double longitude;
+
+  /// Adresse saisie avec le point (repère, quartier)
+  final String? address;
+
+  DeliveryPoint withAddress(String? value) {
+    final text = (value ?? '').trim();
+    return DeliveryPoint(latitude: latitude, longitude: longitude, address: text.isEmpty ? null : text);
+  }
+
+  Map<String, Object?> toJson() => {
+        // 6 décimales ≈ 10 cm : bien assez pour une porte
+        'latitude': double.parse(latitude.toStringAsFixed(6)),
+        'longitude': double.parse(longitude.toStringAsFixed(6)),
+        if (address != null) 'address': address,
+      };
+
+  String get _coords => '${latitude.toStringAsFixed(6)},${longitude.toStringAsFixed(6)}';
+
+  /// Itinéraire jusqu'au point (ouvre Google Maps / le navigateur)
+  Uri get directionsUri => Uri.parse('https://www.google.com/maps/dir/?api=1&destination=$_coords');
+
+  /// Lien court à envoyer (WhatsApp) : ouvre le point sur une carte
+  String get mapsLink => 'https://maps.google.com/?q=$_coords';
+
+  @override
+  bool operator ==(Object other) =>
+      other is DeliveryPoint && other.latitude == latitude && other.longitude == longitude && other.address == address;
+
+  @override
+  int get hashCode => Object.hash(latitude, longitude, address);
+}
+
+double? _toDouble(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
+/// Adresse lisible et courte d'un résultat Nominatim (`address` de /reverse) :
+/// « N° Rue, Quartier, Ville » — sans pays ni code postal, inutiles au livreur.
+/// null si rien d'exploitable.
+String? shortAddressFromNominatim(Object? address) {
+  if (address is! Map) return null;
+  String? pick(List<String> keys) {
+    for (final key in keys) {
+      final value = '${address[key] ?? ''}'.trim();
+      if (value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  final road = pick(['road', 'pedestrian', 'footway', 'path', 'residential']);
+  final number = pick(['house_number']);
+  final street = road == null ? null : (number == null ? road : '$number $road');
+  final area = pick(['neighbourhood', 'quarter', 'suburb', 'city_district', 'hamlet']);
+  final city = pick(['city', 'town', 'village', 'municipality', 'county']);
+  final parts = <String>[];
+  for (final part in [street, area, city]) {
+    if (part != null && !parts.contains(part)) parts.add(part);
+  }
+  return parts.isEmpty ? null : parts.join(', ');
+}

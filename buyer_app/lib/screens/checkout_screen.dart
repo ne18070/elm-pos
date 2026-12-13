@@ -7,16 +7,20 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
+import '../models/delivery_point.dart';
 import '../models/my_order.dart';
 import '../partner/partner_session.dart';
 import '../services/crash_reporting.dart';
+import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/delivery_map.dart';
 import 'client_account_screen.dart';
 import 'confirmation_screen.dart';
 import 'join_account_screen.dart';
+import 'location_picker_screen.dart';
 import 'sms_code_screen.dart';
 
 /// Panier + coordonnées + réception + paiement → create_boutique_order.
@@ -52,6 +56,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _notes = TextEditingController();
 
   DeliveryType _delivery = DeliveryType.pickup;
+
+  /// Point GPS choisi sur la carte (facultatif) : le livreur arrive au point exact
+  DeliveryPoint? _point;
+
+  /// Adresse remplie d'après le point (Nominatim) : remplacée si le point change,
+  /// jamais une adresse tapée par le client
+  String? _autoAddress;
+  bool _lookingUpAddress = false;
+
+  /// Point repris de la dernière commande : l'adresse qu'il accompagnait. Il est
+  /// retiré dès que l'adresse change — sinon le livreur, guidé par le point,
+  /// irait à l'ancienne adresse. null : pas de point repris (ou choisi ici).
+  String? _savedPointAddress;
   PaymentMethod _payment = PaymentMethod.cash;
   bool _submitting = false;
   // Commande envoyée : le panier est vidé pendant la transition, sans afficher « panier vide »
@@ -67,8 +84,19 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    _address.addListener(_onAddressChanged);
     _prefill();
     _loadVerification();
+  }
+
+  /// Nouvelle adresse : le point de la dernière commande ne la suit pas
+  void _onAddressChanged() {
+    final from = _savedPointAddress;
+    if (from == null || _address.text.trim() == from) return;
+    setState(() {
+      _point = null;
+      _savedPointAddress = null;
+    });
   }
 
   Future<void> _loadVerification() async {
@@ -190,6 +218,39 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (_name.text.isEmpty) _name.text = saved.name;
     if (_phone.text.isEmpty) _phone.text = saved.phone;
     if (_address.text.isEmpty) _address.text = saved.address ?? '';
+    // Le point n'est repris qu'avec SON adresse, tant qu'elle reste inchangée
+    final savedAddress = (saved.address ?? '').trim();
+    if (_point == null && saved.location != null && savedAddress.isNotEmpty && _address.text.trim() == savedAddress) {
+      setState(() {
+        _point = saved.location;
+        _savedPointAddress = savedAddress;
+      });
+    }
+  }
+
+  /// Carte : « Ma position » ou repère déplacé à la main. Sans adresse saisie,
+  /// le champ est prérempli d'après le point (le client complète : repère, étage).
+  Future<void> _pickLocation() async {
+    final point = await Navigator.of(context).push<DeliveryPoint>(
+      MaterialPageRoute(builder: (_) => LocationPickerScreen(initial: _point)),
+    );
+    if (point == null || !mounted) return;
+    setState(() {
+      _point = point;
+      // Choisi maintenant : le client peut compléter l'adresse sans le perdre
+      _savedPointAddress = null;
+    });
+    final typed = _address.text.trim();
+    if (typed.isNotEmpty && typed != _autoAddress) return;
+    setState(() => _lookingUpAddress = true);
+    final address = await LocationService.addressOf(point.latitude, point.longitude);
+    if (!mounted) return;
+    setState(() => _lookingUpAddress = false);
+    // Le client a pu taper ou rechoisir un point entre-temps : rien n'est écrasé
+    final now = _address.text.trim();
+    if (address == null || _point != point || (now.isNotEmpty && now != _autoAddress)) return;
+    _address.text = address;
+    _autoAddress = address;
   }
 
   Future<void> _submit() async {
@@ -242,6 +303,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         deliveryType: _delivery,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
+        deliveryLocation: isDelivery ? _point?.withAddress(_address.text) : null,
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         items: items,
       );
@@ -303,6 +365,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           name: _name.text.trim(),
           phone: _phone.text.trim(),
           address: _address.text.trim().isEmpty ? null : _address.text.trim(),
+          location: _point,
         ),
       );
     } catch (error, stack) {
@@ -418,13 +481,26 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     controller: _address,
                     textCapitalization: TextCapitalization.sentences,
                     autofillHints: const [AutofillHints.fullStreetAddress],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Adresse de livraison',
-                      hintText: 'Ex : Rue 10, Dakar',
+                      hintText: 'Ex : Rue 10, Médina — près de la pharmacie',
+                      helperText: _lookingUpAddress ? 'Recherche de l’adresse du point…' : null,
                     ),
                     validator: (v) => (v ?? '').trim().isEmpty
                         ? 'Indiquez l’adresse où livrer la commande.'
                         : null,
+                  ),
+                  const SizedBox(height: 12),
+                  _LocationField(
+                    point: _point,
+                    fromLastOrder: _savedPointAddress != null,
+                    onPick: _submitting ? null : _pickLocation,
+                    onRemove: _submitting
+                        ? null
+                        : () => setState(() {
+                              _point = null;
+                              _savedPointAddress = null;
+                            }),
                   ),
                 ],
                 const SizedBox(height: 24),
@@ -518,6 +594,66 @@ String orderErrorMessage(String raw) {
     return 'Une quantité du panier n’est pas valide. Retirez l’article puis ajoutez-le à nouveau.';
   }
   return raw;
+}
+
+/// Point de livraison sur la carte : bouton tant qu'aucun point n'est choisi,
+/// puis aperçu (toucher l'aperçu ou « Modifier » rouvre la carte)
+class _LocationField extends StatelessWidget {
+  const _LocationField({
+    required this.point,
+    required this.onPick,
+    required this.onRemove,
+    this.fromLastOrder = false,
+  });
+
+  final DeliveryPoint? point;
+
+  /// Point repris de la dernière commande (retiré si l'adresse change)
+  final bool fromLastOrder;
+  final VoidCallback? onPick;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final point = this.point;
+    if (point == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          OutlinedButton.icon(
+            onPressed: onPick,
+            icon: const Icon(Icons.my_location),
+            label: const Text('Indiquer ma position sur la carte'),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Recommandé : le livreur arrive directement à votre porte.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DeliveryMapPreview(point: point, onTap: onPick),
+        Row(
+          children: [
+            Icon(Icons.check_circle_rounded, size: 18, color: scheme.primary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(fromLastOrder ? 'Position de votre dernière commande' : 'Position indiquée sur la carte'),
+            ),
+            TextButton(onPressed: onPick, child: const Text('Modifier')),
+            TextButton(onPressed: onRemove, child: const Text('Retirer')),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _PaymentOption {

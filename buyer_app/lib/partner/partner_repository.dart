@@ -94,6 +94,9 @@ class PartnerRepository {
         rethrow;
       }
     }
+    // Remis à la fin : un _readFrom (espace livreur) arrivé pendant la bascule a pu
+    // le changer, et les lectures qui suivent doivent partir sur CETTE boutique
+    BusinessHeaderClient.instance.businessId = businessId;
     // Les lectures qui suivent (_ensureActive) n'ont pas à revérifier tout de suite
     _activeId = businessId;
     _activeAt = DateTime.now();
@@ -145,6 +148,7 @@ class PartnerRepository {
   Future<void> _ensureActive(String businessId, {bool read = false}) {
     final fresh = read &&
         _activeId == businessId &&
+        BusinessHeaderClient.instance.businessId == businessId &&
         _activeAt != null &&
         DateTime.now().difference(_activeAt!) < _activeTtl;
     if (fresh) return Future.value();
@@ -285,12 +289,47 @@ class PartnerRepository {
     return PartnerCategory.fromJson(rows.first);
   }
 
+  // ── Clients liés dans l'appli ──────────────────────────────────────────────
+
+  /// Numéros normalisés (ex. 221771234567) des clients liés à la boutique dans
+  /// l'appli et pas déliés (client_app_links, migrations 178/199 — lisibles par
+  /// les membres de la boutique). Sert à « Inviter mes clients » : les contacts
+  /// du téléphone sont comparés à cette liste SUR le téléphone, jamais envoyés.
+  ///
+  /// Lu par pages : PostgREST coupe chaque réponse au plafond du projet (1 000
+  /// lignes par défaut) sans erreur, un `.limit()` plus grand ne suffit pas. Le
+  /// total renvoyé avec la première page dit quand tout est lu, quel que soit
+  /// ce plafond.
+  Future<Set<String>> appLinkedPhones(String businessId) async {
+    const page = 1000;
+    final phones = <String>{};
+    var read = 0;
+    while (true) {
+      final res = await _db
+          .from('client_app_links')
+          .select('phone_normalized')
+          .eq('business_id', businessId)
+          .isFilter('unlinked_at', null)
+          .order('id')
+          .range(read, read + page - 1)
+          .count(CountOption.exact);
+      final rows = res.data;
+      for (final row in rows) {
+        final phone = '${row['phone_normalized'] ?? ''}';
+        if (phone.isNotEmpty) phones.add(phone);
+      }
+      read += rows.length;
+      if (rows.isEmpty || read >= res.count) break;
+    }
+    return phones;
+  }
+
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
   static const _orderColumns =
       'id, created_at, status, total, amount_paid, customer_name, customer_phone, '
-      'delivery_address, delivery_type, delivery_status, notes, livreur_id, requested_payment_method, '
-      'livreur:livreurs!orders_livreur_id_fkey(name), livreur_claim_id, '
+      'delivery_address, delivery_location, delivery_type, delivery_status, notes, livreur_id, requested_payment_method, '
+      'livreur:livreurs!orders_livreur_id_fkey(name, phone), livreur_claim_id, '
       'claim:livreurs!orders_livreur_claim_id_fkey(name), '
       'items:order_items(name, quantity, price, total)';
 
@@ -329,6 +368,40 @@ class PartnerRepository {
     if (list.isEmpty) return {};
     final rows = await _db.from('appointments').select('id, status').inFilter('id', list);
     return {for (final row in rows) '${row['id']}': '${row['status']}'};
+  }
+
+  /// État des commandes / rendez-vous des alertes affichées, dans TOUTES les
+  /// boutiques du compte (partner_alert_states, migration 209) — pas seulement
+  /// la boutique affichée comme [ordersByIds]. Un identifiant absent n'est plus
+  /// l'affaire de ce compte (supprimé, accès retiré, confié à un autre livreur).
+  /// null : migration 209 absente, à relire par la RLS.
+  Future<({Map<String, PartnerOrder> orders, Map<String, String> appointments})?> alertStates(
+    Iterable<String> orderIds,
+    Iterable<String> appointmentIds,
+  ) async {
+    final List<dynamic> rows;
+    try {
+      rows = await _db.rpc('partner_alert_states', params: {
+        'p_order_ids': orderIds.toSet().toList(),
+        'p_appointment_ids': appointmentIds.toSet().toList(),
+      }) as List;
+    } on PostgrestException catch (e) {
+      // Fonction inconnue de PostgREST (PGRST202) ou de Postgres (42883)
+      if (e.code == 'PGRST202' || e.code == '42883') return null;
+      rethrow;
+    }
+    final orders = <String, PartnerOrder>{};
+    final appointments = <String, String>{};
+    for (final raw in rows.whereType<Map>()) {
+      final row = Map<String, dynamic>.from(raw);
+      if (row['kind'] == 'appointment') {
+        appointments['${row['id']}'] = '${row['status']}';
+      } else {
+        final order = PartnerOrder.fromJson({...row, 'items': const []});
+        orders[order.id] = order;
+      }
+    }
+    return (orders: orders, appointments: appointments);
   }
 
   /// Encaisse le solde (complete_order_payment, migration 174) : la commande passe
@@ -403,10 +476,26 @@ class PartnerRepository {
 
   // ── ✋ « Je m'en charge » (migration 206) ────────────────────────────────
 
-  /// Commandes à livrer pas encore attribuées (compte livreur)
-  Future<List<ClaimableOrder>> claimableOrders(String businessId) async {
-    final rows = await _db.rpc('livreur_claimable_orders', params: {'p_business_id': businessId}) as List;
+  /// Commandes à livrer pas encore attribuées (compte livreur). [phone] (7 chiffres
+  /// au moins, trouvés n'importe où dans le numéro, migration 207) : seulement
+  /// celles de ce numéro de client — la recherche se fait côté serveur, la liste
+  /// ne donne jamais les numéros.
+  Future<List<ClaimableOrder>> claimableOrders(String businessId, {String? phone}) async {
+    final rows = await _db.rpc('livreur_claimable_orders', params: {
+      'p_business_id': businessId,
+      if (phone != null) 'p_phone': phone,
+    }) as List;
     return rows.whereType<Map>().map((r) => ClaimableOrder.fromJson(Map<String, dynamic>.from(r))).toList();
+  }
+
+  /// Livreurs de la boutique : compte livreur et appli installée (migration 207),
+  /// par identifiant de fiche. Équipe de la boutique uniquement.
+  Future<Map<String, LivreurAppStatus>> livreursAppStatus(String businessId) async {
+    final rows = await _db.rpc('livreurs_app_status', params: {'p_business_id': businessId}) as List;
+    return {
+      for (final r in rows.whereType<Map>())
+        '${r['livreur_id']}': LivreurAppStatus(hasAccount: r['has_account'] == true, hasApp: r['has_app'] == true),
+    };
   }
 
   /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)
