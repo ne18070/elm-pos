@@ -71,7 +71,9 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
     setState(() => _error = null);
     final bool granted;
     try {
-      granted = await FlutterContacts.requestPermission(readonly: true);
+      final status = await FlutterContacts.permissions.request(PermissionType.read);
+      // limited (iOS 18+) : seulement les contacts choisis par la boutique, utilisable
+      granted = status == PermissionStatus.granted || status == PermissionStatus.limited;
     } catch (_) {
       if (mounted) setState(() => _step = _Step.denied);
       return;
@@ -93,7 +95,8 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
       _error = null;
     });
     try {
-      final phoneContacts = await FlutterContacts.getContacts(withProperties: true);
+      // Nom + numéros seulement (2.x ne lit que l'identifiant et le nom par défaut)
+      final phoneContacts = await FlutterContacts.getAll(properties: {ContactProperty.name, ContactProperty.phone});
       var linkedUnknown = false;
       Set<String> linked;
       try {
@@ -104,7 +107,7 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
       }
       final invited = await InviteHistory.load(_business.id);
       final list = buildInviteList(
-        phoneContacts.map((c) => (name: c.displayName, phones: c.phones.map((p) => p.number).toList())),
+        phoneContacts.map((c) => (name: c.displayName ?? '', phones: c.phones.map((p) => p.number).toList())),
         inApp: linked,
         invited: invited,
       );
