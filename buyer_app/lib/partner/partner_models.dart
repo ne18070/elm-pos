@@ -209,6 +209,8 @@ class PartnerOrder {
     this.livreurId,
     this.livreurName,
     this.requestedPaymentMethod,
+    this.livreurClaimId,
+    this.claimName,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -230,6 +232,8 @@ class PartnerOrder {
         livreurId: json['livreur_id'] as String?,
         livreurName: (json['livreur'] is Map) ? (json['livreur'] as Map)['name'] as String? : null,
         requestedPaymentMethod: json['requested_payment_method'] as String?,
+        livreurClaimId: json['livreur_claim_id'] as String?,
+        claimName: (json['claim'] is Map) ? (json['claim'] as Map)['name'] as String? : null,
       );
 
   final String id;
@@ -258,6 +262,13 @@ class PartnerOrder {
 
   /// Mode de paiement choisi par le client en commandant : cash · mobile_money · lien_paiement
   final String? requestedPaymentMethod;
+
+  /// ✋ Livreur qui s'est proposé (migration 206) et son nom : proposé à l'attribution
+  final String? livreurClaimId;
+  final String? claimName;
+
+  /// Un livreur s'est proposé et la commande n'est pas encore attribuée
+  bool get hasPendingClaim => livreurClaimId != null && livreurId == null && !isCancelled && !isHandedOver;
 
   bool get isDelivery => deliveryType == 'delivery';
 
@@ -570,3 +581,54 @@ class ShopProfile {
       );
 }
 
+
+/// Commande à livrer pas encore attribuée, vue par un livreur (livreur_claimable_orders,
+/// migration 206) : sans téléphone du client
+class ClaimableOrder {
+  const ClaimableOrder({
+    required this.id,
+    required this.createdAt,
+    required this.deliveryStatus,
+    required this.total,
+    required this.itemCount,
+    required this.cashOnDelivery,
+    required this.claimedByMe,
+    required this.claimedByOther,
+    required this.myOpenCount,
+    required this.claimLimit,
+    this.customerName,
+    this.deliveryAddress,
+  });
+
+  factory ClaimableOrder.fromJson(Map<String, dynamic> json) => ClaimableOrder(
+        id: '${json['id']}',
+        createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal() ?? DateTime.now(),
+        deliveryStatus: '${json['delivery_status'] ?? 'pending'}',
+        total: (json['total'] as num?)?.toDouble() ?? 0,
+        itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
+        cashOnDelivery: json['cash_on_delivery'] == true,
+        claimedByMe: json['claimed_by_me'] == true,
+        claimedByOther: json['claimed_by_other'] == true,
+        myOpenCount: (json['my_open_count'] as num?)?.toInt() ?? 0,
+        claimLimit: (json['claim_limit'] as num?)?.toInt() ?? 3,
+        customerName: json['customer_name'] as String?,
+        deliveryAddress: json['delivery_address'] as String?,
+      );
+
+  final String id;
+  final DateTime createdAt;
+  final String deliveryStatus;
+  final double total;
+  final int itemCount;
+  final bool cashOnDelivery;
+  final bool claimedByMe;
+  final bool claimedByOther;
+
+  /// Commandes en cours du livreur (mains levées + attribuées, hors « Payée · Livrée »)
+  final int myOpenCount;
+  final int claimLimit;
+  final String? customerName;
+  final String? deliveryAddress;
+
+  bool get isPrepared => deliveryStatus == 'picking';
+}

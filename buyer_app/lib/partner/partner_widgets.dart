@@ -13,7 +13,7 @@ String partnerErrorMessage(Object error) {
   if (error is PartnerException) return error.message;
   if (error is PartnerActionError) return error.message;
   if (error is PostgrestException) {
-    final message = error.message.replaceFirst(RegExp(r'^(ACCES_REFUSE|MONTANT_SUPERIEUR_AU_RESTE|ENCAISSER_AVANT_LIVRAISON):\s*'), '');
+    final message = error.message.replaceFirst(RegExp(r'^(ACCES_REFUSE|MONTANT_SUPERIEUR_AU_RESTE|ENCAISSER_AVANT_LIVRAISON|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*'), '');
     return message.isEmpty ? 'Action refusée.' : message;
   }
   // Erreur inattendue (ni refus serveur, ni réseau) : remontée pour être corrigée

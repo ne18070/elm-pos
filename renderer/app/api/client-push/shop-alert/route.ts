@@ -13,7 +13,8 @@ export const runtime = 'nodejs';
  *   ('requested'), le client accepte une proposition ('accepted') ou annule ('cancelled') ;
  * - migration 205, `{ kind, ... }` : nouvelle commande en ligne (`order`), nouvelle
  *   demande de prestation (`service_order`), commande attribuée à un livreur
- *   (`livreur_assigned` → téléphones de CE livreur uniquement).
+ *   (`livreur_assigned` → téléphones de CE livreur uniquement) ; migration 206 : un livreur
+ *   lève la main sur une commande (`livreur_claim` → l'équipe, pour l'attribuer).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -212,6 +213,29 @@ async function livreurAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId:
   return { alert, recipients };
 }
 
+/** ✋ Un livreur se charge d'une commande (migration 206) : à attribuer */
+async function claimAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
+  const { data } = await admin
+    .from('orders')
+    .select('id, business_id, customer_name, status, livreur_id, livreur_claim_id, claim:livreurs!orders_livreur_claim_id_fkey(name)')
+    .eq('id', orderId)
+    .maybeSingle();
+  const o = data as unknown as {
+    id: string; business_id: string; customer_name: string | null; status: string;
+    livreur_id: string | null; livreur_claim_id: string | null; claim: { name: string | null } | null;
+  } | null;
+  if (!o?.livreur_claim_id || o.livreur_id || (o.status !== 'pending' && o.status !== 'paid')) return null;
+  return {
+    businessId: o.business_id,
+    title: `✋ ${o.claim?.name?.trim() || 'Un livreur'} se charge d'une commande`,
+    body: `${o.customer_name?.trim() || 'Client'} · attribuez-la-lui une fois prête`,
+    // Même tag que « Nouvelle commande » : la remplace, et disparaît à l'attribution
+    tag: `shop-order-${o.id}`,
+    webUrl: '/orders?tab=online',
+    appPath: `/partenaire/commandes?business=${q(o.business_id)}&commande=${q(o.id)}`,
+  };
+}
+
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
@@ -219,10 +243,12 @@ export async function POST(req: NextRequest) {
   };
   const admin = getSupabaseAdmin();
 
-  if (payload.kind === 'order' || payload.kind === 'service_order') {
-    const id = payload.kind === 'order' ? payload.orderId : payload.serviceOrderId;
+  if (payload.kind === 'order' || payload.kind === 'service_order' || payload.kind === 'livreur_claim') {
+    const id = payload.kind === 'service_order' ? payload.serviceOrderId : payload.orderId;
     if (!id) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
-    const alert = payload.kind === 'order' ? await orderAlert(admin, id) : await serviceOrderAlert(admin, id);
+    const alert = payload.kind === 'order' ? await orderAlert(admin, id)
+      : payload.kind === 'livreur_claim' ? await claimAlert(admin, id)
+      : await serviceOrderAlert(admin, id);
     if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const recipients = await shopRecipients(admin, alert.businessId);
     if (!recipients) return NextResponse.json({ error: 'Destinataires indisponibles' }, { status: 500 });

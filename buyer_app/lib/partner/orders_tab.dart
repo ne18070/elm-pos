@@ -216,6 +216,11 @@ class _OrderRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                       StatusChip(label: label, tone: tone),
+                      if (order.hasPendingClaim)
+                        const Padding(
+                          padding: EdgeInsets.only(left: 6),
+                          child: Text('✋', semanticsLabel: 'Un livreur se charge de cette commande'),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -371,6 +376,14 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       if (mounted) setState(() => _busy = false);
     }
     if (!mounted) return;
+    // ✋ Le livreur qui s'est proposé en tête de liste (proposé par défaut)
+    final claimId = _order.hasPendingClaim ? _order.livreurClaimId : null;
+    if (claimId != null) {
+      livreurs = [
+        ...livreurs.where((l) => l.id == claimId),
+        ...livreurs.where((l) => l.id != claimId),
+      ];
+    }
     // '' = retirer le livreur ; null = sheet fermée
     final choice = await showModalBottomSheet<String>(
       context: context,
@@ -397,8 +410,11 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
               for (final l in livreurs)
                 ListTile(
                   leading: const Icon(Icons.delivery_dining_outlined),
-                  title: Text(l.name),
-                  subtitle: l.phone == null ? null : Text(l.phone!),
+                  title: Text(l.id == claimId ? '${l.name}  ✋' : l.name),
+                  subtitle: l.id == claimId
+                      ? const Text('S’est proposé pour cette commande')
+                      : (l.phone == null ? null : Text(l.phone!)),
+                  selected: l.id == claimId,
                   trailing: l.id == _order.livreurId ? const Icon(Icons.check_rounded) : null,
                   onTap: () => Navigator.of(context).pop(l.id),
                 ),
@@ -498,7 +514,20 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
         );
         secondary = null;
       } else if (order.isAwaitingDeparture) {
-        if (order.livreurId == null) {
+        if (order.livreurId == null && order.hasPendingClaim) {
+          // ✋ Proposé par défaut : un tap pour lui attribuer
+          primary = FilledButton.icon(
+            onPressed: _busy
+                ? null
+                : () => _run(
+                      () => widget.repository.assignLivreur(order.id, order.livreurClaimId),
+                      'Commande attribuée à ${order.claimName ?? 'votre livreur'}',
+                    ),
+            icon: const Text('✋'),
+            label: Text('Attribuer à ${order.claimName ?? 'ce livreur'}'),
+          );
+          secondary = OutlinedButton(onPressed: _busy ? null : _assign, child: const Text('Autre livreur'));
+        } else if (order.livreurId == null) {
           primary = FilledButton.icon(
             onPressed: _busy ? null : _assign,
             icon: const Icon(Icons.person_add_alt_1_outlined),
@@ -703,7 +732,11 @@ class _DeliveryInfo extends StatelessWidget {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                order.livreurName != null ? 'Livreur : ${order.livreurName}' : 'Aucun livreur attribué',
+                order.livreurName != null
+                    ? 'Livreur : ${order.livreurName}'
+                    : order.hasPendingClaim
+                        ? '✋ ${order.claimName ?? 'Un livreur'} se charge de cette commande'
+                        : 'Aucun livreur attribué',
                 style: muted,
               ),
             ),

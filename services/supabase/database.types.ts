@@ -3598,6 +3598,8 @@ export type Database = {
           livreur_id: string | null
           notes: string | null
           out_for_delivery_at: string | null
+          livreur_claim_id: string | null
+          livreur_claimed_at: string | null
           requested_payment_method: string | null
           order_channel: string
           order_type: string
@@ -3637,6 +3639,8 @@ export type Database = {
           livreur_id?: string | null
           notes?: string | null
           out_for_delivery_at?: string | null
+          livreur_claim_id?: string | null
+          livreur_claimed_at?: string | null
           requested_payment_method?: string | null
           order_channel?: string
           order_type?: string
@@ -3676,6 +3680,8 @@ export type Database = {
           livreur_id?: string | null
           notes?: string | null
           out_for_delivery_at?: string | null
+          livreur_claim_id?: string | null
+          livreur_claimed_at?: string | null
           requested_payment_method?: string | null
           order_channel?: string
           order_type?: string
@@ -3725,6 +3731,13 @@ export type Database = {
             columns: ["hotel_reservation_id"]
             isOneToOne: false
             referencedRelation: "hotel_reservations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "orders_livreur_claim_id_fkey"
+            columns: ["livreur_claim_id"]
+            isOneToOne: false
+            referencedRelation: "livreurs"
             referencedColumns: ["id"]
           },
           {
@@ -8008,6 +8021,26 @@ export type Database = {
         Returns: undefined
       }
       start_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
+      claim_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
+      release_order_claim: { Args: { p_order_id: string }; Returns: undefined }
+      livreur_claimable_orders: {
+        Args: { p_business_id: string }
+        Returns: {
+          id: string
+          created_at: string
+          status: string
+          delivery_status: string
+          total: number
+          customer_name: string | null
+          delivery_address: string | null
+          item_count: number
+          cash_on_delivery: boolean
+          claimed_by_me: boolean
+          claimed_by_other: boolean
+          my_open_count: number
+          claim_limit: number
+        }[]
+      }
       create_boutique_order: { Args: { order_data: Json }; Returns: Json }
       create_business: { Args: { business_data: Json }; Returns: Json }
       create_business_v2: {

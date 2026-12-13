@@ -643,6 +643,7 @@ export default function OrdersPage() {
                         <div className="flex flex-wrap gap-1">
                           <Badge tone={status.tone}>{status.label}</Badge>
                           {delivery && order.delivery_status !== 'delivered' && <Badge tone={delivery.tone}>{delivery.label}</Badge>}
+                          {order.livreur_claim_id && !order.livreur_id && order.delivery_status !== 'delivered' && <span title="Un livreur se charge de cette commande" aria-label="Un livreur se charge de cette commande">✋</span>}
                         </div>
                       </td>
                     </tr>

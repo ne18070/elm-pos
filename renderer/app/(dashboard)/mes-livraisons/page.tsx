@@ -11,17 +11,24 @@ import { supabase } from '@/lib/supabase';
 import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
 import { deliveryStatusBadge, isCashOnDelivery } from '@/lib/order-delivery';
 import { completeOrderPayment, confirmOrderDelivery, getMyDeliveries } from '@services/supabase/orders';
-import { startOrderDelivery } from '@services/supabase/livreurs';
+import {
+  claimOrderDelivery, getClaimableOrders, releaseOrderClaim, startOrderDelivery, type ClaimableOrder,
+} from '@services/supabase/livreurs';
 import type { Order } from '@pos-types';
 
 /**
  * Espace du compte livreur (migration 204) : ses commandes attribuées.
- * Démarrer la livraison → (paiement à la livraison) Encaisser → Livrée.
+ * « À livrer » (le livreur part, En cours de livraison) → (paiement à la livraison) Encaisser → Livrée.
+ *
+ * « À prendre » (migration 206) : commandes à livrer pas encore attribuées, avec une
+ * seule action, ✋ « Je m'en charge » — 3 commandes en cours au plus (mains levées +
+ * attribuées, tant qu'elles ne sont pas « Payée · Livrée »).
  */
 export default function MesLivraisonsPage() {
   const { business, user } = useAuthStore();
   const { success, error: notifError } = useNotificationStore();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [claimable, setClaimable] = useState<ClaimableOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -29,7 +36,13 @@ export default function MesLivraisonsPage() {
     if (!business?.id || !user?.id) return;
     if (!silent) setLoading(true);
     try {
-      setOrders(await getMyDeliveries(business.id, user.id));
+      const [mine, open] = await Promise.all([
+        getMyDeliveries(business.id, user.id),
+        // Migration 206 absente : la section « À prendre » reste vide
+        getClaimableOrders(business.id).catch(() => [] as ClaimableOrder[]),
+      ]);
+      setOrders(mine);
+      setClaimable(open);
     } catch (err) {
       notifError(toUserError(err));
     } finally {
@@ -39,6 +52,15 @@ export default function MesLivraisonsPage() {
   }, [business?.id, user?.id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Les commandes à prendre ne passent pas par le temps réel (la RLS ne les montre
+  // pas au livreur) : relues au retour sur la page et chaque minute
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') load(true); };
+    document.addEventListener('visibilitychange', onVisible);
+    const tick = setInterval(() => { if (document.visibilityState === 'visible') load(true); }, 60_000);
+    return () => { document.removeEventListener('visibilitychange', onVisible); clearInterval(tick); };
+  }, [load]);
 
   // Nouvelle attribution / changement fait par la boutique : la liste se met à jour seule
   useEffect(() => {
@@ -66,6 +88,9 @@ export default function MesLivraisonsPage() {
   const fmt = (n: number) => formatCurrency(n, business?.currency ?? 'XOF');
   const active = orders.filter((o) => o.delivery_status !== 'delivered');
   const done   = orders.filter((o) => o.delivery_status === 'delivered');
+  const openCount  = claimable[0]?.my_open_count ?? 0;
+  const claimLimit = claimable[0]?.claim_limit ?? 3;
+  const full       = openCount >= claimLimit;
 
   return (
     <div className="h-full flex flex-col">
@@ -85,7 +110,7 @@ export default function MesLivraisonsPage() {
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
         {loading ? (
           <div className="max-w-xl space-y-3"><SkeletonCard /><SkeletonCard /></div>
-        ) : active.length === 0 && done.length === 0 ? (
+        ) : active.length === 0 && done.length === 0 && claimable.length === 0 ? (
           <EmptyState
             icon={Bike}
             title="Aucune livraison attribuée"
@@ -100,6 +125,27 @@ export default function MesLivraisonsPage() {
                 onDelivered={() => user && act(o.id, () => confirmOrderDelivery(o.id, user.id), 'Commande livrée ✓')}
               />
             ))}
+            {claimable.length > 0 && (
+              <section className="pt-3 space-y-2" aria-labelledby="a-prendre">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 id="a-prendre" className="label">À prendre</h2>
+                  <span className={`text-xs tabular-nums ${full ? 'text-status-warning' : 'text-content-muted'}`}>
+                    ✋ {openCount}/{claimLimit} en cours
+                  </span>
+                </div>
+                <p className="text-xs text-content-secondary">
+                  {full
+                    ? `Vous avez ${claimLimit} commandes en cours : terminez-en une (payée et livrée) pour en prendre une autre.`
+                    : 'Levez la main sur une commande que vous voulez livrer : la boutique vous la proposera en premier.'}
+                </p>
+                {claimable.map((c) => (
+                  <ClaimCard key={c.id} order={c} fmt={fmt} busy={busy === c.id} full={full}
+                    onClaim={() => act(c.id, () => claimOrderDelivery(c.id), '✋ Noté : la boutique vous l\'attribuera une fois prête')}
+                    onRelease={() => act(c.id, () => releaseOrderClaim(c.id), 'Main baissée')}
+                  />
+                ))}
+              </section>
+            )}
             {done.length > 0 && (
               <>
                 <p className="label pt-3">Livrées (24 h)</p>
@@ -184,7 +230,7 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
       {/* Étape suivante */}
       {!onTheWay ? (
         <Button className="w-full h-12" loading={busy} onClick={onOut}>
-          <Bike className="w-4 h-4" /> Démarrer la livraison
+          <Bike className="w-4 h-4" /> À livrer
         </Button>
       ) : !paid ? (
         <div className="space-y-1.5">
@@ -201,6 +247,43 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
       ) : (
         <Button className="w-full h-12" loading={busy} onClick={onDelivered}>
           <PackageCheck className="w-4 h-4" /> Marquer livrée
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ClaimCard({ order, fmt, busy, full, onClaim, onRelease }: {
+  order: ClaimableOrder;
+  fmt: (n: number) => string;
+  busy: boolean;
+  full: boolean;
+  onClaim: () => void;
+  onRelease: () => void;
+}) {
+  const ready = order.delivery_status === 'picking';
+  return (
+    <div className={`card p-3 flex items-center gap-3 ${order.claimed_by_other ? 'opacity-60' : ''}`}>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-content-primary truncate">{order.customer_name || 'Client'}</p>
+        {order.delivery_address && <p className="text-xs text-content-secondary truncate">{order.delivery_address}</p>}
+        <p className="text-xs text-content-muted">
+          {order.item_count} article{order.item_count > 1 ? 's' : ''} · {fmt(order.total)}
+          {order.cash_on_delivery ? ' · à encaisser' : ''} · {ready ? 'Préparée' : 'À préparer'}
+        </p>
+      </div>
+      {order.claimed_by_me ? (
+        <Button variant="secondary" className="h-11 shrink-0" loading={busy} onClick={onRelease}
+          aria-label="Baisser la main">
+          ✋ Pris · annuler
+        </Button>
+      ) : order.claimed_by_other ? (
+        <Badge tone="neutral">Déjà pris</Badge>
+      ) : (
+        <Button className="h-11 min-w-[44px] shrink-0 text-lg" loading={busy} disabled={full}
+          onClick={onClaim} aria-label="Je m'en charge"
+          title={full ? '3 commandes en cours : terminez-en une d\'abord' : 'Je m\'en charge une fois la commande prête'}>
+          ✋
         </Button>
       )}
     </div>

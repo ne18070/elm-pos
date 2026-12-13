@@ -36,10 +36,13 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const canConfirm = can('confirm_delivery');
 
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
-  const [livreurId, setLivreurId] = useState(order.livreur_id ?? '');
+  // ✋ Un livreur s'est proposé (migration 206) : proposé par défaut
+  const [livreurId, setLivreurId] = useState(order.livreur_id ?? order.livreur_claim_id ?? '');
   const [busy, setBusy] = useState<null | 'prepare' | 'assign' | 'out' | 'delivered'>(null);
 
-  useEffect(() => { setLivreurId(order.livreur_id ?? ''); }, [order.id, order.livreur_id]);
+  useEffect(() => {
+    setLivreurId(order.livreur_id ?? order.livreur_claim_id ?? '');
+  }, [order.id, order.livreur_id, order.livreur_claim_id]);
   useEffect(() => {
     if (!business?.id) return;
     getLivreurs(business.id).then(setLivreurs).catch(() => {});
@@ -53,6 +56,8 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const prepared  = status === 'picking' || status === 'assigned';
   const onTheWay  = status === 'out_for_delivery';
   const assigned = livreurs.find((l) => l.id === order.livreur_id);
+  const claimer  = !order.livreur_id && order.livreur_claim_id
+    ? livreurs.find((l) => l.id === order.livreur_claim_id) : undefined;
   // Payée d'avance mais pas encore encaissée : on encaisse d'abord (bouton du panneau)
   const waitingPayment = !paid && !cod;
 
@@ -104,6 +109,12 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
         </div>
       </div>
 
+      {claimer && (
+        <p className="text-xs rounded-lg bg-badge-info text-status-info px-2.5 py-1.5">
+          ✋ <span className="font-semibold">{claimer.name}</span> se charge de cette commande : il vous sera proposé à l&apos;attribution.
+        </p>
+      )}
+
       {/* Étapes */}
       <ol className="space-y-1">
         {steps.map((s) => (
@@ -153,7 +164,9 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
                 className="input h-10 text-sm flex-1 min-w-0"
               >
                 <option value="">Choisir…</option>
-                {livreurs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+                {livreurs.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}{l.id === order.livreur_claim_id && !order.livreur_id ? ' ✋' : ''}</option>
+                ))}
               </select>
               <Button
                 variant={order.livreur_id ? 'secondary' : 'primary'}

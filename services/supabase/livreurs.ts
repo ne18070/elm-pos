@@ -63,6 +63,41 @@ export async function startOrderDelivery(orderId: string): Promise<void> {
   await q(supabase.rpc('start_order_delivery', { p_order_id: orderId }));
 }
 
+// ── ✋ « Je m'en charge » (migration 206) ─────────────────────────────────
+
+/** Commande à livrer pas encore attribuée, vue par un livreur (sans téléphone client). */
+export interface ClaimableOrder {
+  id: string;
+  created_at: string;
+  status: string;
+  delivery_status: string;
+  total: number;
+  customer_name: string | null;
+  delivery_address: string | null;
+  item_count: number;
+  cash_on_delivery: boolean;
+  claimed_by_me: boolean;
+  claimed_by_other: boolean;
+  /** Commandes en cours du livreur (mains levées + attribuées, hors « Payée · Livrée »). */
+  my_open_count: number;
+  claim_limit: number;
+}
+
+export async function getClaimableOrders(businessId: string): Promise<ClaimableOrder[]> {
+  const { data, error } = await supabase.rpc('livreur_claimable_orders', { p_business_id: businessId });
+  if (error) throw error;
+  return (data ?? []) as unknown as ClaimableOrder[];
+}
+
+/** ✋ Le livreur se propose (3 commandes en cours au plus — LIMITE_LIVRAISONS). */
+export async function claimOrderDelivery(orderId: string): Promise<void> {
+  await q(supabase.rpc('claim_order_delivery', { p_order_id: orderId }));
+}
+
+export async function releaseOrderClaim(orderId: string): Promise<void> {
+  await q(supabase.rpc('release_order_claim', { p_order_id: orderId }));
+}
+
 /**
  * Rattache une fiche livreur à un compte du personnel (rôle livreur) — `null` pour
  * détacher. La fiche créée automatiquement pour ce compte est désactivée et ses
