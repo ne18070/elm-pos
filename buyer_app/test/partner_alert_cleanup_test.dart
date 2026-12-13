@@ -35,26 +35,36 @@ void main() {
   });
 
   test('« Nouvelle commande » retirée une fois traitée', () {
-    expect(shopOrderAlertDone(_order()), isFalse);
-    expect(shopOrderAlertDone(_order(status: 'paid')), isFalse);
-    expect(shopOrderAlertDone(_order(status: 'paid', deliveryStatus: 'delivered')), isTrue);
-    expect(shopOrderAlertDone(_order(status: 'cancelled')), isTrue);
-    expect(shopOrderAlertDone(_order(deliveryType: 'delivery')), isFalse);
-    expect(shopOrderAlertDone(_order(deliveryType: 'delivery', deliveryStatus: 'assigned', livreurId: 'l1')), isTrue);
-    expect(shopOrderAlertDone(null), isTrue);
+    bool done(PartnerOrder? o) => shopOrderAlertDone(o, singleBusiness: true);
+    expect(done(_order()), isFalse);
+    expect(done(_order(status: 'paid')), isFalse);
+    expect(done(_order(status: 'paid', deliveryStatus: 'delivered')), isTrue);
+    expect(done(_order(status: 'cancelled')), isTrue);
+    expect(done(_order(deliveryType: 'delivery')), isFalse);
+    expect(done(_order(deliveryType: 'delivery', deliveryStatus: 'assigned', livreurId: 'l1')), isTrue);
+    expect(done(null), isTrue);
   });
 
   test('« Commande attribuée » retirée une fois sortie, livrée ou retirée', () {
+    bool done(PartnerOrder? o) => livreurOrderAlertDone(o, singleBusiness: true);
     final assigned = _order(deliveryType: 'delivery', deliveryStatus: 'assigned', livreurId: 'l1');
-    expect(livreurOrderAlertDone(assigned), isFalse);
-    expect(livreurOrderAlertDone(_order(deliveryType: 'delivery', deliveryStatus: 'out_for_delivery', livreurId: 'l1')),
-        isTrue);
-    expect(livreurOrderAlertDone(null), isTrue);
+    expect(done(assigned), isFalse);
+    expect(done(_order(deliveryType: 'delivery', deliveryStatus: 'out_for_delivery', livreurId: 'l1')), isTrue);
+    expect(done(null), isTrue);
   });
 
   test('demande de rendez-vous retirée après réponse', () {
-    expect(appointmentAlertDone('requested'), isFalse);
-    expect(appointmentAlertDone('confirmed'), isTrue);
-    expect(appointmentAlertDone(null), isTrue);
+    expect(appointmentAlertDone('requested', singleBusiness: true), isFalse);
+    expect(appointmentAlertDone('confirmed', singleBusiness: true), isTrue);
+    expect(appointmentAlertDone(null, singleBusiness: true), isTrue);
+  });
+
+  test('plusieurs boutiques : une alerte introuvable peut être celle d’une autre boutique, gardée', () {
+    expect(shopOrderAlertDone(null, singleBusiness: false), isFalse);
+    expect(livreurOrderAlertDone(null, singleBusiness: false), isFalse);
+    expect(appointmentAlertDone(null, singleBusiness: false), isFalse);
+    // Retrouvée : son état décide, comme avec une seule boutique
+    expect(shopOrderAlertDone(_order(status: 'cancelled'), singleBusiness: false), isTrue);
+    expect(appointmentAlertDone('confirmed', singleBusiness: false), isTrue);
   });
 }

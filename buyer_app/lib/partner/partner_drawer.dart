@@ -147,6 +147,7 @@ class PartnerDrawer extends StatelessWidget {
     required this.onContact,
     required this.onDeleteAccount,
     required this.onSignOut,
+    this.onOpenDeliveries,
     this.onLeave,
     this.onShowAllTabs,
     this.canRenewInApp = true,
@@ -166,6 +167,10 @@ class PartnerDrawer extends StatelessWidget {
   final VoidCallback onContact;
   final VoidCallback onDeleteAccount;
   final VoidCallback onSignOut;
+
+  /// « Mes livraisons » : le compte livre aussi pour une boutique (rôle Livreur).
+  /// null : pas livreur
+  final VoidCallback? onOpenDeliveries;
 
   /// Retour à l'annuaire (l'espace est ouvert par-dessus) : sur iPhone, le
   /// balayage depuis le bord ouvre ce menu au lieu de revenir en arrière
@@ -217,6 +222,16 @@ class PartnerDrawer extends StatelessWidget {
                       onOpen: (step) => _closeThen(context, () => onOpenTarget(step.target))(),
                       onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
                     ),
+
+                  if (onOpenDeliveries != null) ...[
+                    const DrawerGroupTitle('Livraisons'),
+                    DrawerItem(
+                      icon: Icons.delivery_dining_outlined,
+                      label: 'Mes livraisons',
+                      subtitle: 'Commandes que l’on vous confie en tant que livreur',
+                      onTap: _closeThen(context, onOpenDeliveries!),
+                    ),
+                  ],
 
                   // ── Compte ──
                   const DrawerGroupTitle('Compte'),

@@ -38,18 +38,26 @@ class PartnerAlertTag {
   static String livreurTag(String orderId) => 'livreur-order-$orderId';
 }
 
+// Alerte introuvable (null ci-dessous) : la RLS ne renvoie que la boutique affichée.
+// Commande supprimée, accès retiré, livraison confiée à un autre… ou alerte d'une
+// AUTRE boutique du compte, pas encore traitée. Elle n'est donc retirée que si le
+// compte n'a qu'une boutique ([singleBusiness]) ; sinon elle le sera à l'ouverture
+// de sa boutique, qui relit ses propres alertes.
+
 /// « Nouvelle commande » traitée par la boutique : annulée, remise, ou confiée à un
-/// livreur. Absente = plus visible pour ce compte (supprimée, autre boutique).
-bool shopOrderAlertDone(PartnerOrder? order) =>
-    order == null || order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
+/// livreur.
+bool shopOrderAlertDone(PartnerOrder? order, {required bool singleBusiness}) => order == null
+    ? singleBusiness
+    : order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
 
 /// « Commande attribuée » traitée par le livreur : sortie, livrée, annulée, ou
 /// retirée (la RLS ne la lui renvoie plus).
-bool livreurOrderAlertDone(PartnerOrder? order) =>
-    order == null || order.isCancelled || order.isHandedOver || order.isOutForDelivery;
+bool livreurOrderAlertDone(PartnerOrder? order, {required bool singleBusiness}) =>
+    order == null ? singleBusiness : order.isCancelled || order.isHandedOver || order.isOutForDelivery;
 
 /// Demande de rendez-vous à laquelle la boutique a répondu
-bool appointmentAlertDone(String? status) => status != 'requested';
+bool appointmentAlertDone(String? status, {required bool singleBusiness}) =>
+    status == null ? singleBusiness : status != 'requested';
 
 /// Retire de la barre de notifications (Android) les alertes de l'espace partenaire
 /// déjà traitées — dans l'app ou sur le web — ou ouvertes : sinon elles restent, et
@@ -109,11 +117,12 @@ class PartnerAlertCleanup {
       ];
       final orders = await repository.ordersByIds(orderIds);
       final appointments = await repository.appointmentStatuses(appointmentIds);
+      final single = repository.hasSingleBusiness;
       for (final (n, tag) in shown) {
         final done = switch (tag.kind) {
-          PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id]),
-          PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id]),
-          PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id]),
+          PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id], singleBusiness: single),
+          PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id], singleBusiness: single),
+          PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id], singleBusiness: single),
         };
         if (done) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
       }

@@ -244,6 +244,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// gérable, l'espace se réduit à « Mes livraisons » (LivreurHome)
   List<PartnerBusiness> _livreurBusinesses = [];
 
+  /// Compte qui gère une boutique ET livre pour une autre : « Mes livraisons »
+  /// ouvert (menu ou alerte « Nouvelle livraison »), à la place des onglets.
+  /// [_livreurStartId] : boutique sur laquelle l'ouvrir.
+  bool _livreurMode = false;
+  String? _livreurStartId;
+
   /// Compte sans aucune boutique (inscrit dans l'app, email confirmé ensuite) :
   /// on propose de la créer, avec le nom saisi à l'inscription
   bool _hasNoBusiness = false;
@@ -530,6 +536,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
     super.initState();
     CrashReporting.setPartnerMode(true);
     _lifecycle = AppLifecycleListener(onResume: () {
+      // « Mes livraisons » ouvert : ses lectures suivent la boutique livrée (en-tête
+      // partagé) ; la boutique gérée est relue au retour (_exitLivreurMode)
+      if (_livreurMode) return;
       unawaited(_checkSubscription());
       unawaited(_checkOnboarding());
       // Alertes traitées entre-temps (web, autre téléphone) : retirées de la barre
@@ -618,6 +627,20 @@ class _ProductsHomeState extends State<_ProductsHome> {
         return;
       }
       final alert = widget.alert;
+      // « Nouvelle livraison » d'une boutique où ce compte est livreur : « Mes
+      // livraisons » directement ; la boutique gérée se charge au retour
+      if (alert != null &&
+          alert.target == PartnerAlertTarget.deliveries &&
+          _livreurBusinesses.any((b) => b.id == alert.businessId)) {
+        final lastManaged = prefs.getString(_lastBusinessKey);
+        setState(() {
+          _business = manageable.firstWhere((b) => b.id == lastManaged, orElse: () => manageable.first);
+          _loading = false;
+          _livreurMode = true;
+          _livreurStartId = alert.businessId;
+        });
+        return;
+      }
       final lastId = alert?.businessId ?? prefs.getString(_lastBusinessKey);
       final initial = manageable.firstWhere((b) => b.id == lastId, orElse: () => manageable.first);
       await _selectBusiness(initial);
@@ -823,6 +846,22 @@ class _ProductsHomeState extends State<_ProductsHome> {
     if (picked != null && picked.id != _business?.id) await _selectBusiness(picked);
   }
 
+  /// « Mes livraisons » (menu) : boutiques où ce compte est livreur
+  void _openDeliveries() {
+    setState(() {
+      _livreurMode = true;
+      _livreurStartId = null;
+    });
+  }
+
+  /// Retour de « Mes livraisons » : la boutique gérée est réactivée et relue
+  /// (l'en-tête de la RLS suivait la boutique livrée)
+  Future<void> _exitLivreurMode() async {
+    setState(() => _livreurMode = false);
+    final business = _business ?? (_businesses.isEmpty ? null : _businesses.first);
+    if (business != null) await _selectBusiness(business);
+  }
+
   Future<void> _signOut() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -874,14 +913,18 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_loading && _error == null && _businesses.isEmpty && _livreurBusinesses.isNotEmpty) {
+    final livreurOnly = !_loading && _error == null && _businesses.isEmpty && _livreurBusinesses.isNotEmpty;
+    if (livreurOnly || (_livreurMode && _livreurBusinesses.isNotEmpty)) {
       return LivreurHome(
         repository: _repository,
         businesses: _livreurBusinesses,
-        initialBusinessId: widget.alert?.businessId,
+        initialBusinessId: livreurOnly ? widget.alert?.businessId : _livreurStartId,
         email: widget.session.user?.email,
         onSignOut: _signOut,
+        onSessionExpired: widget.session.signOut,
         onNotifications: _openNotifications,
+        onExit: livreurOnly ? null : () => unawaited(_exitLivreurMode()),
+        exitLabel: livreurOnly ? null : _business?.name,
       );
     }
     final business = _business;
@@ -911,6 +954,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         setupSteps: _ready ? _setupSteps : const [],
         unansweredReviews: _unansweredReviews,
         onSwitchBusiness: _chooseBusiness,
+        onOpenDeliveries: _livreurBusinesses.isEmpty || _businesses.isEmpty ? null : _openDeliveries,
         onOpenTarget: _openSetupTarget,
         onOpenReviews: _openReviews,
         onNotifications: _openNotifications,

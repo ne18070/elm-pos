@@ -81,7 +81,12 @@ void main() {
     });
   });
 
-  Future<void> pumpDrawer(WidgetTester tester, {required String role, List<PartnerSetupStep>? steps}) async {
+  Future<void> pumpDrawer(
+    WidgetTester tester, {
+    required String role,
+    List<PartnerSetupStep>? steps,
+    VoidCallback? onOpenDeliveries,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -106,6 +111,7 @@ void main() {
             onContact: () {},
             onDeleteAccount: () {},
             onSignOut: () {},
+            onOpenDeliveries: onOpenDeliveries,
           ),
           body: const SizedBox.shrink(),
         ),
@@ -136,6 +142,17 @@ void main() {
     expect(find.text('Mise en route'), findsNothing);
     expect(find.text('Gérant'), findsOneWidget);
     expect(find.text('Se déconnecter'), findsOneWidget);
+  });
+
+  testWidgets('« Mes livraisons » : seulement si le compte est aussi livreur', (tester) async {
+    await pumpDrawer(tester, role: 'manager');
+    expect(find.text('Mes livraisons'), findsNothing);
+
+    var opened = 0;
+    await pumpDrawer(tester, role: 'manager', onOpenDeliveries: () => opened++);
+    await tester.tap(find.text('Mes livraisons'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
   });
 
   testWidgets('déconnexion : en bas, hors de la liste qui défile', (tester) async {
