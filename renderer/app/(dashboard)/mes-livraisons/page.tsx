@@ -16,7 +16,7 @@ import type { Order } from '@pos-types';
 
 /**
  * Espace du compte livreur (migration 204) : ses commandes attribuées.
- * Sortir pour livraison → (paiement à la livraison) Encaisser → Livrée.
+ * Démarrer la livraison → (paiement à la livraison) Encaisser → Livrée.
  */
 export default function MesLivraisonsPage() {
   const { business, user } = useAuthStore();
@@ -95,7 +95,7 @@ export default function MesLivraisonsPage() {
           <div className="max-w-xl space-y-3">
             {active.map((o) => (
               <DeliveryCard key={o.id} order={o} fmt={fmt} busy={busy === o.id}
-                onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Commande sortie pour livraison')}
+                onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Livraison démarrée : le client est prévenu')}
                 onCollect={(method) => act(o.id, () => completeOrderPayment({ orderId: o.id, method, amount: getRemainingAmount(o) }), 'Paiement encaissé')}
                 onDelivered={() => user && act(o.id, () => confirmOrderDelivery(o.id, user.id), 'Commande livrée ✓')}
               />
@@ -184,7 +184,7 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
       {/* Étape suivante */}
       {!onTheWay ? (
         <Button className="w-full h-12" loading={busy} onClick={onOut}>
-          <Bike className="w-4 h-4" /> Sortir pour livraison
+          <Bike className="w-4 h-4" /> Démarrer la livraison
         </Button>
       ) : !paid ? (
         <div className="space-y-1.5">

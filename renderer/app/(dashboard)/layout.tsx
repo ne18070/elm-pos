@@ -11,6 +11,7 @@ import { InactivityGuard } from '@/components/shared/InactivityGuard';
 import { CommandPalette } from '@/components/shared/CommandPalette';
 import { Loader2 } from 'lucide-react';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
+import { useAlertCleanup } from '@/hooks/useAlertCleanup';
 import { NAV_ITEMS } from '@/lib/nav-config';
 import { checkPermission, isPermissionFeatureEnabled } from '@/lib/permissions';
 import { useNotificationStore } from '@/store/notifications';
@@ -53,6 +54,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const isSuperAdmin = (user as { is_superadmin?: boolean } | null)?.is_superadmin ?? false;
   const { setOverrides, reset: resetPermissions } = usePermissionsStore();
   useRealtimeSync();
+  // Alertes « Nouvelle commande » / rendez-vous déjà traitées : fermées
+  useAlertCleanup(!!business);
   const { effectiveStatus, loaded: subLoaded, unavailable: subUnavailable, subscription } = useSubscriptionStore();
   const router   = useRouter();
   const pathname = usePathname();

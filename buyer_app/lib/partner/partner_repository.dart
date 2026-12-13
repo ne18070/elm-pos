@@ -293,6 +293,24 @@ class PartnerRepository {
     return row == null ? null : PartnerOrder.fromJson(row);
   }
 
+  /// Commandes par identifiant (nettoyage des notifications traitées) : la RLS ne
+  /// renvoie que celles que ce compte voit encore — un livreur à qui la commande a
+  /// été retirée ne la reçoit plus.
+  Future<Map<String, PartnerOrder>> ordersByIds(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return {};
+    final rows = await _db.from('orders').select(_orderColumns).inFilter('id', list);
+    return {for (final o in rows.map(PartnerOrder.fromJson)) o.id: o};
+  }
+
+  /// Statut des rendez-vous par identifiant (nettoyage des notifications traitées)
+  Future<Map<String, String>> appointmentStatuses(Iterable<String> ids) async {
+    final list = ids.toSet().toList();
+    if (list.isEmpty) return {};
+    final rows = await _db.from('appointments').select('id, status').inFilter('id', list);
+    return {for (final row in rows) '${row['id']}': '${row['status']}'};
+  }
+
   /// Encaisse le solde (complete_order_payment, migration 174) : la commande passe
   /// « payée » quand le total est atteint.
   Future<void> collectOrderPayment(PartnerOrder order, String method) async {
@@ -328,7 +346,13 @@ class PartnerRepository {
     await _db.rpc('assign_order_livreur', params: {'p_order_id': orderId, 'p_livreur_id': livreurId});
   }
 
-  /// « Sortir pour livraison » : la commande passe « En cours de livraison »
+  /// « Préparer pour livraison » (start_order_picking) : la commande est prête à
+  /// être attribuée au livreur
+  Future<void> prepareDelivery(String orderId) async {
+    await _db.rpc('start_order_picking', params: {'p_order_id': orderId});
+  }
+
+  /// « Démarrer la livraison » (livreur) : la commande passe « En cours de livraison »
   Future<void> startDelivery(String orderId) async {
     await _db.rpc('start_order_delivery', params: {'p_order_id': orderId});
   }

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/appointment.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -143,6 +146,8 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
         _error = null;
       });
       widget.onPendingCount?.call(items.where((a) => a.status == 'requested').length);
+      // Demandes auxquelles la boutique a répondu : alertes retirées de la barre
+      unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } on PostgrestException catch (e) {
       if (!mounted) return;
       // Table absente : migration 185 pas encore appliquée

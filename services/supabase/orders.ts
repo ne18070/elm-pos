@@ -666,3 +666,22 @@ export async function completeOrderPayment(input: CompletePaymentInput): Promise
     p_amount:   input.amount,
   }));
 }
+
+/** État minimal des commandes d'alertes affichées (nettoyage des notifications traitées) */
+export interface OrderAlertState {
+  id: string;
+  status: string;
+  delivery_type: string | null;
+  delivery_status: string | null;
+  livreur_id: string | null;
+}
+
+export async function getOrderAlertStates(ids: string[]): Promise<OrderAlertState[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from('orders')
+    .select('id, status, delivery_type, delivery_status, livreur_id')
+    .in('id', ids);
+  if (error) throw error;
+  return (data ?? []) as unknown as OrderAlertState[];
+}

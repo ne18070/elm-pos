@@ -1,13 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bike, Check, MapPin, PackageCheck, Truck, UserCheck } from 'lucide-react';
+import { Bike, Check, MapPin, Package, PackageCheck, Truck, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { toUserError } from '@/lib/user-error';
 import { useCan } from '@/hooks/usePermission';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
-import { confirmOrderDelivery } from '@services/supabase/orders';
+import { confirmOrderDelivery, startOrderPicking } from '@services/supabase/orders';
 import { assignLivreur, getLivreurs, startOrderDelivery, type Livreur } from '@services/supabase/livreurs';
 import { isCashOnDelivery } from '@/lib/order-delivery';
 import type { Order } from '@pos-types';
@@ -24,9 +24,9 @@ type Step = { key: string; label: string; done: boolean; current: boolean };
 
 /**
  * Étapes d'une commande à livrer, dans le panneau « Commandes en ligne » :
- * attribuer au livreur, sortir pour livraison, marquer livrée. L'encaissement
- * reste le bouton « Encaisser » du panneau (avant les étapes si payé d'avance,
- * après la sortie si le client paie à la livraison).
+ * préparer pour livraison, attribuer au livreur, démarrer la livraison, marquer
+ * livrée. L'encaissement reste le bouton « Encaisser » du panneau (avant les
+ * étapes si payé d'avance, à la remise si le client paie à la livraison).
  */
 export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const { business, user } = useAuthStore();
@@ -37,7 +37,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
 
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
   const [livreurId, setLivreurId] = useState(order.livreur_id ?? '');
-  const [busy, setBusy] = useState<null | 'assign' | 'out' | 'delivered'>(null);
+  const [busy, setBusy] = useState<null | 'prepare' | 'assign' | 'out' | 'delivered'>(null);
 
   useEffect(() => { setLivreurId(order.livreur_id ?? ''); }, [order.id, order.livreur_id]);
   useEffect(() => {
@@ -48,21 +48,24 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const cod      = isCashOnDelivery(order);
   const paid     = remaining <= 0.01;
   const status   = order.delivery_status;
-  const prepared = status === 'pending' || status === 'picking' || status === 'assigned';
-  const onTheWay = status === 'out_for_delivery';
+  // Préparée (start_order_picking) : on peut attribuer le livreur
+  const toPrepare = status === 'pending';
+  const prepared  = status === 'picking' || status === 'assigned';
+  const onTheWay  = status === 'out_for_delivery';
   const assigned = livreurs.find((l) => l.id === order.livreur_id);
   // Payée d'avance mais pas encore encaissée : on encaisse d'abord (bouton du panneau)
   const waitingPayment = !paid && !cod;
 
   const steps: Step[] = [
     ...(cod ? [] : [{ key: 'pay', label: 'Encaissée', done: paid, current: !paid }]),
+    { key: 'prepare', label: 'Préparée pour livraison', done: !toPrepare, current: !waitingPayment && toPrepare },
     { key: 'assign', label: 'Livreur attribué', done: !!order.livreur_id || onTheWay, current: !waitingPayment && prepared && !order.livreur_id },
-    { key: 'out', label: 'Sortie pour livraison', done: onTheWay, current: !waitingPayment && prepared && !!order.livreur_id },
+    { key: 'out', label: 'En cours de livraison', done: onTheWay, current: !waitingPayment && prepared && !!order.livreur_id },
     ...(cod ? [{ key: 'pay', label: 'Encaissée par le livreur', done: paid, current: onTheWay && !paid }] : []),
     { key: 'delivered', label: 'Livrée', done: status === 'delivered', current: onTheWay && paid },
   ];
 
-  async function run(kind: 'assign' | 'out' | 'delivered', fn: () => Promise<void>, patch: Partial<Order>, message: string) {
+  async function run(kind: 'prepare' | 'assign' | 'out' | 'delivered', fn: () => Promise<void>, patch: Partial<Order>, message: string) {
     setBusy(kind);
     try {
       await fn();
@@ -115,10 +118,25 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
       </ol>
 
       {waitingPayment && (
-        <p className="text-xs text-content-secondary">Encaissez la commande, puis attribuez-la au livreur.</p>
+        <p className="text-xs text-content-secondary">Encaissez la commande, puis préparez-la pour la livraison.</p>
       )}
 
-      {/* Attribuer au livreur (avant la sortie) */}
+      {/* Préparer pour livraison (avant l'attribution) */}
+      {!waitingPayment && toPrepare && canAssign && (
+        <Button
+          className="w-full h-11"
+          loading={busy === 'prepare'}
+          disabled={busy !== null}
+          onClick={() => run('prepare', () => startOrderPicking(order.id),
+            { delivery_status: 'picking' },
+            'Commande préparée : attribuez-la au livreur')}
+        >
+          <Package className="w-4 h-4" />
+          Préparer pour livraison
+        </Button>
+      )}
+
+      {/* Attribuer au livreur (une fois préparée) */}
       {!waitingPayment && prepared && canAssign && (
         <div className="space-y-1.5">
           <label htmlFor={`livreur-${order.id}`} className="text-xs text-content-secondary block">Livreur</label>
@@ -155,19 +173,20 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
         </div>
       )}
 
-      {/* Sortir pour livraison */}
-      {!waitingPayment && prepared && canAssign && (
+      {/* Démarrer la livraison : normalement le livreur (« Mes livraisons ») ; ici
+          pour un livreur sans compte dans l'app */}
+      {!waitingPayment && prepared && !!order.livreur_id && canAssign && (
         <Button
-          variant={order.livreur_id ? 'primary' : 'secondary'}
+          variant="secondary"
           className="w-full h-11"
           loading={busy === 'out'}
           disabled={busy !== null}
           onClick={() => run('out', () => startOrderDelivery(order.id),
             { delivery_status: 'out_for_delivery', out_for_delivery_at: new Date().toISOString() },
-            'Commande sortie pour livraison')}
+            'Livraison démarrée : le client est prévenu')}
         >
           <Bike className="w-4 h-4" />
-          Sortir pour livraison
+          Démarrer la livraison
         </Button>
       )}
 

@@ -38,6 +38,8 @@ dependencies:
   cached_network_image: ^4.1.1
   path_provider: ^2.1.6
   passkeys: ^2.24.2
+  # Espace partenaire : retire de la barre de notifications les alertes de commandes déjà traitées
+  flutter_local_notifications: ^22.3.3
 
 dev_dependencies:
   flutter_test:

@@ -18,6 +18,7 @@ import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
 import 'livreur_home.dart';
 import 'orders_tab.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_drawer.dart';
 import 'partner_login_screen.dart';
 import 'partner_nav.dart';
@@ -531,6 +532,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
     _lifecycle = AppLifecycleListener(onResume: () {
       unawaited(_checkSubscription());
       unawaited(_checkOnboarding());
+      // Alertes traitées entre-temps (web, autre téléphone) : retirées de la barre
+      if (_business != null) unawaited(PartnerAlertCleanup.sweep(_repository));
     });
     _loadBusinesses();
   }

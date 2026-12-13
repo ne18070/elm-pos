@@ -58,7 +58,7 @@ export async function assignLivreur(orderId: string, livreurId: string | null): 
   await q(supabase.rpc('assign_order_livreur', { p_order_id: orderId, p_livreur_id: livreurId }));
 }
 
-/** « Sortir pour livraison » : la commande passe « En cours de livraison » (migration 204). */
+/** « Démarrer la livraison » (livreur) : la commande passe « En cours de livraison » (migration 204). */
 export async function startOrderDelivery(orderId: string): Promise<void> {
   await q(supabase.rpc('start_order_delivery', { p_order_id: orderId }));
 }

@@ -5,13 +5,14 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/push_service.dart';
 import '../utils/format.dart';
+import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
 
 /// Espace d'un compte au rôle « Livreur » (migration 204) : uniquement les
 /// commandes que la boutique lui a attribuées.
-/// Sortir pour livraison → (paiement à la livraison) Encaisser → Livrée.
+/// Démarrer la livraison → (paiement à la livraison) Encaisser → Livrée.
 class LivreurHome extends StatefulWidget {
   const LivreurHome({
     super.key,
@@ -46,11 +47,21 @@ class _LivreurHomeState extends State<LivreurHome> {
   String? _error;
   String? _busyId;
 
+  /// Retour dans l'app : livraisons relues (attribuées ou retirées entre-temps)
+  AppLifecycleListener? _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _load();
     _registerAlerts();
+    _lifecycle = AppLifecycleListener(onResume: () => _load(silent: true, quiet: true));
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
   }
 
   /// Ce téléphone est prévenu quand la boutique lui attribue une commande (migration 205)
@@ -69,7 +80,8 @@ class _LivreurHomeState extends State<LivreurHome> {
     await _registerAlerts();
   }
 
-  Future<void> _load({bool silent = false}) async {
+  /// [quiet] : actualisation en arrière-plan, sans message si le réseau manque
+  Future<void> _load({bool silent = false, bool quiet = false}) async {
     if (!silent) {
       setState(() {
         _loading = true;
@@ -83,8 +95,10 @@ class _LivreurHomeState extends State<LivreurHome> {
         _orders = orders;
         _error = null;
       });
+      // Alertes « Commande attribuée » déjà démarrées, livrées ou retirées
+      unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || quiet) return;
       if (silent) {
         showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
       } else {
@@ -311,7 +325,7 @@ class _DeliveryCard extends StatelessWidget {
       action = FilledButton.icon(
         onPressed: busy ? null : onStart,
         icon: const Icon(Icons.delivery_dining_outlined),
-        label: const Text('Sortir pour livraison'),
+        label: const Text('Démarrer la livraison'),
       );
     } else if (!paid) {
       action = FilledButton.icon(

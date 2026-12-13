@@ -261,11 +261,14 @@ class PartnerOrder {
 
   bool get isDelivery => deliveryType == 'delivery';
 
-  /// Paiement à la livraison : la première étape est « Sortir pour livraison »,
+  /// Paiement à la livraison : la première étape est « Préparer pour livraison »,
   /// le livreur encaisse à la remise (migration 204)
   bool get isCashOnDelivery => isDelivery && status == 'pending' && requestedPaymentMethod == 'cash';
 
-  /// Encore en boutique (préparation ou attribuée), pas encore sortie
+  /// À préparer : première étape en boutique, avant d'attribuer le livreur
+  bool get isToPrepare => isDelivery && !isCancelled && deliveryStatus == 'pending';
+
+  /// Encore en boutique (préparation ou attribuée), pas encore partie
   bool get isAwaitingDeparture =>
       isDelivery && !isCancelled && const {'pending', 'picking', 'assigned'}.contains(deliveryStatus);
   bool get isOutForDelivery => deliveryStatus == 'out_for_delivery';

@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
 import { isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
+import { closeOrderAlert } from '@/lib/alert-cleanup';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
 
 interface OrderDetailProps {
@@ -86,10 +87,10 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   const toCollect        = partial || onlineToCollect;
   const statusBadge      = orderStatusBadge(order);
   const deliveryBadge    = deliveryStatusBadge(order);
-  // Commande à livrer : étapes Attribuer → Sortir → Livrée (OrderDeliverySteps)
+  // Commande à livrer : étapes Préparer → Attribuer → En route → Livrée (OrderDeliverySteps)
   const showDelivery     = isDeliveryOrder(order) && !!order.source && ['boutique', 'whatsapp', 'public'].includes(order.source) && order.delivery_status !== 'delivered';
-  // Paiement à la livraison : tant que la commande n'est pas sortie, la première
-  // étape est « Sortir pour livraison » — « Encaisser » passe au second plan.
+  // Paiement à la livraison : tant que la commande n'est pas partie, la première
+  // étape est « Préparer pour livraison » — « Encaisser » passe au second plan.
   const codBeforeDeparture = isCashOnDelivery(order) && order.delivery_status !== 'out_for_delivery';
   // Le caissier (staff) peut modifier une commande tant qu'aucun paiement n'a
   // été encaissé — le RPC update_pending_order refuse dès qu'un acompte existe.
@@ -233,6 +234,8 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
 
   useEffect(() => {
     setInvoiceLink('');
+    // Commande ouverte : son alerte « Nouvelle commande » est vue
+    void closeOrderAlert(order.id);
   }, [order.id]);
 
   // Le panneau détail n'est jamais remonté quand on change de commande

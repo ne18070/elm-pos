@@ -20,7 +20,7 @@ const ROLES = [
   { value: 'staff',   label: 'Caissier',       desc: 'Accès à la caisse uniquement' },
   { value: 'manager', label: 'Manager',         desc: 'Accès opérationnel complet, sans données financières sensibles' },
   { value: 'admin',   label: 'Administrateur',  desc: 'Accès complet sauf gestion propriétaire' },
-  { value: 'livreur', label: 'Livreur',         desc: 'Voit seulement les commandes qui lui sont attribuées : sortie, encaissement à la livraison, livrée' },
+  { value: 'livreur', label: 'Livreur',         desc: 'Voit seulement les commandes qui lui sont attribuées : démarrer la livraison, encaisser à la livraison, livrée' },
 ];
 
 function generatePassword(): string {
