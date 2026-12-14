@@ -20,7 +20,7 @@ import { useCan } from '@/hooks/usePermission';
 import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
-import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { getMoneyReceived, getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
 import { OrderDeliveryFee } from './OrderDeliveryFee';
 import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
@@ -327,7 +327,15 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   }
 
   async function handleCancel() {
-    if (!(await confirmAsync('Annuler cette commande ?\n\nLe stock sera restauré et le coupon éventuellement appliqué sera annulé.'))) return;
+    // La caisse (migration 222) et la comptabilité comptent cet argent comme rendu
+    const received = getMoneyReceived(order);
+    const giveBack = received > 0
+      ? `Rendez au client les ${fmt(received)} déjà versés : la caisse et la comptabilité les comptent comme rendus.\n\n`
+      : '';
+    if (!(await confirmAsync(
+      `Annuler cette commande ?\n\n${giveBack}Le stock sera restauré et le coupon éventuellement appliqué sera annulé.`,
+      { confirmLabel: 'Annuler la commande' },
+    ))) return;
     try {
       await cancelOrder(order.id);
       logAction({

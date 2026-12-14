@@ -1,44 +1,15 @@
 import { supabase } from './client';
 import { fetchAllRows } from './fetch-all';
 import type { Json } from './database.types';
+import {
+  absorbRoundingGap, acctName, buildOrderEntries, round2,
+  type AccountingOrder, type AccountingPayment, type AccountingRefund, type DraftLine, type EntryDraft,
+} from '../../domain/order-accounting.service';
 
 const db  = supabase.from.bind(supabase);
 const rpc = supabase.rpc.bind(supabase);
 
 // --- Helpers ----------------------------------------------------------------
-
-/** Arrondi comptable à 2 décimales, sans artefact flottant. */
-const round2 = (n: number) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
-
-/**
- * Libellé canonique par code de compte. `get_trial_balance` regroupe par
- * (code, nom) : deux libellés différents pour le même code (« Caisse » vs
- * « Caisse / Mobile », « Banques – comptes courants » vs « Banque / Carte »)
- * scindent le compte en deux lignes et faussent le bilan (getBalance() ne lit
- * que la 1re). Toute écriture générée doit passer par ACCT_NAME.
- */
-const ACCT_NAME: Record<string, string> = {
-  '101':  'Capital social',
-  '161':  'Emprunts',
-  '31':   'Marchandises',
-  '401':  'Fournisseurs',
-  '411':  'Clients',
-  '419':  'Clients – avances et acomptes reçus',
-  '4441': 'TVA facturée (collectée)',
-  '4451': 'TVA récupérable sur achats',
-  '521':  'Banques – comptes courants',
-  '531':  'Chèques postaux',
-  '571':  'Caisse',
-  '576':  'Mobile Money',
-  '601':  'Achats de marchandises',
-  '603':  'Variations des stocks de marchandises',
-  '701':  'Ventes de marchandises',
-  '706':  'Prestations de services',
-  '7061': 'Honoraires',
-  '7065': 'Prestations de services',
-  '7091': 'RRR accordés sur ventes',
-};
-const acctName = (code: string, fallback = ''): string => ACCT_NAME[code] ?? fallback;
 
 /** id de l'utilisateur courant (pour journal_entries.created_by). */
 async function _currentUserId(): Promise<string | null> {
@@ -48,28 +19,6 @@ async function _currentUserId(): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-type _AnyLine = { account_code: string; account_name: string; debit: number; credit: number };
-
-/**
- * Absorbe un écart d'ARRONDI (≤ 0,05) dans la plus grosse ligne pour garantir
- * Σ débit = Σ crédit au centime. Au-delà, l'écart est une vraie anomalie : on
- * ne touche à rien et l'appelant rejette l'écriture. Renvoie l'écart résiduel.
- */
-function _absorbRoundingGap(lines: _AnyLine[]): number {
-  const d = round2(lines.reduce((s, l) => s + (Number(l.debit)  || 0), 0));
-  const c = round2(lines.reduce((s, l) => s + (Number(l.credit) || 0), 0));
-  const gap = round2(d - c);
-  if (gap === 0 || Math.abs(gap) > 0.05) return gap;
-  // gap > 0 : trop de débit → on augmente un crédit (ou on réduit un débit).
-  const side: 'debit' | 'credit' = gap > 0 ? 'credit' : 'debit';
-  let target = lines.filter((l) => l[side] > 0).sort((a, b) => b[side] - a[side])[0];
-  if (!target) { target = lines.filter((l) => (gap > 0 ? l.debit : l.credit) > 0).sort((a, b) => b[gap > 0 ? 'debit' : 'credit'] - a[gap > 0 ? 'debit' : 'credit'])[0]; }
-  if (!target) return gap;
-  if (side === 'credit') target.credit = round2(target.credit + Math.abs(gap));
-  else                   target.debit  = round2(target.debit  + Math.abs(gap));
-  return 0;
 }
 
 /** Code d'erreur PostgreSQL « unique_violation ». */
@@ -86,9 +35,9 @@ const _errCode = (e: unknown): string | undefined => (e as { code?: string } | n
  */
 async function _insertBalancedEntry(
   entry: Record<string, unknown>,
-  lines: _AnyLine[],
+  lines: DraftLine[],
 ): Promise<boolean> {
-  _absorbRoundingGap(lines);
+  absorbRoundingGap(lines);
   const d = round2(lines.reduce((s, l) => s + (Number(l.debit)  || 0), 0));
   const c = round2(lines.reduce((s, l) => s + (Number(l.credit) || 0), 0));
   if (lines.length < 2 || Math.abs(d - c) > 0.01) {
@@ -440,26 +389,7 @@ export async function deleteJournalEntries(businessId: string, ids: string[]): P
 
 // --- Synchronisation depuis les ventes/achats --------------------------------
 
-interface _OrderRow {
-  id: string; created_at: string; updated_at: string;
-  status: string; subtotal: number; tax_amount: number;
-  discount_amount: number; delivery_fee: number; total: number; order_channel: string;
-}
-interface _PayRow { order_id: string; method: string; amount: number; }
 interface _LineInput { entry_id: string; account_code: string; account_name: string; debit: number; credit: number; }
-
-function _payMethodToAccount(method: string): { code: string; name: string } {
-  switch (method) {
-    case 'card':         return { code: '521', name: 'Banques – comptes courants' };
-    case 'mobile_money': return { code: '576', name: 'Mobile Money' };
-    case 'room_charge':  return { code: '411', name: 'Clients' };
-    // Rachat de points fidélité : rien n'est encaissé — la part réglée en
-    // points est une remise consentie par le commerce (RRR sur ventes), pas
-    // de la trésorerie. La débiter en 571 gonflait la caisse d'autant.
-    case 'loyalty':      return { code: '7091', name: 'RRR accordés sur ventes' };
-    default:             return { code: '571', name: 'Caisse' };
-  }
-}
 
 // Pagination au-delà du plafond PostgREST de 1000 lignes : voir fetch-all.ts.
 const _fetchAllRows = fetchAllRows;
@@ -467,17 +397,17 @@ type _Rows<T> = PromiseLike<{ data: T[] | null; error: { message: string } | nul
 
 /** Découpe un .in(column, ids) en lots — une liste de plusieurs milliers
  *  d'UUID dans une seule requête risque de dépasser la longueur d'URL max
- *  acceptée par PostgREST/le proxy en amont. */
+ *  acceptée par PostgREST/le proxy en amont. Chaque lot est paginé : il peut
+ *  rendre plus de lignes que d'ids (.order('id') obligatoire, voir fetch-all.ts). */
 async function _fetchInBatches<T>(
   ids: string[],
   batchSize: number,
-  build: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  build: (batch: string[], from: number, to: number) => _Rows<T>,
 ): Promise<T[]> {
   const all: T[] = [];
   for (let i = 0; i < ids.length; i += batchSize) {
-    const { data, error } = await build(ids.slice(i, i + batchSize));
-    if (error) throw new Error(error.message);
-    all.push(...(data ?? []));
+    const batch = ids.slice(i, i + batchSize);
+    all.push(...await _fetchAllRows<T>((from, to) => build(batch, from, to)));
   }
   return all;
 }
@@ -511,6 +441,24 @@ async function _insertJournalLinesByEntry(lines: _LineInput[], size = 1000): Pro
   await flush();
 }
 
+/** Insère des écritures et leurs lignes ; celles qu'une autre session vient de créer
+ *  sont sautées, lignes comprises. Renvoie le nombre réellement créé. */
+async function _insertDrafts(businessId: string, drafts: EntryDraft[]): Promise<number> {
+  const entryIds = await _insertEntriesTolerant(
+    businessId,
+    drafts.map(({ lines: _lines, ...entry }) => ({ business_id: businessId, ...entry })),
+  );
+  await _insertJournalLinesByEntry(drafts.flatMap((d) => {
+    const entryId = entryIds.get(d.source_id);
+    return entryId ? d.lines.map((l) => ({ ...l, entry_id: entryId })) : [];
+  }));
+  return entryIds.size;
+}
+
+/** Marge de l'horloge et de la durée d'une synchro, pour reconnaître les commandes
+ *  modifiées depuis leur écriture. */
+const _SYNC_MARGIN_MS = 60 * 60 * 1000;
+
 export async function syncAccounting(businessId: string): Promise<number> {
   // Purge des écritures orphelines (insérées puis échouées sur leurs lignes lors
   // d'une synchro précédente) — sinon elles restent « déjà synchronisées » à
@@ -519,28 +467,35 @@ export async function syncAccounting(businessId: string): Promise<number> {
     await rpc('delete_orphan_journal_entries' as never, { p_business_id: businessId, p_source: null } as never);
   } catch { /* rôle insuffisant ou RPC absente — non bloquant */ }
 
-  // Collect already-synced IDs to avoid duplicates — paginé (voir _fetchAllRows).
+  // Écritures déjà faites — paginé (voir _fetchAllRows).
   // .order('id') OBLIGATOIRE : sans tri explicite, une requête .range() paginée
   // renvoie les lignes dans un ordre non garanti d'une page à l'autre → des
   // source_id sautés → commandes ré-insérées → doublon je_biz_source_uidx.
-  const existing = await _fetchAllRows<{ source_id: string | null }>((from, to) =>
+  const existing = await _fetchAllRows<{ id: string; source: string; source_id: string | null; created_at: string }>((from, to) =>
     db('journal_entries')
-      .select('source_id')
+      .select('id, source, source_id, created_at')
       .eq('business_id', businessId)
       .in('source', ['order', 'refund'])
       .order('id', { ascending: true })
-      .range(from, to),
+      .range(from, to) as unknown as _Rows<{ id: string; source: string; source_id: string | null; created_at: string }>,
   );
-  const synced = new Set(existing.map((e) => e.source_id));
+  // source 'order' : source_id = commande (la vente) ou paiement (reçu après la vente)
+  const orderEntries  = new Map<string, { id: string; created_at: string }>();
+  const refundEntries = new Set<string>();
+  for (const e of existing) {
+    if (!e.source_id) continue;
+    if (e.source === 'refund') refundEntries.add(e.source_id);
+    else orderEntries.set(e.source_id, e);
+  }
 
   // Fetch all relevant orders — paginé, sinon plafonné à 1000 lignes par
   // PostgREST au-delà desquelles syncAccounting croirait avoir tout traité.
-  const orderList = await _fetchAllRows<_OrderRow>((from, to) =>
+  const orderList = await _fetchAllRows<AccountingOrder & { amount_paid: number }>((from, to) =>
     supabase
       .from('orders')
-      .select('id, created_at, updated_at, status, subtotal, tax_amount, discount_amount, delivery_fee, total, order_channel')
+      .select('id, created_at, updated_at, status, subtotal, tax_amount, discount_amount, delivery_fee, total, order_channel, amount_paid')
       .eq('business_id', businessId)
-      .in('status', ['paid', 'pending', 'refunded'])
+      .in('status', ['paid', 'pending', 'refunded', 'cancelled'])
       // tri sur (created_at, id) : created_at seul n'est pas unique → avec
       // .range() paginé, une commande à cheval sur une frontière de page peut
       // ressortir deux fois et provoquer un doublon je_biz_source_uidx.
@@ -548,122 +503,80 @@ export async function syncAccounting(businessId: string): Promise<number> {
       .order('id', { ascending: true })
       .range(from, to),
   );
-  // Dédoublonnage défensif : une seule écriture par commande.
-  const seenOrder = new Set<string>();
-  const unsynced = orderList.filter((o) => !synced.has(o.id) && !seenOrder.has(o.id) && seenOrder.add(o.id));
+  // Commandes à (re)lire : vente ou remboursement sans écriture, et ventes déjà
+  // comptabilisées qui ont pu recevoir un paiement depuis (un paiement qui solde la
+  // commande met à jour updated_at ; un acompte la laisse en attente).
+  const seenOrder = new Set<string>();   // dédoublonnage défensif
+  const toBook = orderList.filter((o) => {
+    if (seenOrder.has(o.id)) return false;
+    seenOrder.add(o.id);
+    const sale = orderEntries.get(o.id);
+    // Annulée : seulement si le journal la contient (vente, ou acompte seul)
+    if (o.status === 'cancelled') return !refundEntries.has(o.id) && (!!sale || Number(o.amount_paid) > 0);
+    if (!sale || (o.status === 'refunded' && !refundEntries.has(o.id))) return true;
+    return Number(o.amount_paid) > 0
+      && (o.status === 'pending' || Date.parse(o.updated_at) > Date.parse(sale.created_at) - _SYNC_MARGIN_MS);
+  });
 
-  // Batch-fetch payments for unsynced orders — par lots de 500 id pour ne pas
-  // dépasser la longueur d'URL max d'une clause .in() sur un historique de
-  // plusieurs milliers de commandes.
-  const ids = unsynced.map((o) => o.id);
-  const allPayments = await _fetchInBatches<_PayRow>(ids, 500, (batch) =>
-    supabase.from('payments').select('order_id, method, amount').in('order_id', batch),
+  const ids = toBook.map((o) => o.id);
+  const payments = await _fetchInBatches<AccountingPayment>(ids, 500, (batch, from, to) =>
+    supabase.from('payments').select('id, order_id, method, amount, paid_at').in('order_id', batch)
+      .order('id', { ascending: true }).range(from, to) as unknown as _Rows<AccountingPayment>,
+  );
+  const refunds = await _fetchInBatches<AccountingRefund>(
+    toBook.filter((o) => o.status === 'refunded').map((o) => o.id), 500, (batch, from, to) =>
+      supabase.from('refunds').select('order_id, amount, refunded_at').in('order_id', batch)
+        .order('id', { ascending: true }).range(from, to) as unknown as _Rows<AccountingRefund>,
   );
 
-  const payMap: Record<string, _PayRow[]> = {};
-  for (const p of allPayments) {
-    (payMap[p.order_id] ??= []).push(p);
+  // Ce que les ventes déjà comptabilisées laissent à encaisser (411) ou à rendre (419)
+  const sales = new Map<string, { receivable: number; advance: number }>();
+  const orderByEntry = new Map<string, string>();
+  const cancelledIds = new Set(toBook.filter((o) => o.status === 'cancelled').map((o) => o.id));
+  for (const id of ids) {
+    const sale = orderEntries.get(id);
+    if (!sale || cancelledIds.has(id)) continue;
+    orderByEntry.set(sale.id, id);
+    sales.set(id, { receivable: 0, advance: 0 });
   }
-
-  // Remboursements réels par commande — l'extourne se fait AU PRORATA du
-  // montant effectivement remboursé (refunds.amount), jamais à 100 % d'office.
-  const allRefunds = await _fetchInBatches<{ order_id: string; amount: number }>(ids, 500, (batch) =>
-    supabase.from('refunds').select('order_id, amount').in('order_id', batch),
+  const openLines = await _fetchInBatches<_LineInput>([...orderByEntry.keys()], 500, (batch, from, to) =>
+    db('journal_lines').select('entry_id, account_code, account_name, debit, credit')
+      .in('entry_id', batch).in('account_code', ['411', '419'])
+      .order('id', { ascending: true }).range(from, to) as unknown as _Rows<_LineInput>,
   );
-  const refundMap: Record<string, number> = {};
-  for (const r of allRefunds) refundMap[r.order_id] = round2((refundMap[r.order_id] ?? 0) + Number(r.amount || 0));
-
-  // ── Orders ──────────────────────────────────────────────────────────────────
-  // On construit chaque écriture + ses lignes AVANT toute insertion et on rejette
-  // les écritures déséquilibrées ; l'insertion (_insertEntriesTolerant) avale les
-  // violations d'unicité → deux « Synchroniser » concurrents ne produisent ni
-  // erreur dure ni lignes en double.
-  type _PendingLine = { account_code: string; account_name: string; debit: number; credit: number };
-  const built: { sourceId: string; entry: Record<string, unknown>; lines: _PendingLine[] }[] = [];
-
-  for (const o of unsynced) {
-    const isRefund = o.status === 'refunded';
-    const isRS     = o.order_channel === 'room_service';
-    const ref      = '#' + o.id.slice(0, 8).toUpperCase();
-    const sub      = round2(Number(o.subtotal)  || 0);   // brut HT, AVANT remise
-    const tax      = round2(Number(o.tax_amount) || 0);
-    const disc     = round2(Number(o.discount_amount) || 0);
-    const tot      = round2(Number(o.total) || 0);
-    // Frais de livraison facturés au client, compris dans total (migration 212)
-    const fee      = round2(Number(o.delivery_fee) || 0);
-    // TVA « en dedans » ? total ≈ sub - remise (sinon total ≈ sub - remise + TVA)
-    const goods        = round2(tot - fee);
-    const taxInclusive = tax > 0 && Math.abs((sub - disc) - goods) < Math.abs((sub - disc + tax) - goods);
-    const rev      = round2(taxInclusive ? sub - tax : sub);  // produit HT à comptabiliser
-    const revCode  = isRS ? '706' : '701';
-    const revName  = acctName(revCode, isRS ? 'Prestations de services' : 'Ventes de marchandises');
-
-    const pays = (payMap[o.id] ?? []).filter((p) => p.method !== 'free' && Number(p.amount) > 0);
-    const paid = round2(pays.reduce((s, p) => s + (Number(p.amount) || 0), 0));
-
-    const lines: _PendingLine[] = [];
-
-    if (!isRefund) {
-      for (const p of pays) {
-        const acc = _payMethodToAccount(p.method);
-        lines.push({ account_code: acc.code, account_name: acctName(acc.code, acc.name), debit: round2(Number(p.amount)), credit: 0 });
-      }
-      const due = round2(tot - paid);
-      // Solde non encaissé (acompte / vente à crédit) → créance client, JAMAIS de la caisse
-      if (due > 0.01)  lines.push({ account_code: '411', account_name: acctName('411'), debit: due, credit: 0 });
-      // Trop-perçu → dette envers le client
-      if (due < -0.01) lines.push({ account_code: '419', account_name: acctName('419'), debit: 0, credit: -due });
-      if (disc > 0)    lines.push({ account_code: '7091', account_name: acctName('7091'), debit: disc, credit: 0 });
-      if (rev > 0)     lines.push({ account_code: revCode, account_name: revName, debit: 0, credit: rev });
-      if (tax > 0)     lines.push({ account_code: '4441', account_name: acctName('4441'), debit: 0, credit: tax });
-      if (fee > 0)     lines.push({ account_code: '706', account_name: acctName('706'), debit: 0, credit: fee });
-    } else {
-      const refunded = round2(refundMap[o.id] ?? tot);
-      const ratio    = tot > 0 ? Math.min(1, refunded / tot) : 1;
-      const rRev  = round2((taxInclusive ? sub - tax : sub) * ratio);
-      const rTax  = round2(tax  * ratio);
-      const rDisc = round2(disc * ratio);
-      const rFee  = round2(fee  * ratio);
-      if (rRev > 0)  lines.push({ account_code: '701', account_name: acctName('701'), debit: rRev, credit: 0 });
-      if (rTax > 0)  lines.push({ account_code: '4441', account_name: acctName('4441'), debit: rTax, credit: 0 });
-      if (rFee > 0)  lines.push({ account_code: '706', account_name: acctName('706'), debit: rFee, credit: 0 });
-      if (rDisc > 0) lines.push({ account_code: '7091', account_name: acctName('7091'), debit: 0, credit: rDisc });
-      if (refunded > 0) lines.push({ account_code: '571', account_name: acctName('571'), debit: 0, credit: refunded });
-    }
-
-    _absorbRoundingGap(lines);
-    const d = round2(lines.reduce((s, l) => s + l.debit, 0));
-    const c = round2(lines.reduce((s, l) => s + l.credit, 0));
-    if (lines.length < 2 || Math.abs(d - c) > 0.01) {
-      console.warn(`[compta] écriture ${ref} ignorée — déséquilibre D ${d} ≠ C ${c}`);
-      continue;
-    }
-
-    built.push({
-      sourceId: o.id,
-      entry: {
-        business_id: businessId,
-        entry_date:  (isRefund ? o.updated_at : o.created_at).slice(0, 10),
-        reference:   ref,
-        description: isRefund ? `Remboursement ${ref}` : `${isRS ? 'Room Service' : 'Vente'} ${ref}`,
-        source:      isRefund ? 'refund' : 'order',
-        source_id:   o.id,
-      },
-      lines,
-    });
+  for (const l of openLines) {
+    const sale = sales.get(orderByEntry.get(l.entry_id) ?? '');
+    if (!sale) continue;
+    if (l.account_code === '411') sale.receivable = round2(sale.receivable + Number(l.debit) - Number(l.credit));
+    else                          sale.advance    = round2(sale.advance + Number(l.credit) - Number(l.debit));
   }
 
-  const entryIdBySourceId = await _insertEntriesTolerant(businessId, built.map((b) => b.entry));
-
-  const allLines: _LineInput[] = [];
-  for (const b of built) {
-    const entryId = entryIdBySourceId.get(b.sourceId);
-    if (!entryId) continue; // écriture absente (course concurrente) → pas de lignes orphelines
-    for (const l of b.lines) allLines.push({ ...l, entry_id: entryId });
+  // Commandes annulées : toutes les lignes de leur vente et de leurs paiements, à inverser
+  const cancelled = new Map<string, DraftLine[]>();
+  const cancelledByEntry = new Map<string, string>();
+  const linkCancelled = (sourceId: string, orderId: string) => {
+    const entry = orderEntries.get(sourceId);
+    if (entry && cancelledIds.has(orderId)) cancelledByEntry.set(entry.id, orderId);
+  };
+  for (const id of cancelledIds) linkCancelled(id, id);
+  for (const p of payments) linkCancelled(p.id, p.order_id);
+  const cancelledLines = await _fetchInBatches<_LineInput>([...cancelledByEntry.keys()], 500, (batch, from, to) =>
+    db('journal_lines').select('entry_id, account_code, account_name, debit, credit')
+      .in('entry_id', batch).order('id', { ascending: true }).range(from, to) as unknown as _Rows<_LineInput>,
+  );
+  for (const { entry_id, ...line } of cancelledLines) {
+    const orderId = cancelledByEntry.get(entry_id);
+    if (orderId) cancelled.set(orderId, [...(cancelled.get(orderId) ?? []), line]);
   }
-  await _insertJournalLinesByEntry(allLines, 1000);
 
-  let count = built.filter((b) => entryIdBySourceId.has(b.sourceId)).length;
+  // ── Ventes, paiements, remboursements et annulations ─────────────────────────────────────
+  const drafts = buildOrderEntries(toBook, payments, refunds, {
+    sales, payments: orderEntries, refunds: refundEntries, cancelled,
+  });
+  // La vente en DERNIER : si la synchro s'interrompt avant elle, la commande est reprise
+  // en entier la fois suivante. L'inverse laisserait un paiement jamais comptabilisé.
+  let count = 0;
+  for (const list of [drafts.payments, drafts.refunds, drafts.sales]) count += await _insertDrafts(businessId, list);
 
   // ── Stock purchases (achats) ─────────────────────────────────────────────
   const syncedStock = await _fetchAllRows<{ source_id: string | null }>((from, to) =>

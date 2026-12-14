@@ -1133,6 +1133,7 @@ export type Database = {
           business_id: string
           closed_at: string | null
           closed_by: string | null
+          deposits_cash: number | null
           difference: number | null
           expected_cash: number | null
           id: string
@@ -1142,6 +1143,7 @@ export type Database = {
           opened_at: string
           opened_by: string | null
           opening_amount: number
+          returned_cash: number | null
           status: string
           total_card: number | null
           total_cash: number | null
@@ -1155,6 +1157,7 @@ export type Database = {
           business_id: string
           closed_at?: string | null
           closed_by?: string | null
+          deposits_cash?: number | null
           difference?: number | null
           expected_cash?: number | null
           id?: string
@@ -1164,6 +1167,7 @@ export type Database = {
           opened_at?: string
           opened_by?: string | null
           opening_amount?: number
+          returned_cash?: number | null
           status?: string
           total_card?: number | null
           total_cash?: number | null
@@ -1177,6 +1181,7 @@ export type Database = {
           business_id?: string
           closed_at?: string | null
           closed_by?: string | null
+          deposits_cash?: number | null
           difference?: number | null
           expected_cash?: number | null
           id?: string
@@ -1186,6 +1191,7 @@ export type Database = {
           opened_at?: string
           opened_by?: string | null
           opening_amount?: number
+          returned_cash?: number | null
           status?: string
           total_card?: number | null
           total_cash?: number | null
@@ -3759,6 +3765,7 @@ export type Database = {
           amount_paid: number
           balance_due: number
           business_id: string
+          cancelled_at: string | null
           cashier_id: string | null
           coupon_code: string | null
           coupon_codes: Json
@@ -3813,6 +3820,7 @@ export type Database = {
         Insert: {
           amount_paid?: number
           business_id: string
+          cancelled_at?: string | null
           cashier_id?: string | null
           coupon_code?: string | null
           coupon_codes?: Json
@@ -3867,6 +3875,7 @@ export type Database = {
         Update: {
           amount_paid?: number
           business_id?: string
+          cancelled_at?: string | null
           cashier_id?: string | null
           coupon_code?: string | null
           coupon_codes?: Json

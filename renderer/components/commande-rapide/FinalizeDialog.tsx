@@ -1,11 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Banknote, CreditCard, Loader2, Smartphone } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { formatCurrency } from '@/lib/utils';
 
 export type FinalizeMode = 'bl' | 'cash' | 'acompte';
+export type DepositMethod = 'cash' | 'card' | 'mobile_money';
 
 export interface FinalizePayload {
   mode: FinalizeMode;
@@ -13,6 +14,8 @@ export interface FinalizePayload {
   customerPhone: string;
   /** cash : montant reçu · acompte : montant versé · bl : 0 */
   amount: number;
+  /** Mode de l'acompte : seules les espèces entrent dans la caisse */
+  method: DepositMethod;
 }
 
 interface Props {
@@ -33,6 +36,12 @@ const TITLES: Record<FinalizeMode, string> = {
   acompte: 'Enregistrer un acompte',
 };
 
+const DEPOSIT_METHODS = [
+  { id: 'cash',         label: 'Espèces',      icon: Banknote },
+  { id: 'card',         label: 'Carte',        icon: CreditCard },
+  { id: 'mobile_money', label: 'Mobile Money', icon: Smartphone },
+] as const;
+
 const num = (v: string) => {
   const n = parseFloat(v.replace(',', '.'));
   return Number.isFinite(n) ? n : 0;
@@ -44,6 +53,7 @@ export function FinalizeDialog({
   const [name, setName] = useState(defaultName);
   const [phone, setPhone] = useState(defaultPhone);
   const [amountStr, setAmountStr] = useState('');
+  const [method, setMethod] = useState<DepositMethod>('cash');
   const fmt = (n: number) => formatCurrency(n, currency);
 
   const amount = num(amountStr);
@@ -69,7 +79,7 @@ export function FinalizeDialog({
             Annuler
           </button>
           <button
-            onClick={() => onConfirm({ mode, customerName: name.trim(), customerPhone: phone.trim(), amount })}
+            onClick={() => onConfirm({ mode, customerName: name.trim(), customerPhone: phone.trim(), method, amount })}
             disabled={disabled}
             className="btn-primary flex-1 h-10 flex items-center justify-center gap-2 disabled:opacity-40"
           >
@@ -114,6 +124,30 @@ export function FinalizeDialog({
                 <span className="font-bold tabular-nums">{fmt(change)}</span>
               </div>
             )}
+          </div>
+        )}
+
+        {mode === 'acompte' && (
+          <div>
+            <p className="label">Mode de paiement de l&apos;acompte</p>
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Mode de paiement de l'acompte">
+              {DEPOSIT_METHODS.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={method === id}
+                  onClick={() => setMethod(id)}
+                  className={`flex flex-col items-center justify-center gap-1 min-h-[56px] rounded-xl border text-xs font-medium transition-colors ${
+                    method === id
+                      ? 'border-brand-500 bg-badge-brand text-content-brand'
+                      : 'border-surface-border text-content-secondary hover:text-content-primary'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" aria-hidden />
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 

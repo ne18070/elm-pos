@@ -199,9 +199,12 @@ export function buildOrderDbPayload(payload: CreateOrderPayload): Record<string,
     },
     // Règlement multi-modes (fidélité + espèces) : create_order insère alors
     // une ligne par mode. On ne l'émet qu'à partir de 2 lignes, ou dès qu'un
-    // rachat de points est en jeu (la ligne 'loyalty' doit exister sur la vente).
+    // rachat de points est en jeu (la ligne 'loyalty' doit exister sur la vente),
+    // ou pour un acompte : `payment` ('partial') dit seulement que la commande reste
+    // en attente, le mode réel (espèces, carte, mobile money) est dans la ligne.
     ...(payload.payments &&
-        (payload.payments.length > 1 || (payload.loyaltyRedeem != null && payload.payments.length > 0))
+        (payload.payments.length > 1
+          || ((payload.loyaltyRedeem != null || payload.paymentMethod === 'partial') && payload.payments.length > 0))
       ? { payments: payload.payments }
       : {}),
     loyalty_redeem: payload.loyaltyRedeem ?? null,

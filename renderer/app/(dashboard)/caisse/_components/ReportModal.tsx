@@ -97,7 +97,9 @@ export function ReportModal({ data, onClose }: { data: ReportData; onClose: () =
 
             <div className="border-t border-dashed border-gray-200 pt-1 pb-1 space-y-0.5">
               <RRow label="Fond initial"      value={fmt(data.openingAmount)} />
-              <RRow label="+ Espèces reçues"  value={fmt(data.totalCash)} />
+              <RRow label="+ Ventes espèces"  value={fmt(data.totalCash)} />
+              {data.depositsCash > 0 && <RRow label="+ Acomptes et soldes" value={`+${fmt(data.depositsCash)}`} />}
+              {data.returnedCash > 0 && <RRow label="- Rendu (annulations)" value={`-${fmt(data.returnedCash)}`} />}
               {data.totalRefunds > 0 && <RRow label="- Remboursements" value={fmt(data.totalRefunds)} />}
               {data.livreurCollected > 0 && <RRow label="- Encaissé par livreurs" value={`-${fmt(data.livreurCollected)}`} />}
               {data.livreurRemitted > 0 && <RRow label="+ Remis par livreurs" value={`+${fmt(data.livreurRemitted)}`} />}

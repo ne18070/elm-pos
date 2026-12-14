@@ -341,7 +341,7 @@ export default function CommandeRapidePage() {
         discount_amount: totals.couponDiscount,
         customer_name: customerName,
         customer_phone: customerPhone,
-        payments: paidNow > 0 ? [{ amount: paidNow, method: p.mode === 'cash' ? 'cash' : 'partial' }] : [],
+        payments: paidNow > 0 ? [{ amount: paidNow, method: p.mode === 'acompte' ? p.method : 'cash' }] : [],
         cashier: order.cashier ?? (user ? { full_name: user.full_name } : undefined),
       } as unknown as Order;
     },
@@ -366,6 +366,8 @@ export default function CommandeRapidePage() {
       const t = computeQuickTotals(lines, coupons);
       const items = lines.filter((l) => l.qty > 0).map(toOrderItem);
       const paymentMethod: PaymentMethod = p.mode === 'cash' ? 'cash' : 'partial';
+      // Acompte : « partial » garde la commande en attente, la ligne porte le mode réel
+      const payments = p.mode === 'acompte' ? [{ method: p.method, amount: p.amount }] : undefined;
       const paymentAmount = p.mode === 'bl' ? 0 : p.mode === 'acompte' ? p.amount : t.net;
       const clientOrderId = (clientOrderIdRef.current ??= generateId());
       const cart = { items, coupons, discount_amount: 0, notes };
@@ -402,6 +404,7 @@ export default function CommandeRapidePage() {
           cart,
           payment_method: paymentMethod,
           payment_amount: paymentAmount,
+          payments,
           tax_rate: 0,
           tax_inclusive: false,
           coupons,
@@ -444,6 +447,7 @@ export default function CommandeRapidePage() {
           cart,
           paymentMethod,
           paymentAmount,
+          payments,
           taxRate: 0,
           taxInclusive: false,
           notes,

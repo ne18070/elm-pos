@@ -19,6 +19,13 @@ export function getPaidAmount(order: Order): number {
   return (order.payments ?? []).reduce((s, p) => s + p.amount, 0);
 }
 
+/** Argent versé par le client : ni points fidélité, ni report sur la chambre. */
+export function getMoneyReceived(order: Order): number {
+  return (order.payments ?? [])
+    .filter((p) => !['loyalty', 'room_charge', 'free'].includes(p.method))
+    .reduce((s, p) => s + p.amount, 0);
+}
+
 export function getRemainingAmount(order: Order): number {
   return Math.max(0, order.total - getPaidAmount(order));
 }

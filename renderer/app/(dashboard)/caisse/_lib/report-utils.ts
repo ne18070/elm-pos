@@ -20,6 +20,8 @@ export interface ReportData {
   totalRefunds:  number;
   livreurCollected: number;
   livreurRemitted:  number;
+  depositsCash:  number;
+  returnedCash:  number;
   expectedCash:  number;
   actualCash?:   number | null;
   difference?:   number | null;
@@ -41,7 +43,9 @@ export function buildReportData(
   const refunds = isZ ? (session.total_refunds ?? 0) : (summary?.total_refunds ?? 0);
   const collected = (isZ ? session.livreur_collected : summary?.livreur_collected) ?? 0;
   const remitted  = (isZ ? session.livreur_remitted  : summary?.livreur_remitted)  ?? 0;
-  const expected  = session.opening_amount + cash - refunds - collected + remitted;
+  const deposits  = (isZ ? session.deposits_cash : summary?.deposits_cash) ?? 0;
+  const returned  = (isZ ? session.returned_cash : summary?.returned_cash) ?? 0;
+  const expected  = session.opening_amount + cash - refunds - collected + remitted + deposits - returned;
 
   return {
     type, businessName, cashierName, currency,
@@ -58,6 +62,8 @@ export function buildReportData(
     // Note: Subtracting refunds from expected cash as it's typically taken from drawer
     livreurCollected: collected,
     livreurRemitted:  remitted,
+    depositsCash:  deposits,
+    returnedCash:  returned,
     expectedCash:  isZ ? (session.expected_cash ?? expected) : expected,
     actualCash:  isZ ? session.actual_cash  : undefined,
     difference:  isZ ? session.difference   : undefined,
@@ -108,7 +114,9 @@ export function printReport(data: ReportData) {
     row('Transactions',  String(data.totalOrders)),
     hr,
     row('Fond initial',       fmt(data.openingAmount)),
-    row('+ Espèces reçues',  `+${fmt(data.totalCash)}`),
+    row('+ Ventes espèces',  `+${fmt(data.totalCash)}`),
+    data.depositsCash > 0 ? row('+ Acomptes et soldes', `+${fmt(data.depositsCash)}`) : '',
+    data.returnedCash > 0 ? row('- Rendu (annulations)', `-${fmt(data.returnedCash)}`) : '',
     data.totalRefunds > 0 ? row('- Remboursements', `-${fmt(data.totalRefunds)}`) : '',
     data.livreurCollected > 0 ? row('- Encaissé par livreurs', `-${fmt(data.livreurCollected)}`) : '',
     data.livreurRemitted > 0 ? row('+ Remis par livreurs', `+${fmt(data.livreurRemitted)}`) : '',

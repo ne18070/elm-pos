@@ -370,6 +370,12 @@ export default function CaissePage() {
                     <p className="text-xs text-content-muted uppercase tracking-wider font-medium">Espèces attendues en caisse</p>
                     <div className="flex justify-between"><span className="text-content-secondary">Fond initial</span><span className="text-content-primary">{fmt(session.opening_amount)}</span></div>
                     <div className="flex justify-between"><span className="text-content-secondary">+ Ventes espèces</span><span className="text-status-success">+{fmt(summary.total_cash)}</span></div>
+                    {(summary.deposits_cash ?? 0) > 0 && (
+                      <div className="flex justify-between"><span className="text-content-secondary">+ Acomptes et soldes reçus</span><span className="text-status-success">+{fmt(summary.deposits_cash ?? 0)}</span></div>
+                    )}
+                    {(summary.returned_cash ?? 0) > 0 && (
+                      <div className="flex justify-between"><span className="text-content-secondary">- Rendu aux clients (annulations)</span><span className="text-status-error">-{fmt(summary.returned_cash ?? 0)}</span></div>
+                    )}
                     {summary.total_refunds > 0 && (
                        <div className="flex justify-between"><span className="text-content-secondary">- Remboursements</span><span className="text-status-error">-{fmt(summary.total_refunds)}</span></div>
                     )}

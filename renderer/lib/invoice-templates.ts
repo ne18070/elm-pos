@@ -66,6 +66,7 @@ function amountInWords(amount: number, currency: string): string {
 const PAYMENT_LABELS: Record<string, string> = {
   cash:    'Espèces',
   mobile:  'Mobile Money',
+  mobile_money: 'Mobile Money',
   card:    'Carte bancaire',
   check:   'Chèque',
   bank:    'Virement',

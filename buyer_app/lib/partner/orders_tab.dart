@@ -566,8 +566,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Annuler cette commande ?'),
         content: Text(
-          _order.isPaid
-              ? 'Elle est déjà payée : pensez à rembourser le client. Les articles retournent en stock.'
+          // La caisse et la comptabilité du tableau de bord comptent cet argent comme rendu
+          _order.amountPaid > 0
+              ? 'Rendez au client les ${formatCurrency(_order.amountPaid, _currency)} déjà versés : la caisse et la '
+                  'comptabilité les comptent comme rendus. Les articles retournent en stock.'
               : 'Les articles retournent en stock. Prévenez le client que sa commande est annulée.',
         ),
         actions: [

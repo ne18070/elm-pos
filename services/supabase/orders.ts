@@ -23,7 +23,8 @@ export interface CreateOrderInput {
   /** Vente de gros : revendeur lié et, optionnellement, son client */
   reseller_id?: string | null;
   reseller_client_id?: string | null;
-  /** Pour paiement partiel : liste détaillée des lignes de paiement */
+  /** Lignes de paiement (une par mode). Acompte : payment_method 'partial' (commande en attente)
+   *  + la ligne avec le mode réel, sinon la caisse et la comptabilité ne le connaissent pas. */
   payments?: Array<{ method: string; amount: number }>;
   order_channel?: 'salle' | 'emporter' | 'livraison';
   delivery_address?: string;
