@@ -240,6 +240,8 @@ class BoutiqueOrderDetail {
     this.notes,
     this.reviewRating,
     this.deliveryCode,
+    this.deliveryFailedReason,
+    this.deliveryArriving = false,
   });
 
   factory BoutiqueOrderDetail.fromJson(Map<String, dynamic> json) => BoutiqueOrderDetail(
@@ -262,6 +264,8 @@ class BoutiqueOrderDetail {
         notes: json['notes'] as String?,
         reviewRating: _toIntOrNull(json['review_rating']),
         deliveryCode: json['delivery_code'] as String?,
+        deliveryFailedReason: json['delivery_failed_reason'] as String?,
+        deliveryArriving: json['delivery_arriving'] == true,
       );
 
   final String id;
@@ -286,6 +290,24 @@ class BoutiqueOrderDetail {
 
   /// Code à donner au livreur (migration 213) ; null une fois la commande livrée
   final String? deliveryCode;
+
+  /// Dernière livraison non aboutie, tant qu'elle n'est pas repartie (migration 218)
+  final String? deliveryFailedReason;
+
+  /// Le livreur a annoncé « J'arrive »
+  final bool deliveryArriving;
+
+  /// Mêmes phrases que la notification (/api/client-push/order-notify)
+  String? get deliveryFailedText => deliveryFailedReason == null
+      ? null
+      : switch (deliveryFailedReason) {
+          'absent' => 'Le livreur ne vous a pas trouvé à l’adresse indiquée.',
+          'unreachable' => 'Le livreur n’a pas réussi à vous joindre.',
+          'address' => 'Le livreur n’a pas trouvé votre adresse.',
+          'refused' => 'Le livreur indique que la commande a été refusée.',
+          'postponed' => 'Votre livraison est reportée à un autre moment.',
+          _ => 'Le livreur n’a pas pu vous remettre la commande.',
+        };
 
   bool get isDelivery => deliveryType == DeliveryType.delivery.apiValue;
 

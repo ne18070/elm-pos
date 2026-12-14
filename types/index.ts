@@ -220,6 +220,14 @@ export interface Order {
   /** Où était le livreur à « Livrée » (migration 215) et distance au point du client */
   handover_location?: { latitude: number; longitude: number; accuracy?: number } | null;
   handover_distance_m?: number | null;
+  /** Dernière livraison non aboutie (migration 218) ; null une fois relancée, le motif
+   *  et le nombre de tentatives restent. undefined : migration pas appliquée. */
+  delivery_failed_at?: string | null;
+  delivery_failed_reason?: 'absent' | 'unreachable' | 'address' | 'refused' | 'postponed' | null;
+  delivery_failed_note?: string | null;
+  delivery_failed_count?: number;
+  /** « J'arrive » envoyé au client pour ce départ */
+  delivery_arriving_at?: string | null;
   delivery_type?: 'pickup' | 'delivery' | null;
   delivery_address?: string | null;
   delivery_location?: { latitude: number; longitude: number; name?: string; address?: string } | null;

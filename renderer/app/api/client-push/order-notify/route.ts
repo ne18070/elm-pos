@@ -13,7 +13,8 @@ export const runtime = 'nodejs';
  * L'étape, le texte et le lien sont déduits de la commande lue en base — jamais du
  * corps de la requête. Chaque étape n'est envoyée qu'une fois (claim_order_notification).
  * `event: 'delivery_fee'` (migration 217) : la boutique a fixé les frais de livraison, un
- * message par changement.
+ * message par changement. Migration 218 : `delivery_failed` (un message par tentative) et
+ * `arriving` (« J'arrive », un par départ).
  * Destinataires : le téléphone qui a passé la commande en ligne
  * (client_order_push_devices) et les appareils liés au comptoir pour ce numéro
  * (client_app_order_push_targets).
@@ -94,12 +95,13 @@ function orderStep(order: OrderRow): Step | null {
 async function deliveryCodeText(
   admin: ReturnType<typeof getSupabaseAdmin>, orderId: string, state: string,
 ): Promise<string> {
-  if (state !== 'out_for_delivery' && state !== 'delivered') return '';
+  const step = state.split(':')[0];
+  if (step !== 'out_for_delivery' && step !== 'arriving' && step !== 'delivered') return '';
   const { data } = await admin
     .from('order_delivery_codes' as never).select('code, outcome').eq('order_id', orderId).maybeSingle();
   const row = data as { code: string; outcome: string | null } | null;
   if (!row) return '';
-  if (state === 'out_for_delivery') {
+  if (step !== 'delivered') {
     return ` Votre code de livraison : ${row.code}, à lui donner une fois la commande en main.`;
   }
   return row.outcome === 'no_code'
@@ -124,6 +126,52 @@ async function deliveryFeeStep(admin: ReturnType<typeof getSupabaseAdmin>, order
   };
 }
 
+const FAILED_TEXT: Record<string, string> = {
+  absent:      'Le livreur ne vous a pas trouvé à l’adresse indiquée.',
+  unreachable: 'Le livreur n’a pas réussi à vous joindre.',
+  address:     'Le livreur n’a pas trouvé votre adresse.',
+  refused:     'Le livreur indique que la commande a été refusée.',
+  postponed:   'Votre livraison est reportée à un autre moment.',
+};
+
+/** Livraison non aboutie (migration 218), tant qu'elle n'est pas repartie */
+async function deliveryFailedStep(admin: ReturnType<typeof getSupabaseAdmin>, order: OrderRow): Promise<Step | null> {
+  if (order.status !== 'pending' && order.status !== 'paid') return null;
+  const { data } = await admin
+    .from('orders').select('delivery_failed_at, delivery_failed_reason').eq('id', order.id).maybeSingle();
+  if (!data?.delivery_failed_at) return null;
+  return {
+    state: `delivery_failed:${data.delivery_failed_at}`,
+    title: '📦 Livraison non aboutie',
+    body: `${FAILED_TEXT[data.delivery_failed_reason ?? ''] ?? 'Le livreur n’a pas pu vous remettre la commande.'} `
+      + `Contactez ${order.businesses?.name || 'la boutique'} pour convenir d’un autre passage.`,
+  };
+}
+
+/** « J'arrive » (migration 218) : montant à préparer, sauf si les frais restent à fixer */
+async function arrivingStep(admin: ReturnType<typeof getSupabaseAdmin>, order: OrderRow): Promise<Step | null> {
+  if (order.delivery_status !== 'out_for_delivery' || (order.status !== 'pending' && order.status !== 'paid')) return null;
+  const { data } = await admin
+    .from('orders').select('delivery_arriving_at, amount_paid, delivery_fee_open, delivery_fee_set_at').eq('id', order.id).maybeSingle();
+  if (!data?.delivery_arriving_at) return null;
+  const due = Number(order.total) - Number(data.amount_paid ?? 0);
+  const feeToSet = data.delivery_fee_open && !data.delivery_fee_set_at;
+  const toPay = order.status === 'pending' && due > 0.01 && !feeToSet
+    ? ` Préparez ${formatAmount(due, order.businesses?.currency ?? null)}.` : '';
+  return {
+    state: `arriving:${data.delivery_arriving_at}`,
+    title: '🛵 Le livreur arrive',
+    body: `Votre commande ${order.businesses?.name || ''} est presque là.`.replace('  ', ' ') + toPay,
+  };
+}
+
+/** Nouveau départ après une tentative sans succès : « en route » est renvoyé */
+async function departureState(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<string> {
+  const { data } = await admin.from('orders').select('delivery_failed_count').eq('id', orderId).maybeSingle();
+  const failed = data?.delivery_failed_count ?? 0;
+  return failed > 0 ? `out_for_delivery:${failed}` : 'out_for_delivery';
+}
+
 function isWebhookCall(req: NextRequest): boolean {
   const expected = process.env.CLIENT_PUSH_WEBHOOK_SECRET;
   const given = req.headers.get('x-webhook-secret');
@@ -144,8 +192,12 @@ export async function POST(req: NextRequest) {
   if (!row) return NextResponse.json({ error: 'Commande introuvable' }, { status: 404 });
   const order = row as unknown as OrderRow;
 
-  const step = event === 'delivery_fee' ? await deliveryFeeStep(admin, order) : orderStep(order);
+  const step = event === 'delivery_fee' ? await deliveryFeeStep(admin, order)
+    : event === 'delivery_failed' ? await deliveryFailedStep(admin, order)
+    : event === 'arriving' ? await arrivingStep(admin, order)
+    : orderStep(order);
   if (!step) return NextResponse.json({ ok: true, skipped: 'no step' });
+  if (step.state === 'out_for_delivery') step.state = await departureState(admin, order.id);
   if (order.delivery_type === 'delivery') step.body += await deliveryCodeText(admin, order.id, step.state);
 
   const [{ data: ownDevices, error: ownError }, { data: linkedRows, error: linkedError }] = await Promise.all([

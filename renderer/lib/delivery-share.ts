@@ -68,6 +68,19 @@ export function deliveryFeeMessage(
     + `Total à payer : ${formatCurrency(order.total, currency)}.`;
 }
 
+/**
+ * « J'arrive » à un client sans l'appli (migration 218). Même texte que l'app
+ * (`arrivingWhatsAppMessage`, buyer_app/lib/partner/delivery_failure.dart).
+ * `toPay` 0 : déjà payée, ou montant pas encore connu (frais à fixer).
+ */
+export function arrivingMessage(
+  order: Pick<Order, 'id' | 'customer_name'>, shopName: string, toPay: number, currency?: string,
+): string {
+  const name = order.customer_name?.trim();
+  return `Bonjour${name ? ` ${name}` : ''}, j’arrive avec votre commande #${order.id.slice(0, 8).toUpperCase()} de ${shopName.trim()}.`
+    + (toPay > 0.01 ? ` Merci de préparer ${formatCurrency(toPay, currency)}.` : '');
+}
+
 /** Ouvre WhatsApp sur le numéro du livreur, message prêt : la boutique n'a plus qu'à envoyer. */
 export function notifyLivreurOnWhatsApp(livreurPhone: string, input: LivreurAppMessageInput): void {
   triggerWhatsAppShare(livreurPhone, livreurAppMessage(input));

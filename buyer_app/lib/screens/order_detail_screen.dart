@@ -142,6 +142,21 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
             const SizedBox(height: 20),
             OrderStageCard(order: order, refreshing: _refreshing),
+            if (_detail?.deliveryFailedText case final failed?) ...[
+              const SizedBox(height: 12),
+              _DeliveryNotice(
+                icon: Icons.info_outline_rounded,
+                title: 'Livraison non aboutie',
+                text: '$failed Contactez la boutique pour convenir d’un autre passage.',
+              ),
+            ] else if (_detail?.deliveryArriving ?? false) ...[
+              const SizedBox(height: 12),
+              const _DeliveryNotice(
+                icon: Icons.delivery_dining_outlined,
+                title: 'Le livreur arrive',
+                text: 'Gardez votre téléphone près de vous.',
+              ),
+            ],
             if (order.codeToShow != null) ...[
               const SizedBox(height: 12),
               DeliveryCodeCard(code: order.codeToShow!),
@@ -217,6 +232,27 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DeliveryNotice extends StatelessWidget {
+  const _DeliveryNotice({required this.icon, required this.title, required this.text});
+
+  final IconData icon;
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title, style: theme.textTheme.titleSmall),
+        subtitle: Text(text),
       ),
     );
   }

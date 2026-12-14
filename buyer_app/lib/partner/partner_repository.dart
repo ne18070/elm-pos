@@ -329,7 +329,7 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
-  /// Colonnes arrivées avec une migration (211 à 217), dans l'ordre : tant qu'elle
+  /// Colonnes arrivées avec une migration (211 à 218), dans l'ordre : tant qu'elle
   /// n'est pas appliquée, la colonne manque (42703) et on relit sans elle.
   static const _recentOrderColumns = [
     'customer_phone2',
@@ -337,6 +337,7 @@ class PartnerRepository {
     'handover_check, handover_note',
     'handover_location, handover_distance_m',
     'delivery_fee_open, delivery_fee_set_at',
+    'delivery_failed_at, delivery_failed_reason, delivery_failed_note, delivery_failed_count, delivery_arriving_at',
   ];
   static int _recentOrderCount = _recentOrderColumns.length;
 
@@ -519,6 +520,20 @@ class PartnerRepository {
     await _db.rpc('start_order_delivery', params: {'p_order_id': orderId});
   }
 
+  /// « Non livrée » (migration 218) : la boutique et le client sont prévenus
+  Future<void> reportDeliveryFailed(String orderId, String reason, String note) async {
+    await _db.rpc('report_delivery_failed', params: {'p_order_id': orderId, 'p_reason': reason, 'p_note': note});
+  }
+
+  /// La boutique relance une livraison non aboutie : le livreur est prévenu
+  Future<void> relaunchDelivery(String orderId) async {
+    await _db.rpc('relaunch_order_delivery', params: {'p_order_id': orderId});
+  }
+
+  /// « J'arrive ». Renvoie false si aucun téléphone du client ne peut être prévenu.
+  Future<bool> announceArrival(String orderId) async =>
+      await _db.rpc('announce_delivery_arrival', params: {'p_order_id': orderId}) == true;
+
   /// Compte livreur : commandes attribuées à ses fiches livreur — à sortir, en
   /// route, ou livrées depuis 24 h. La RLS ne lui renvoie que les siennes.
   Future<List<PartnerOrder>> myDeliveries(String businessId) async {
@@ -531,15 +546,15 @@ class PartnerRepository {
     final ids = [for (final row in mine) '${row['id']}'];
     if (ids.isEmpty) return [];
     final since = DateTime.now().toUtc().subtract(const Duration(hours: 24)).toIso8601String();
-    final rows = await _db
+    final rows = await _readOrders((columns) => _db
         .from('orders')
-        .select(_orderColumns)
+        .select(columns)
         .eq('business_id', businessId)
         .inFilter('livreur_id', ids)
         .inFilter('status', ['pending', 'paid'])
         .or('delivery_status.in.(pending,picking,assigned,out_for_delivery),delivered_at.gte.$since')
         .order('created_at', ascending: true)
-        .limit(200);
+        .limit(200));
     return rows.map(PartnerOrder.fromJson).toList();
   }
 

@@ -191,6 +191,14 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - The client is told by push (`trg_orders_client_notify_fee` → `/order-notify` `event: 'delivery_fee'`, one per change); `client_notified: false` → the shop is offered a WhatsApp message.
 - The fee rule now lives in one SQL function, `_boutique_delivery_fee_known` (NULL = not announced).
 
+### Failed deliveries and « J'arrive » (migration 218)
+
+- « Non livrée » = `report_delivery_failed(order, reason, note)` (assigned livreur or shop, only while `out_for_delivery`): the order goes back to `delivery_status = 'assigned'` (NOT a new status: old app versions keep working) with `delivery_failed_at` set → label « Non livrée · à relancer » (`isDeliveryFailed`, app + web). `trg_orders_reset_delivery_attempt` clears it when the order leaves again, changes livreur or is delivered; reason and `delivery_failed_count` stay. Shop: `relaunch_order_delivery` (livreur alerted, kind `livreur_relaunch`), other livreur, or cancel.
+- Shop alert kind `delivery_failed` has its own tag `shop-echec-<id>`: `shop-order-` alerts are swept as soon as a livreur is assigned.
+- « J'arrive » = `announce_delivery_arrival`: one push per departure (amount to prepare + delivery code); returns false when no client phone can be notified → WhatsApp message.
+- Client push states that can repeat are `step:marker` (`delivery_failed:<at>`, `arriving:<at>`, `out_for_delivery:<failed count>`): `claim_order_notification` sends each state only once.
+- The livreur's note is for the shop only, never shown to the client.
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

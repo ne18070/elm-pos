@@ -1,5 +1,5 @@
 import type { BadgeTone } from '@/components/ui/Badge';
-import { DELIVERY_STATUS_LABEL, handoverPlaceLabel } from '@/lib/order-delivery';
+import { DELIVERY_FAILED_REASONS, DELIVERY_STATUS_LABEL, handoverPlaceLabel } from '@/lib/order-delivery';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import type { ActorKind, CaseEvent, CaseType } from '@services/supabase/support-cases';
 
@@ -145,13 +145,26 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
         tone: 'info',
       };
     }
+    case 'delivery_failed':
+      return {
+        title: `Non livrée (tentative ${d.attempt})`,
+        lines: [(DELIVERY_FAILED_REASONS as Record<string, string>)[String(d.reason)] ?? String(d.reason), d.note ? String(d.note) : ''].filter(Boolean),
+        tone: 'warning',
+      };
+    case 'delivery_relaunched':
+      return { title: 'Livraison relancée par la boutique', lines: [], tone: 'info' };
+    case 'delivery_arriving':
+      return { title: 'Le livreur a annoncé « J\'arrive »', lines: [], tone: 'info' };
     case 'handover_wrong_code':
       return { title: `Code de livraison incorrect (essai ${d.attempt})`, lines: [], tone: 'error' };
     case 'refund':
       return { title: `Remboursement de ${money(d.amount)}`, lines: d.reason ? [`Motif : ${d.reason}`] : [], tone: 'purple' };
     case 'client_notified': {
-      const state = String(d.state);
-      const label = state.startsWith('delivery_fee:') ? 'frais de livraison fixés'
+      // « étape:repère » : étape qui peut se répéter (frais, tentatives de livraison)
+      const state = String(d.state).split(':')[0];
+      const label = state === 'delivery_fee' ? 'frais de livraison fixés'
+        : state === 'delivery_failed' ? 'livraison non aboutie'
+        : state === 'arriving' ? 'le livreur arrive'
         : (DELIVERY_STATUS_LABEL as Record<string, string>)[state] ?? STATUS.order[state]?.label ?? state;
       return { title: `Client notifié : ${label}`, lines: [], tone: 'neutral' };
     }

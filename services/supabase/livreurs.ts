@@ -63,6 +63,23 @@ export async function startOrderDelivery(orderId: string): Promise<void> {
   await q(supabase.rpc('start_order_delivery', { p_order_id: orderId }));
 }
 
+// ── Non livrée, relance, « J'arrive » (migration 218) ─────────────────────
+
+/** La commande revient « à livrer » : la boutique et le client sont prévenus. */
+export async function reportDeliveryFailed(orderId: string, reason: string, note: string): Promise<void> {
+  await q(supabase.rpc('report_delivery_failed', { p_order_id: orderId, p_reason: reason, p_note: note }));
+}
+
+/** La boutique relance une livraison non aboutie : le livreur est prévenu. */
+export async function relaunchOrderDelivery(orderId: string): Promise<void> {
+  await q(supabase.rpc('relaunch_order_delivery', { p_order_id: orderId }));
+}
+
+/** Renvoie false si aucun téléphone du client ne peut être prévenu. */
+export async function announceDeliveryArrival(orderId: string): Promise<boolean> {
+  return (await q<boolean>(supabase.rpc('announce_delivery_arrival', { p_order_id: orderId }) as never)) === true;
+}
+
 // ── ✋ « Je m'en charge » (migration 206) ─────────────────────────────────
 
 /** Commande à livrer pas encore attribuée, vue par un livreur (sans téléphone client). */

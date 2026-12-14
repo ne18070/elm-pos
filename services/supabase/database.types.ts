@@ -3709,6 +3709,11 @@ export type Database = {
           delivery_fee: number
           delivery_fee_open: boolean
           delivery_fee_set_at: string | null
+          delivery_arriving_at: string | null
+          delivery_failed_at: string | null
+          delivery_failed_count: number
+          delivery_failed_note: string | null
+          delivery_failed_reason: string | null
           handover_check: string | null
           handover_note: string | null
           handover_location: Json | null
@@ -3758,6 +3763,11 @@ export type Database = {
           delivery_fee?: number
           delivery_fee_open?: boolean
           delivery_fee_set_at?: string | null
+          delivery_arriving_at?: string | null
+          delivery_failed_at?: string | null
+          delivery_failed_count?: number
+          delivery_failed_note?: string | null
+          delivery_failed_reason?: string | null
           handover_check?: string | null
           handover_note?: string | null
           handover_location?: Json | null
@@ -3807,6 +3817,11 @@ export type Database = {
           delivery_fee?: number
           delivery_fee_open?: boolean
           delivery_fee_set_at?: string | null
+          delivery_arriving_at?: string | null
+          delivery_failed_at?: string | null
+          delivery_failed_count?: number
+          delivery_failed_note?: string | null
+          delivery_failed_reason?: string | null
           handover_check?: string | null
           handover_note?: string | null
           handover_location?: Json | null
@@ -8181,6 +8196,12 @@ export type Database = {
       }
       complete_order_payment: {
         Args: { p_amount: number; p_method: string; p_order_id: string }
+        Returns: undefined
+      }
+      announce_delivery_arrival: { Args: { p_order_id: string }; Returns: boolean }
+      relaunch_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
+      report_delivery_failed: {
+        Args: { p_note?: string; p_order_id: string; p_reason: string }
         Returns: undefined
       }
       set_order_delivery_fee: {

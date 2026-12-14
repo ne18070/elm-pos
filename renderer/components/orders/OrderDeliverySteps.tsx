@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bike, Check, MapPin, MessageCircle, Package, PackageCheck, Truck, UserCheck } from 'lucide-react';
+import { Bike, Check, MapPin, MessageCircle, Package, PackageCheck, RotateCcw, Truck, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { toUserError } from '@/lib/user-error';
 import { useCan } from '@/hooks/usePermission';
@@ -9,11 +9,13 @@ import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { startOrderPicking } from '@services/supabase/orders';
 import { useDeliveryCode } from './useDeliveryCode';
+import { useDeliveryFailure } from './useDeliveryFailure';
 import {
-  assignLivreur, getLivreurs, getLivreursAppStatus, startOrderDelivery,
+  assignLivreur, getLivreurs, getLivreursAppStatus, relaunchOrderDelivery, reportDeliveryFailed, startOrderDelivery,
   type Livreur, type LivreurAppStatus,
 } from '@services/supabase/livreurs';
-import { isCashOnDelivery } from '@/lib/order-delivery';
+import { deliveryFailedText, isCashOnDelivery, isDeliveryFailed } from '@/lib/order-delivery';
+import { formatDate } from '@/lib/utils';
 import { notifyLivreurOnWhatsApp } from '@/lib/delivery-share';
 import type { Order } from '@pos-types';
 
@@ -25,6 +27,7 @@ interface Props {
   onChanged: (patch: Partial<Order>) => void;
 }
 
+type StepAction = 'prepare' | 'assign' | 'out' | 'delivered' | 'failed' | 'relaunch';
 type Step = { key: string; label: string; done: boolean; current: boolean };
 
 /**
@@ -43,7 +46,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
   // ✋ Un livreur s'est proposé (migration 206) : proposé par défaut
   const [livreurId, setLivreurId] = useState(order.livreur_id ?? order.livreur_claim_id ?? '');
-  const [busy, setBusy] = useState<null | 'prepare' | 'assign' | 'out' | 'delivered'>(null);
+  const [busy, setBusy] = useState<null | StepAction>(null);
 
   useEffect(() => {
     setLivreurId(order.livreur_id ?? order.livreur_claim_id ?? '');
@@ -87,9 +90,22 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   ];
 
   const { deliver, codeDialog } = useDeliveryCode();
+  const { askFailure, failureDialog } = useDeliveryFailure();
+  const failed = isDeliveryFailed(order);
+
+  // Dite par la boutique, pour un livreur sans compte dans l'app
+  async function reportFailed() {
+    const failure = await askFailure();
+    if (!failure) return;
+    await run('failed', () => reportDeliveryFailed(order.id, failure.reason, failure.note), {
+      delivery_status: 'assigned', out_for_delivery_at: null, delivery_arriving_at: null,
+      delivery_failed_at: new Date().toISOString(), delivery_failed_reason: failure.reason,
+      delivery_failed_note: failure.note || null, delivery_failed_count: (order.delivery_failed_count ?? 0) + 1,
+    }, 'Livraison non aboutie enregistrée');
+  }
 
   // fn renvoie false si l'action a été abandonnée (code du client non saisi)
-  async function run(kind: 'prepare' | 'assign' | 'out' | 'delivered', fn: () => Promise<void | boolean>, patch: Partial<Order>, message: string) {
+  async function run(kind: StepAction, fn: () => Promise<void | boolean>, patch: Partial<Order>, message: string) {
     setBusy(kind);
     try {
       if ((await fn()) === false) return;
@@ -110,6 +126,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   return (
     <div className="rounded-xl border border-surface-border bg-surface-input p-3 space-y-3">
       {codeDialog}
+      {failureDialog}
       <div className="flex items-start gap-2">
         <Truck className="w-4 h-4 text-content-brand shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
@@ -133,6 +150,26 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
         <p className="text-xs rounded-lg bg-badge-info text-status-info px-2.5 py-1.5">
           ✋ <span className="font-semibold">{claimer.name}</span> se charge de cette commande : il vous sera proposé à l&apos;attribution.
         </p>
+      )}
+
+      {failed && (
+        <div className="rounded-lg bg-badge-warning px-2.5 py-2 space-y-2">
+          <p className="text-sm font-semibold text-status-warning">Non livrée : {deliveryFailedText(order)}</p>
+          <p className="text-xs text-content-secondary">
+            {formatDate(order.delivery_failed_at!)}
+            {(order.delivery_failed_count ?? 0) > 1 && ` · ${order.delivery_failed_count} tentatives sans succès`}
+          </p>
+          <p className="text-xs text-content-secondary">
+            Voyez avec le client, puis relancez la livraison, changez de livreur ou annulez la commande.
+          </p>
+          {canAssign && (
+            <Button className="w-full h-11" loading={busy === 'relaunch'} disabled={busy !== null}
+              onClick={() => run('relaunch', () => relaunchOrderDelivery(order.id), { delivery_failed_at: null }, 'Livraison relancée')}>
+              <RotateCcw className="w-4 h-4" />
+              Relancer la livraison
+            </Button>
+          )}
+        </div>
       )}
 
       {/* Étapes */}
@@ -195,7 +232,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
                 loading={busy === 'assign'}
                 disabled={!livreurId || livreurId === order.livreur_id || busy !== null}
                 onClick={() => run('assign', () => assignLivreur(order.id, livreurId),
-                  { livreur_id: livreurId, delivery_status: 'assigned' },
+                  { livreur_id: livreurId, delivery_status: 'assigned', delivery_failed_at: null },
                   'Commande attribuée au livreur')}
               >
                 <UserCheck className="w-4 h-4" />
@@ -244,7 +281,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
 
       {/* Démarrer la livraison : normalement le livreur (« Mes livraisons ») ; ici
           pour un livreur sans compte dans l'app */}
-      {!waitingPayment && prepared && !!order.livreur_id && canAssign && (
+      {!waitingPayment && prepared && !failed && !!order.livreur_id && canAssign && (
         <Button
           variant="secondary"
           className="w-full h-11"
@@ -278,6 +315,11 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
             Le livreur encaisse à la remise, puis marque la commande livrée.
           </p>
         )
+      )}
+      {onTheWay && canConfirm && order.delivery_failed_at !== undefined && (
+        <Button variant="ghost" className="w-full h-11" loading={busy === 'failed'} disabled={busy !== null} onClick={reportFailed}>
+          Non livrée
+        </Button>
       )}
     </div>
   );

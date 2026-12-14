@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
+import 'delivery_failure.dart';
 import 'order_delivery_fee.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
@@ -188,6 +189,7 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
         : ('$handedOver · à encaisser', StatusTone.warning);
   }
   if (order.isOutForDelivery) return ('À livrer · en route', StatusTone.info);
+  if (order.isDeliveryFailed) return ('Non livrée · à relancer', StatusTone.warning);
   if (order.deliveryStatus == 'assigned') return ('À livrer', StatusTone.info);
   if (order.deliveryStatus == 'picking') return ('En préparation', StatusTone.info);
   // Payée d'avance mais pas encore traitée : en orange, c'est une action à faire
@@ -536,6 +538,21 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
         'Livraison démarrée : le client est prévenu',
       );
 
+  /// Non livrée, dite par la boutique pour un livreur sans compte dans l'app
+  Future<void> _reportFailed() async {
+    final failure = await askDeliveryFailure(context);
+    if (failure == null || !mounted) return;
+    await _run(
+      () => widget.repository.reportDeliveryFailed(_order.id, failure.reason, failure.note),
+      'Livraison non aboutie enregistrée',
+    );
+  }
+
+  Future<void> _relaunch() => _run(
+        () => widget.repository.relaunchDelivery(_order.id),
+        'Livraison relancée',
+      );
+
   Future<void> _handOver() => _run(
         () => _order.isDelivery
             ? deliverWithCode(context, widget.repository, _order.id)
@@ -604,6 +621,13 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
           label: const Text('Préparer pour livraison'),
         );
         secondary = null;
+      } else if (order.isDeliveryFailed) {
+        primary = FilledButton.icon(
+          onPressed: _busy ? null : _relaunch,
+          icon: const Icon(Icons.replay_rounded),
+          label: const Text('Relancer la livraison'),
+        );
+        secondary = OutlinedButton(onPressed: _busy ? null : _assign, child: Text(assignLabel));
       } else if (order.isAwaitingDeparture) {
         if (order.livreurId == null && order.hasPendingClaim) {
           // ✋ Proposé par défaut : un tap pour lui attribuer
@@ -638,7 +662,9 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       } else {
         // En route : le livreur encaisse (paiement à la livraison), puis « Livrée »
         primary = order.canCollect ? collectButton : deliveredButton;
-        secondary = null;
+        secondary = order.canReportDelivery
+            ? OutlinedButton(onPressed: _busy ? null : _reportFailed, child: const Text('Non livrée'))
+            : null;
       }
     } else {
       // Retrait en boutique (et commandes déjà livrées) : encaisser, puis remettre
@@ -684,6 +710,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
             if (order.isDelivery && !order.isCancelled) ...[
               const SizedBox(height: 10),
               _DeliveryInfo(order: order),
+            ],
+            if (order.isDeliveryFailed) ...[
+              const SizedBox(height: 12),
+              DeliveryFailedCard(order: order),
             ],
             if (order.isDeliveryFeeToSet) ...[
               const SizedBox(height: 12),

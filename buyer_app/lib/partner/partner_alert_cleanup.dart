@@ -7,8 +7,8 @@ import 'partner_models.dart';
 import 'partner_repository.dart';
 
 /// Type d'alerte de l'espace partenaire, lu dans le tag de la notification posé par
-/// /api/client-push/shop-alert (`shop-order-<id>`, `livreur-order-<id>`, `shop-rdv-<id>`)
-enum PartnerAlertKind { shopOrder, livreurOrder, appointment }
+/// /api/client-push/shop-alert (`shop-order-<id>`, `shop-echec-<id>`, `livreur-order-<id>`, `shop-rdv-<id>`)
+enum PartnerAlertKind { shopOrder, shopFailure, livreurOrder, appointment }
 
 class PartnerAlertTag {
   const PartnerAlertTag(this.kind, this.id);
@@ -18,6 +18,7 @@ class PartnerAlertTag {
 
   static const _prefixes = {
     'shop-order-': PartnerAlertKind.shopOrder,
+    'shop-echec-': PartnerAlertKind.shopFailure,
     'livreur-order-': PartnerAlertKind.livreurOrder,
     'shop-rdv-': PartnerAlertKind.appointment,
   };
@@ -35,6 +36,7 @@ class PartnerAlertTag {
   }
 
   static String orderTag(String orderId) => 'shop-order-$orderId';
+  static String failureTag(String orderId) => 'shop-echec-$orderId';
   static String livreurTag(String orderId) => 'livreur-order-$orderId';
 }
 
@@ -50,6 +52,10 @@ class PartnerAlertTag {
 bool shopOrderAlertDone(PartnerOrder? order, {required bool missingIsDone}) => order == null
     ? missingIsDone
     : order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
+
+/// « Non livrée » (migration 218) traitée : repartie, reprise au livreur, livrée ou annulée
+bool shopFailureAlertDone(PartnerOrder? order, {required bool missingIsDone}) =>
+    order == null ? missingIsDone : order.isCancelled || order.deliveryStatus != 'assigned';
 
 /// « Commande attribuée » traitée par le livreur : sortie, livrée, annulée, ou
 /// retirée (elle ne lui est plus renvoyée).
@@ -87,7 +93,11 @@ class PartnerAlertCleanup {
     if (!_supported) return;
     try {
       if (!await _ready()) return;
-      final tags = {PartnerAlertTag.orderTag(orderId), PartnerAlertTag.livreurTag(orderId)};
+      final tags = {
+        PartnerAlertTag.orderTag(orderId),
+        PartnerAlertTag.failureTag(orderId),
+        PartnerAlertTag.livreurTag(orderId),
+      };
       for (final n in await _plugin.getActiveNotifications()) {
         if (tags.contains(n.tag)) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
       }
@@ -124,6 +134,7 @@ class PartnerAlertCleanup {
       for (final (n, tag) in shown) {
         final done = switch (tag.kind) {
           PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
+          PartnerAlertKind.shopFailure => shopFailureAlertDone(orders[tag.id], missingIsDone: missingIsDone),
           PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
           PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id], missingIsDone: missingIsDone),
         };

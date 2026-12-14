@@ -243,6 +243,12 @@ class PartnerOrder {
     this.deliveryFeeOpen = false,
     this.deliveryFeeSetAt,
     this.deliveryFeeEditable = false,
+    this.deliveryFailedAt,
+    this.deliveryFailedReason,
+    this.deliveryFailedNote,
+    this.deliveryFailedCount = 0,
+    this.deliveryArrivingAt,
+    this.canReportDelivery = false,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -280,6 +286,13 @@ class PartnerOrder {
         deliveryFeeSetAt: DateTime.tryParse('${json['delivery_fee_set_at']}')?.toLocal(),
         // Colonne absente : migration 217 pas appliquée, rien n'est proposé
         deliveryFeeEditable: json.containsKey('delivery_fee_open'),
+        deliveryFailedAt: DateTime.tryParse('${json['delivery_failed_at']}')?.toLocal(),
+        deliveryFailedReason: json['delivery_failed_reason'] as String?,
+        deliveryFailedNote: json['delivery_failed_note'] as String?,
+        deliveryFailedCount: _toIntOrNull(json['delivery_failed_count']) ?? 0,
+        deliveryArrivingAt: DateTime.tryParse('${json['delivery_arriving_at']}')?.toLocal(),
+        // Colonne absente : migration 218 pas appliquée, « Non livrée » et « J'arrive » cachés
+        canReportDelivery: json.containsKey('delivery_failed_at'),
       );
 
   final String id;
@@ -341,6 +354,20 @@ class PartnerOrder {
   final bool deliveryFeeOpen;
   final DateTime? deliveryFeeSetAt;
   final bool deliveryFeeEditable;
+
+  /// Dernière tentative sans succès (migration 218) ; null une fois la livraison
+  /// relancée, le motif et le nombre de tentatives restent
+  final DateTime? deliveryFailedAt;
+  final String? deliveryFailedReason;
+  final String? deliveryFailedNote;
+  final int deliveryFailedCount;
+
+  /// « J'arrive » envoyé au client pour ce départ
+  final DateTime? deliveryArrivingAt;
+  final bool canReportDelivery;
+
+  /// Non livrée, et pas encore repartie
+  bool get isDeliveryFailed => deliveryFailedAt != null && deliveryStatus == 'assigned' && !isCancelled;
 
   bool get isDeliveryFeeToSet => deliveryFeeOpen && deliveryFeeSetAt == null && canSetDeliveryFee;
 

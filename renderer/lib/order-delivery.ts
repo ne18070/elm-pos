@@ -41,9 +41,32 @@ export const DELIVERY_STATUS_LABEL: Record<DeliveryStatus, string> = {
   delivered:        'Livrée',
 };
 
+/** Motifs d'une livraison non aboutie (migration 218) — mêmes textes que l'appli
+ *  (deliveryFailedReasons, buyer_app/lib/partner/delivery_failure.dart) */
+export const DELIVERY_FAILED_REASONS = {
+  absent:      'Client absent',
+  unreachable: 'Client injoignable',
+  address:     'Adresse introuvable',
+  refused:     'Commande refusée par le client',
+  postponed:   'Le client veut un autre moment',
+} as const;
+export type DeliveryFailedReason = keyof typeof DELIVERY_FAILED_REASONS;
+
+/** Non livrée, et pas encore repartie */
+export function isDeliveryFailed(order: Pick<Order, 'status' | 'delivery_status' | 'delivery_failed_at'>): boolean {
+  return isOpen(order) && order.delivery_status === 'assigned' && !!order.delivery_failed_at;
+}
+
+/** « Client absent · Le voisin dit demain », vide si aucune tentative n'a échoué */
+export function deliveryFailedText(order: Pick<Order, 'delivery_failed_reason' | 'delivery_failed_note'>): string {
+  if (!order.delivery_failed_reason) return '';
+  return [DELIVERY_FAILED_REASONS[order.delivery_failed_reason], order.delivery_failed_note?.trim()].filter(Boolean).join(' · ');
+}
+
 /** Badge de livraison (null : rien de particulier à montrer). */
-export function deliveryStatusBadge(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status'>): { label: string; tone: BadgeTone } | null {
+export function deliveryStatusBadge(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status' | 'delivery_failed_at'>): { label: string; tone: BadgeTone } | null {
   if (!isDeliveryOrder(order)) return null;
+  if (isDeliveryFailed(order)) return { label: 'Non livrée', tone: 'orange' };
   switch (order.delivery_status) {
     case 'picking':          return { label: 'En préparation', tone: 'info' };
     case 'assigned':         return { label: 'À livrer', tone: 'info' };
@@ -59,12 +82,13 @@ export function deliveryStatusBadge(order: Pick<Order, 'status' | 'delivery_type
  *
  *   Nouvelle → Payée · à préparer → En préparation → À livrer (· en route)
  *   → Payée & Livrée (Payée & Retirée pour un retrait), ou Annulée.
+ *   « Non livrée · à relancer » après une tentative sans succès (migration 218).
  *
  * L'étape (préparation, livreur) l'emporte sur le paiement : une commande payée
  * à la livraison passe de « À livrer · en route » à « Payée & Livrée ». Payée
  * d'avance mais pas encore traitée : en orange, c'est une action à faire.
  */
-export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status'>): { label: string; tone: BadgeTone } {
+export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' | 'delivery_status' | 'delivery_failed_at'>): { label: string; tone: BadgeTone } {
   const paid = order.status === 'paid';
   if (order.status === 'refunded')  return { label: 'Remboursée', tone: 'purple' };
   if (order.status === 'cancelled') return { label: 'Annulée', tone: 'error' };
@@ -76,6 +100,7 @@ export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' 
       ? { label: `Payée & ${handedOver}`, tone: 'success' }
       : { label: `${handedOver} · à encaisser`, tone: 'warning' };
   }
+  if (isDeliveryFailed(order)) return { label: 'Non livrée · à relancer', tone: 'orange' };
   switch (order.delivery_status) {
     case 'out_for_delivery': return { label: 'À livrer · en route', tone: 'brand' };
     case 'assigned':         return { label: 'À livrer', tone: 'info' };

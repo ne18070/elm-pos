@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeEqual } from '@/lib/safe-equal';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { sendFcm, isFcmConfigured } from '@/lib/fcm';
+import { deliveryFailedText } from '@/lib/order-delivery';
+import type { Order } from '@pos-types';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +16,9 @@ export const runtime = 'nodejs';
  * - migration 205, `{ kind, ... }` : nouvelle commande en ligne (`order`), nouvelle
  *   demande de prestation (`service_order`), commande attribuée à un livreur
  *   (`livreur_assigned` → téléphones de CE livreur uniquement) ; migration 206 : un livreur
- *   lève la main sur une commande (`livreur_claim` → l'équipe, pour l'attribuer).
+ *   lève la main sur une commande (`livreur_claim` → l'équipe, pour l'attribuer) ;
+ *   migration 218 : `delivery_failed` (non livrée → l'équipe) et `livreur_relaunch`
+ *   (livraison relancée → téléphones du livreur).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -183,7 +187,7 @@ async function serviceOrderAlert(admin: ReturnType<typeof getSupabaseAdmin>, ser
 }
 
 /** Commande attribuée à un livreur (migration 204) : ses téléphones seulement */
-async function livreurAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string) {
+async function livreurAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string, relaunch = false) {
   const { data } = await admin
     .from('orders')
     .select('id, business_id, livreur_id, customer_name, delivery_address, delivery_status, status')
@@ -203,7 +207,7 @@ async function livreurAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId:
   }
   const alert: Alert = {
     businessId: o.business_id,
-    title: '🛵 Nouvelle livraison',
+    title: relaunch ? '🔁 Livraison à refaire' : '🛵 Nouvelle livraison',
     body: `${o.customer_name?.trim() || 'Client'}${o.delivery_address ? ` · ${o.delivery_address}` : ''}`,
     tag: `livreur-order-${o.id}`,
     webUrl: null,
@@ -236,6 +240,28 @@ async function claimAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: s
   };
 }
 
+/** Livraison non aboutie (migration 218) : à relancer, confier à un autre ou annuler */
+async function failedAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
+  const { data } = await admin
+    .from('orders')
+    .select('id, business_id, customer_name, status, delivery_failed_at, delivery_failed_reason, delivery_failed_note')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!data?.delivery_failed_at || (data.status !== 'pending' && data.status !== 'paid')) return null;
+  return {
+    businessId: data.business_id,
+    title: '⚠️ Commande non livrée',
+    body: [
+      data.customer_name?.trim() || 'Client',
+      deliveryFailedText(data as unknown as Order) || 'à relancer',
+    ].join(' · '),
+    // Pas « shop-order- » : cette alerte-là est retirée dès qu'un livreur est attribué
+    tag: `shop-echec-${data.id}`,
+    webUrl: '/orders?tab=online',
+    appPath: `/partenaire/commandes?business=${q(data.business_id)}&commande=${q(data.id)}`,
+  };
+}
+
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
@@ -243,11 +269,13 @@ export async function POST(req: NextRequest) {
   };
   const admin = getSupabaseAdmin();
 
-  if (payload.kind === 'order' || payload.kind === 'service_order' || payload.kind === 'livreur_claim') {
+  if (payload.kind === 'order' || payload.kind === 'service_order' || payload.kind === 'livreur_claim'
+      || payload.kind === 'delivery_failed') {
     const id = payload.kind === 'service_order' ? payload.serviceOrderId : payload.orderId;
     if (!id) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
     const alert = payload.kind === 'order' ? await orderAlert(admin, id)
       : payload.kind === 'livreur_claim' ? await claimAlert(admin, id)
+      : payload.kind === 'delivery_failed' ? await failedAlert(admin, id)
       : await serviceOrderAlert(admin, id);
     if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const recipients = await shopRecipients(admin, alert.businessId);
@@ -257,12 +285,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 
-  if (payload.kind === 'livreur_assigned') {
+  if (payload.kind === 'livreur_assigned' || payload.kind === 'livreur_relaunch') {
     if (!payload.orderId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
-    const res = await livreurAlert(admin, payload.orderId);
+    const res = await livreurAlert(admin, payload.orderId, payload.kind === 'livreur_relaunch');
     if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const sent = await deliver(admin, res.alert, res.recipients);
-    console.info('[client-push/shop-alert] livreur_assigned', payload.orderId, sent);
+    console.info('[client-push/shop-alert]', payload.kind, payload.orderId, sent);
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 

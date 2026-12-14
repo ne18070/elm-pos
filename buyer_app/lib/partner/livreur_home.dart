@@ -9,6 +9,7 @@ import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
+import 'delivery_failure.dart';
 import 'handover_location.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
@@ -365,6 +366,34 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
   }
 
+  /// « J'arrive » : notification au client, ou WhatsApp prêt à envoyer s'il n'a pas l'appli
+  Future<void> _announce(PartnerOrder order) async {
+    bool? notified;
+    await _run(order, () async => notified = await widget.repository.announceArrival(order.id), 'Le client est prévenu');
+    if (notified != false || !mounted) return;
+    final phone = order.customerPhone ?? '';
+    if (digitsOnly(phone).length < 7) {
+      showPartnerToast(context, 'Ce client n’a ni l’appli ni numéro : il ne peut pas être prévenu.');
+      return;
+    }
+    final text = arrivingWhatsAppMessage(order, shopName: _business.name, currency: _business.currency);
+    showPartnerToast(context, 'Ce client n’a pas l’appli : envoyez le message WhatsApp');
+    await launchUrl(
+      Uri.parse('https://wa.me/${whatsAppNumber(phone)}?text=${Uri.encodeComponent(text)}'),
+      mode: LaunchMode.externalApplication,
+    );
+  }
+
+  Future<void> _reportFailed(PartnerOrder order) async {
+    final failure = await askDeliveryFailure(context);
+    if (failure == null || !mounted) return;
+    await _run(
+      order,
+      () => widget.repository.reportDeliveryFailed(order.id, failure.reason, failure.note),
+      'Signalé : la boutique et le client sont prévenus',
+    );
+  }
+
   Future<void> _chooseBusiness() async {
     final picked = await showModalBottomSheet<PartnerBusiness>(
       context: context,
@@ -536,6 +565,8 @@ class _LivreurHomeState extends State<LivreurHome> {
                                   'Bonne route ! Commande en cours de livraison',
                                 ),
                                 onCollect: () => _collect(order),
+                                onArriving: () => _announce(order),
+                                onFailed: () => _reportFailed(order),
                                 onDelivered: () => _run(
                                   order,
                                   () => _deliver(order),
@@ -641,6 +672,8 @@ class _DeliveryCard extends StatelessWidget {
     required this.busy,
     required this.onStart,
     required this.onCollect,
+    required this.onArriving,
+    required this.onFailed,
     required this.onDelivered,
   });
 
@@ -649,6 +682,8 @@ class _DeliveryCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onStart;
   final VoidCallback onCollect;
+  final VoidCallback onArriving;
+  final VoidCallback onFailed;
   final VoidCallback onDelivered;
 
   @override
@@ -664,7 +699,7 @@ class _DeliveryCard extends StatelessWidget {
       action = FilledButton.icon(
         onPressed: busy ? null : onStart,
         icon: const Icon(Icons.delivery_dining_outlined),
-        label: const Text('Démarrer la livraison'),
+        label: Text(order.isDeliveryFailed ? 'Repartir chez le client' : 'Démarrer la livraison'),
       );
     } else if (!paid) {
       action = FilledButton.icon(
@@ -693,13 +728,27 @@ class _DeliveryCard extends StatelessWidget {
               Row(
                 children: [
                   StatusChip(
-                    label: order.isOutForDelivery ? 'À livrer · en route' : 'À livrer',
-                    tone: StatusTone.info,
+                    label: order.isDeliveryFailed
+                        ? 'Non livrée'
+                        : order.isOutForDelivery
+                            ? 'À livrer · en route'
+                            : 'À livrer',
+                    tone: order.isDeliveryFailed ? StatusTone.warning : StatusTone.info,
                   ),
                   const SizedBox(width: 8),
                   Text(order.reference, style: theme.textTheme.bodySmall),
                 ],
               ),
+              // Utile aussi au livreur suivant : ce qui a bloqué la dernière fois
+              if (deliveryFailedText(order) case final failed?) ...[
+                const SizedBox(height: 8),
+                Text(
+                  order.isDeliveryFailed
+                      ? '$failed. La boutique voit avec le client : ne repartez qu’une fois d’accord avec elle.'
+                      : 'Tentative précédente : $failed',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ],
               if (address.isNotEmpty || directions != null) ...[
                 const SizedBox(height: 8),
                 Row(
@@ -771,6 +820,28 @@ class _DeliveryCard extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         if (busy) const Padding(padding: EdgeInsets.only(bottom: 8), child: LinearProgressIndicator()),
+        if (order.isOutForDelivery && order.canReportDelivery) ...[
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: busy || order.deliveryArrivingAt != null ? null : onArriving,
+                  icon: Icon(order.deliveryArrivingAt != null ? Icons.check_rounded : Icons.campaign_outlined),
+                  label: Text(order.deliveryArrivingAt != null ? 'Client prévenu' : 'J’arrive'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: busy ? null : onFailed,
+                  style: OutlinedButton.styleFrom(foregroundColor: scheme.error),
+                  child: const Text('Non livrée'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+        ],
         action,
       ],
     );

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Banknote, Bike, MapPin, MessageCircle, PackageCheck, Phone, RefreshCw, Smartphone } from 'lucide-react';
+import { Banknote, Bike, Check, MapPin, Megaphone, MessageCircle, PackageCheck, Phone, RefreshCw, Smartphone } from 'lucide-react';
 import { Badge, Button, EmptyState, SkeletonCard } from '@/components/ui';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -9,13 +9,17 @@ import { toUserError } from '@/lib/user-error';
 import { formatCurrency } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
 import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
-import { deliveryStatusBadge, isCashOnDelivery, isDeliveryFeeToSet } from '@/lib/order-delivery';
+import { deliveryFailedText, deliveryStatusBadge, isCashOnDelivery, isDeliveryFailed, isDeliveryFeeToSet } from '@/lib/order-delivery';
+import { arrivingMessage } from '@/lib/delivery-share';
+import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
+import { useDeliveryFailure } from '@/components/orders/useDeliveryFailure';
 import { readCurrentPosition } from '@/lib/current-position';
 import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handover-location';
 import { completeOrderPayment, getMyDeliveries, recordHandoverLocation } from '@services/supabase/orders';
 import {
-  claimOrderDelivery, getClaimableOrders, releaseOrderClaim, startOrderDelivery, type ClaimableOrder,
+  announceDeliveryArrival, claimOrderDelivery, getClaimableOrders, releaseOrderClaim, reportDeliveryFailed,
+  startOrderDelivery, type ClaimableOrder,
 } from '@services/supabase/livreurs';
 import type { Order } from '@pos-types';
 
@@ -76,6 +80,25 @@ export default function MesLivraisonsPage() {
   }, [business?.id, load]);
 
   const { deliver, codeDialog } = useDeliveryCode();
+  const { askFailure, failureDialog } = useDeliveryFailure();
+  // « J'arrive » à un client sans l'appli : le bouton devient « Prévenir par WhatsApp »
+  const [toTell, setToTell] = useState<string[]>([]);
+
+  async function announce(order: Order) {
+    await act(order.id, async () => {
+      if (await announceDeliveryArrival(order.id)) return;
+      if (!order.customer_phone) throw new Error('Ce client n’a ni l’appli ni numéro : il ne peut pas être prévenu.');
+      setToTell((ids) => [...ids, order.id]);
+      return false;
+    }, 'Le client est prévenu');
+  }
+
+  async function reportFailed(order: Order) {
+    const failure = await askFailure();
+    if (!failure) return;
+    await act(order.id, () => reportDeliveryFailed(order.id, failure.reason, failure.note),
+      'Signalé : la boutique et le client sont prévenus');
+  }
 
   // Position enregistrée à « Livrée » (migration 215) : choix du livreur, null = pas
   // encore demandé, undefined = pas encore lu
@@ -133,6 +156,7 @@ export default function MesLivraisonsPage() {
   return (
     <div className="h-full flex flex-col">
       {codeDialog}
+      {failureDialog}
       <div className="px-4 sm:px-6 py-4 border-b border-surface-border flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-content-primary">Mes livraisons</h1>
@@ -174,6 +198,12 @@ export default function MesLivraisonsPage() {
             )}
             {active.map((o) => (
               <DeliveryCard key={o.id} order={o} fmt={fmt} busy={busy === o.id}
+                onArriving={() => announce(o)}
+                onFailed={() => reportFailed(o)}
+                onTell={toTell.includes(o.id)
+                  ? () => triggerWhatsAppShare(o.customer_phone, arrivingMessage(o, business?.name ?? '',
+                    isDeliveryFeeToSet(o) ? 0 : getRemainingAmount(o), business?.currency))
+                  : undefined}
                 onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Livraison démarrée : le client est prévenu')}
                 onCollect={(method) => act(o.id, () => completeOrderPayment({ orderId: o.id, method, amount: getRemainingAmount(o) }), 'Paiement encaissé')}
                 onDelivered={() => user && act(o.id, () => deliverHere(o.id, user.id), 'Commande livrée ✓')}
@@ -227,11 +257,15 @@ export default function MesLivraisonsPage() {
   );
 }
 
-function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
+function DeliveryCard({ order, fmt, busy, onOut, onArriving, onTell, onFailed, onCollect, onDelivered }: {
   order: Order;
   fmt: (n: number) => string;
   busy: boolean;
   onOut: () => void;
+  onArriving: () => void;
+  /** Client sans l'appli : ouvre WhatsApp, message prêt */
+  onTell?: () => void;
+  onFailed: () => void;
   onCollect: (method: 'cash' | 'mobile_money') => void;
   onDelivered: () => void;
 }) {
@@ -239,6 +273,8 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
   const paid      = remaining <= 0.01;
   const onTheWay  = order.delivery_status === 'out_for_delivery';
   const badge     = deliveryStatusBadge(order);
+  const failed    = isDeliveryFailed(order);
+  const failure   = deliveryFailedText(order);
   const address   = order.delivery_address?.trim() || order.delivery_location?.address || '';
   const mapsUrl   = order.delivery_location
     ? `https://www.google.com/maps/search/?api=1&query=${order.delivery_location.latitude},${order.delivery_location.longitude}`
@@ -255,6 +291,15 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
         </div>
         {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
       </div>
+
+      {/* Utile aussi au livreur suivant : ce qui a bloqué la dernière fois */}
+      {failure && (
+        <p className="text-sm text-content-primary">
+          {failed
+            ? `${failure}. La boutique voit avec le client : ne repartez qu'une fois d'accord avec elle.`
+            : `Tentative précédente : ${failure}`}
+        </p>
+      )}
 
       {address && (
         <div className="flex items-start gap-2 text-sm text-content-primary">
@@ -300,10 +345,23 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
         </a>
       )}
 
+      {onTheWay && order.delivery_failed_at !== undefined && (
+        <div className="grid grid-cols-2 gap-2">
+          {order.delivery_arriving_at ? (
+            <Button variant="secondary" className="h-11" disabled><Check className="w-4 h-4" /> Client prévenu</Button>
+          ) : onTell ? (
+            <Button variant="secondary" className="h-11" onClick={onTell}><MessageCircle className="w-4 h-4" /> WhatsApp : j&apos;arrive</Button>
+          ) : (
+            <Button variant="secondary" className="h-11" disabled={busy} onClick={onArriving}><Megaphone className="w-4 h-4" /> J&apos;arrive</Button>
+          )}
+          <Button variant="ghost" className="h-11" disabled={busy} onClick={onFailed}>Non livrée</Button>
+        </div>
+      )}
+
       {/* Étape suivante */}
       {!onTheWay ? (
         <Button className="w-full h-12" loading={busy} onClick={onOut}>
-          <Bike className="w-4 h-4" /> À livrer
+          <Bike className="w-4 h-4" /> {failed ? 'Repartir chez le client' : 'À livrer'}
         </Button>
       ) : !paid ? (
         <div className="space-y-1.5">
