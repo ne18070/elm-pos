@@ -240,6 +240,9 @@ class PartnerOrder {
     this.handoverLocation,
     this.handoverAccuracy,
     this.handoverDistance,
+    this.deliveryFeeOpen = false,
+    this.deliveryFeeSetAt,
+    this.deliveryFeeEditable = false,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -273,6 +276,10 @@ class PartnerOrder {
         handoverAccuracy:
             (json['handover_location'] is Map) ? _toIntOrNull((json['handover_location'] as Map)['accuracy']) : null,
         handoverDistance: _toIntOrNull(json['handover_distance_m']),
+        deliveryFeeOpen: json['delivery_fee_open'] == true,
+        deliveryFeeSetAt: DateTime.tryParse('${json['delivery_fee_set_at']}')?.toLocal(),
+        // Colonne absente : migration 217 pas appliquée, rien n'est proposé
+        deliveryFeeEditable: json.containsKey('delivery_fee_open'),
       );
 
   final String id;
@@ -328,6 +335,18 @@ class PartnerOrder {
 
   /// Frais de livraison, compris dans [total] (migration 212)
   final double deliveryFee;
+
+  /// Frais non annoncés au client en commandant : la boutique les fixe (migration 217).
+  /// Sinon, elle peut seulement les baisser.
+  final bool deliveryFeeOpen;
+  final DateTime? deliveryFeeSetAt;
+  final bool deliveryFeeEditable;
+
+  bool get isDeliveryFeeToSet => deliveryFeeOpen && deliveryFeeSetAt == null && canSetDeliveryFee;
+
+  /// Mêmes conditions que set_order_delivery_fee
+  bool get canSetDeliveryFee =>
+      deliveryFeeEditable && isDelivery && status == 'pending' && !isHandedOver && (deliveryFeeOpen || deliveryFee > 0);
   final String? deliveryAddress;
 
   /// Point GPS choisi par le client sur la carte (migration 208)

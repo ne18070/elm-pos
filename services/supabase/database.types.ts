@@ -3707,6 +3707,8 @@ export type Database = {
           customer_phone: string | null
           customer_phone2: string | null
           delivery_fee: number
+          delivery_fee_open: boolean
+          delivery_fee_set_at: string | null
           handover_check: string | null
           handover_note: string | null
           handover_location: Json | null
@@ -3754,6 +3756,8 @@ export type Database = {
           customer_phone?: string | null
           customer_phone2?: string | null
           delivery_fee?: number
+          delivery_fee_open?: boolean
+          delivery_fee_set_at?: string | null
           handover_check?: string | null
           handover_note?: string | null
           handover_location?: Json | null
@@ -3801,6 +3805,8 @@ export type Database = {
           customer_phone?: string | null
           customer_phone2?: string | null
           delivery_fee?: number
+          delivery_fee_open?: boolean
+          delivery_fee_set_at?: string | null
           handover_check?: string | null
           handover_note?: string | null
           handover_location?: Json | null
@@ -8176,6 +8182,10 @@ export type Database = {
       complete_order_payment: {
         Args: { p_amount: number; p_method: string; p_order_id: string }
         Returns: undefined
+      }
+      set_order_delivery_fee: {
+        Args: { p_fee: number; p_order_id: string }
+        Returns: Json
       }
       record_handover_location: {
         Args: { p_accuracy_m?: number; p_latitude: number; p_longitude: number; p_order_id: string }

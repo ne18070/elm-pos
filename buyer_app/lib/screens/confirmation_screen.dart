@@ -182,7 +182,17 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                         ],
                       ),
                     ),
-                  if (order.isDelivery && order.deliveryFee > 0)
+                  if (order.deliveryFeePending)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text('Livraison')),
+                          Text('À fixer par la boutique'),
+                        ],
+                      ),
+                    )
+                  else if (order.isDelivery && order.deliveryFee > 0)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
@@ -203,6 +213,14 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                       ),
                     ],
                   ),
+                  if (order.deliveryFeePending) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Les frais de livraison s’ajouteront à ce total. Vous serez prévenu dès que la boutique '
+                      'les aura fixés.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ],
               ),
             ),

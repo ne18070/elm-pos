@@ -212,6 +212,11 @@ export default function ConfirmationPage() {
             <span className="font-bold text-slate-800">Total</span>
             <span className="font-black text-brand-600 text-lg">{formatCurrency(order.total, currency)}</span>
           </div>
+          {order.delivery_fee_pending && (
+            <p className="text-xs text-slate-600">
+              Frais de livraison pas encore compris : la boutique les fixe et vous communique le nouveau total.
+            </p>
+          )}
         </div>
 
         {/* Instructions paiement */}

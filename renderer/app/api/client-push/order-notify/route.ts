@@ -12,6 +12,8 @@ export const runtime = 'nodejs';
  *
  * L'étape, le texte et le lien sont déduits de la commande lue en base — jamais du
  * corps de la requête. Chaque étape n'est envoyée qu'une fois (claim_order_notification).
+ * `event: 'delivery_fee'` (migration 217) : la boutique a fixé les frais de livraison, un
+ * message par changement.
  * Destinataires : le téléphone qui a passé la commande en ligne
  * (client_order_push_devices) et les appareils liés au comptoir pour ce numéro
  * (client_app_order_push_targets).
@@ -105,6 +107,23 @@ async function deliveryCodeText(
     : '';
 }
 
+/** Frais de livraison fixés ou baissés par la boutique, commande pas encore payée (migration 217) */
+async function deliveryFeeStep(admin: ReturnType<typeof getSupabaseAdmin>, order: OrderRow): Promise<Step | null> {
+  if (order.status !== 'pending') return null;
+  const { data } = await admin
+    .from('orders').select('delivery_fee, delivery_fee_set_at').eq('id', order.id).maybeSingle();
+  if (!data?.delivery_fee_set_at) return null;
+  const biz = order.businesses?.name || 'la boutique';
+  const currency = order.businesses?.currency ?? null;
+  const fee = Number(data.delivery_fee) || 0;
+  return {
+    state: `delivery_fee:${data.delivery_fee_set_at}`,
+    title: fee > 0 ? '🚚 Frais de livraison fixés' : '🎁 Livraison offerte',
+    body: `${fee > 0 ? `Livraison ${biz} : ${formatAmount(fee, currency)}.` : `${biz} vous offre la livraison.`} `
+      + `Total de votre commande : ${formatAmount(Number(order.total) || 0, currency)}.`,
+  };
+}
+
 function isWebhookCall(req: NextRequest): boolean {
   const expected = process.env.CLIENT_PUSH_WEBHOOK_SECRET;
   const given = req.headers.get('x-webhook-secret');
@@ -113,7 +132,7 @@ function isWebhookCall(req: NextRequest): boolean {
 
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
-  const { orderId } = await req.json().catch(() => ({}));
+  const { orderId, event } = await req.json().catch(() => ({}));
   if (!orderId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
 
   const admin = getSupabaseAdmin();
@@ -125,7 +144,7 @@ export async function POST(req: NextRequest) {
   if (!row) return NextResponse.json({ error: 'Commande introuvable' }, { status: 404 });
   const order = row as unknown as OrderRow;
 
-  const step = orderStep(order);
+  const step = event === 'delivery_fee' ? await deliveryFeeStep(admin, order) : orderStep(order);
   if (!step) return NextResponse.json({ ok: true, skipped: 'no step' });
   if (order.delivery_type === 'delivery') step.body += await deliveryCodeText(admin, order.id, step.state);
 

@@ -21,6 +21,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
+import { OrderDeliveryFee } from './OrderDeliveryFee';
 import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
@@ -660,12 +661,12 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
                 <span>{fmt(editMode ? editTax : order.tax_amount)}</span>
               </div>
             )}
-            {deliveryFee > 0 && (
-              <div className="flex justify-between text-sm text-content-secondary">
-                <span>Frais de livraison</span>
-                <span>{fmt(deliveryFee)}</span>
-              </div>
-            )}
+            <OrderDeliveryFee
+              order={order}
+              currency={currency}
+              readOnly={editMode}
+              onChanged={(patch) => onOrderPatched?.(order.id, (o) => ({ ...o, ...patch }))}
+            />
             <div className="flex justify-between font-bold text-content-primary pt-1 border-t border-surface-border">
               <span>Total</span>
               <span>{fmt(editMode ? editTotal : order.total)}</span>

@@ -741,6 +741,14 @@ class _DeliveryCard extends StatelessWidget {
                   child: Text('Note : ${order.notes!.trim()}',
                       style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
                 ),
+              if (order.isDeliveryFeeToSet)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Frais de livraison pas encore fixés : appelez la boutique avant d’encaisser.',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
+                  ),
+                ),
               const SizedBox(height: 8),
               Row(
                 children: [

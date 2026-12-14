@@ -231,6 +231,7 @@ class BoutiqueOrderDetail {
     required this.total,
     required this.items,
     this.deliveryFee = 0,
+    this.deliveryFeePending = false,
     this.customerName,
     this.customerPhone,
     this.deliveryAddress,
@@ -246,6 +247,7 @@ class BoutiqueOrderDetail {
         status: (json['status'] as String?) ?? 'pending',
         total: _toDouble(json['total']),
         deliveryFee: _toDouble(json['delivery_fee'] ?? 0),
+        deliveryFeePending: json['delivery_fee_pending'] == true,
         items: json['items'] is List
             ? (json['items'] as List)
                 .whereType<Map>()
@@ -268,6 +270,9 @@ class BoutiqueOrderDetail {
 
   /// Frais de livraison, compris dans [total]
   final double deliveryFee;
+
+  /// La boutique doit encore fixer les frais (migration 217) : le total va changer
+  final bool deliveryFeePending;
   final List<BoutiqueOrderItem> items;
   final String? customerName;
   final String? customerPhone;

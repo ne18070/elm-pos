@@ -9,7 +9,7 @@ import { toUserError } from '@/lib/user-error';
 import { formatCurrency } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
 import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
-import { deliveryStatusBadge, isCashOnDelivery } from '@/lib/order-delivery';
+import { deliveryStatusBadge, isCashOnDelivery, isDeliveryFeeToSet } from '@/lib/order-delivery';
 import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
 import { readCurrentPosition } from '@/lib/current-position';
 import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handover-location';
@@ -274,6 +274,12 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
           {fmt(paid ? getPaidAmount(order) : remaining)}
         </span>
       </div>
+
+      {isDeliveryFeeToSet(order) && (
+        <p className="text-sm text-status-warning">
+          Frais de livraison pas encore fixés : appelez la boutique avant d&apos;encaisser.
+        </p>
+      )}
 
       {/* Contact & itinéraire : un tap */}
       <div className="grid grid-cols-3 gap-2">

@@ -129,6 +129,8 @@ export interface BoutiqueOrderDetail {
   subtotal: number;
   /** Compris dans total (migration 212) */
   delivery_fee?: number;
+  /** La boutique doit encore fixer les frais (migration 217) : le total va changer */
+  delivery_fee_pending?: boolean;
   total: number;
   customer_name: string | null;
   customer_phone: string | null;

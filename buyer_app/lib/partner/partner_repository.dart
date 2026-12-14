@@ -329,13 +329,14 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
-  /// Colonnes arrivées avec une migration (211 à 215), dans l'ordre : tant qu'elle
+  /// Colonnes arrivées avec une migration (211 à 217), dans l'ordre : tant qu'elle
   /// n'est pas appliquée, la colonne manque (42703) et on relit sans elle.
   static const _recentOrderColumns = [
     'customer_phone2',
     'delivery_fee',
     'handover_check, handover_note',
     'handover_location, handover_distance_m',
+    'delivery_fee_open, delivery_fee_set_at',
   ];
   static int _recentOrderCount = _recentOrderColumns.length;
 
@@ -438,6 +439,13 @@ class PartnerRepository {
       'p_method': method,
       'p_amount': order.balanceDue,
     });
+  }
+
+  /// Frais de livraison fixés par la boutique (set_order_delivery_fee, migration 217).
+  /// Renvoie false si aucun téléphone du client n'a pu être prévenu.
+  Future<bool> setDeliveryFee(String orderId, double fee) async {
+    final result = await _db.rpc('set_order_delivery_fee', params: {'p_order_id': orderId, 'p_fee': fee});
+    return result is Map && result['client_notified'] == true;
   }
 
   /// Remise au client : retirée en boutique ou livrée (confirm_order_delivery).

@@ -151,7 +151,8 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
       return { title: `Remboursement de ${money(d.amount)}`, lines: d.reason ? [`Motif : ${d.reason}`] : [], tone: 'purple' };
     case 'client_notified': {
       const state = String(d.state);
-      const label = (DELIVERY_STATUS_LABEL as Record<string, string>)[state] ?? STATUS.order[state]?.label ?? state;
+      const label = state.startsWith('delivery_fee:') ? 'frais de livraison fixés'
+        : (DELIVERY_STATUS_LABEL as Record<string, string>)[state] ?? STATUS.order[state]?.label ?? state;
       return { title: `Client notifié : ${label}`, lines: [], tone: 'neutral' };
     }
     case 'review':

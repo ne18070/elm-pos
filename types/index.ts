@@ -199,6 +199,9 @@ export interface Order {
   customer_phone2?: string | null;
   /** Frais de livraison, compris dans total (migration 212) */
   delivery_fee?: number | null;
+  /** Frais non annoncés au client en commandant : la boutique les fixe (migration 217) */
+  delivery_fee_open?: boolean;
+  delivery_fee_set_at?: string | null;
   hotel_reservation_id?: string;
   table_id?: string;
   reseller_id?: string | null;

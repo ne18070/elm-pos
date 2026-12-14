@@ -185,6 +185,12 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - `businesses.delivery_zones` `[{km, fee}]` (1–6, ascending, NULL = flat `delivery_fee`), straight-line distance from the shop location (214) to the client's point. With zones, `delivery_fee` = « plus loin, ou sans position » (the UIs require it ≥ the highest zone fee, otherwise hiding one's position is cheaper) and `delivery_free_from` applies only inside the zones. Shop without a location → flat fee.
 - Same rule in three places, same rounding (meters, point at 6 decimals): `_boutique_delivery_fee(id, subtotal, point)` (SQL), `DeliveryPricing` (app), `boutiqueDeliveryFee` (web). Clients that know zones send `delivery_fee_by_distance: true`; without it the server checks the flat fee, otherwise every order from an old app version would be refused.
 
+### Delivery fee set by the shop (migration 217)
+
+- `orders.delivery_fee_open` = no fee was announced to the client when ordering (« à voir avec la boutique », or an old app version); « à fixer » while `delivery_fee_set_at` is NULL. The shop sets it with `set_order_delivery_fee` (app `DeliveryFeeDialog`, web `OrderDeliveryFee`): online delivery orders, unpaid, not delivered, never by a livreur. A fee the client DID see when ordering can only go down.
+- The client is told by push (`trg_orders_client_notify_fee` → `/order-notify` `event: 'delivery_fee'`, one per change); `client_notified: false` → the shop is offered a WhatsApp message.
+- The fee rule now lives in one SQL function, `_boutique_delivery_fee_known` (NULL = not announced).
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

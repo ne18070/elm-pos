@@ -651,6 +651,18 @@ export async function confirmOrderDelivery(orderId: string, deliveredBy: string)
   }));
 }
 
+/**
+ * Frais de livraison fixés par la boutique (migration 217), avant l'encaissement.
+ * `client_notified` false : aucun téléphone du client à prévenir.
+ */
+export async function setOrderDeliveryFee(
+  orderId: string, fee: number,
+): Promise<{ delivery_fee: number; total: number; client_notified: boolean }> {
+  const { data, error } = await supabase.rpc('set_order_delivery_fee', { p_order_id: orderId, p_fee: fee });
+  if (error) throw new Error(error.message);
+  return data as unknown as { delivery_fee: number; total: number; client_notified: boolean };
+}
+
 export interface HandoverResult {
   ok: boolean;
   error?: 'code_required' | 'wrong_code';

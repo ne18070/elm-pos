@@ -54,6 +54,20 @@ export function livreurAppMessage({ order, shopName, currency, remaining, hasAcc
   return lines.join('\n');
 }
 
+/**
+ * Frais de livraison fixés (migration 217), pour un client sans l'appli. Même texte que
+ * l'app partenaire (`deliveryFeeWhatsAppMessage`, buyer_app/lib/partner/order_delivery_fee.dart).
+ */
+export function deliveryFeeMessage(
+  order: Pick<Order, 'id' | 'customer_name' | 'delivery_fee' | 'total'>, shopName: string, currency?: string,
+): string {
+  const name = order.customer_name?.trim();
+  const fee = Number(order.delivery_fee ?? 0);
+  return `Bonjour${name ? ` ${name}` : ''}, pour votre commande #${order.id.slice(0, 8).toUpperCase()} chez ${shopName.trim()}, `
+    + `${fee > 0 ? `les frais de livraison sont de ${formatCurrency(fee, currency)}` : 'la livraison est offerte'}. `
+    + `Total à payer : ${formatCurrency(order.total, currency)}.`;
+}
+
 /** Ouvre WhatsApp sur le numéro du livreur, message prêt : la boutique n'a plus qu'à envoyer. */
 export function notifyLivreurOnWhatsApp(livreurPhone: string, input: LivreurAppMessageInput): void {
   triggerWhatsAppShare(livreurPhone, livreurAppMessage(input));

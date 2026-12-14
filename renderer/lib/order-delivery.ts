@@ -85,6 +85,21 @@ export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' 
   return { label: 'Nouvelle', tone: 'info' };
 }
 
+type FeeOrder = Pick<Order,
+  'source' | 'status' | 'delivery_type' | 'delivery_status' | 'delivery_fee' | 'delivery_fee_open' | 'delivery_fee_set_at'>;
+
+/** Frais de livraison modifiables par la boutique : mêmes conditions que set_order_delivery_fee (217) */
+export function canSetDeliveryFee(order: FeeOrder): boolean {
+  return order.delivery_fee_open !== undefined && order.source === 'boutique' && order.delivery_type === 'delivery'
+    && order.status === 'pending' && order.delivery_status !== 'delivered'
+    && (order.delivery_fee_open || Number(order.delivery_fee ?? 0) > 0);
+}
+
+/** « À voir avec la boutique » : frais à fixer avant d'encaisser */
+export function isDeliveryFeeToSet(order: FeeOrder): boolean {
+  return canSetDeliveryFee(order) && !!order.delivery_fee_open && !order.delivery_fee_set_at;
+}
+
 /** Preuve de remise au client (migration 213), vide si la commande n'a pas de code */
 export function handoverLabel(order: Pick<Order, 'handover_check' | 'handover_note'>): string {
   switch (order.handover_check) {

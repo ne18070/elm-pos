@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
+import 'order_delivery_fee.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -413,6 +414,43 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     );
   }
 
+  /// Frais « à voir avec la boutique » fixés, ou frais annoncés baissés
+  Future<void> _setDeliveryFee() async {
+    final fee = await showDialog<double>(
+      context: context,
+      builder: (_) => DeliveryFeeDialog(order: _order, currency: _currency),
+    );
+    if (fee == null || !mounted) return;
+    bool? notified;
+    await _run(() async {
+      notified = await widget.repository.setDeliveryFee(_order.id, fee);
+      return false; // Annoncé ci-dessous, selon que le client est prévenu ou non
+    }, '');
+    if (!mounted || notified == null) return;
+    final phone = _order.customerPhone;
+    if (notified! || digitsOnly(phone ?? '').length < 7) {
+      showPartnerToast(context, notified! ? 'Frais enregistrés : le client est prévenu' : 'Frais de livraison enregistrés');
+      return;
+    }
+    final tell = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Prévenir le client'),
+        content: Text(
+          'Frais enregistrés. Nouveau total : ${formatCurrency(_order.total, _currency)}.\n\n'
+          'Ce client n’a pas l’appli : envoyez-lui le nouveau total par WhatsApp.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Plus tard')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('WhatsApp')),
+        ],
+      ),
+    );
+    if (tell != true || !mounted) return;
+    final text = deliveryFeeWhatsAppMessage(_order, shopName: widget.business.name, currency: _currency);
+    await openExternal(context, Uri.parse('https://wa.me/${whatsAppNumber(phone!)}?text=${Uri.encodeComponent(text)}'));
+  }
+
   /// « Attribuer au livreur » : choix parmi les livreurs actifs (ou retrait)
   Future<void> _assign() async {
     List<PartnerLivreur> livreurs;
@@ -647,6 +685,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
               const SizedBox(height: 10),
               _DeliveryInfo(order: order),
             ],
+            if (order.isDeliveryFeeToSet) ...[
+              const SizedBox(height: 12),
+              DeliveryFeeToSetCard(onSet: _busy ? null : _setDeliveryFee),
+            ],
             if (deliveryFlow && order.livreurId != null && _livreurStatus?.hasApp == false) ...[
               const SizedBox(height: 12),
               _LivreurWithoutAppCard(
@@ -711,8 +753,24 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                         ),
                       ),
                     const Divider(height: 20),
-                    if (order.deliveryFee > 0)
-                      _TotalLine(label: 'Livraison', value: formatCurrency(order.deliveryFee, _currency)),
+                    if (order.deliveryFee > 0 || order.canSetDeliveryFee)
+                      _TotalLine(
+                        label: 'Livraison',
+                        value: order.isDeliveryFeeToSet
+                            ? 'À fixer'
+                            : order.deliveryFee > 0
+                                ? formatCurrency(order.deliveryFee, _currency)
+                                : 'Offerte',
+                        color: order.isDeliveryFeeToSet ? scheme.error : null,
+                      ),
+                    if (order.canSetDeliveryFee && !order.isDeliveryFeeToSet)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _busy ? null : _setDeliveryFee,
+                          child: const Text('Modifier les frais de livraison'),
+                        ),
+                      ),
                     _TotalLine(label: 'Total', value: formatCurrency(order.total, _currency), bold: true),
                     if (!order.isCancelled) ...[
                       _TotalLine(label: 'Déjà payé', value: formatCurrency(order.amountPaid, _currency)),

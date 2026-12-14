@@ -171,7 +171,17 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
             if (order.itemCount > order.items.fold<int>(0, (n, i) => n + i.quantity) && order.items.isNotEmpty)
               Text('…', style: theme.textTheme.bodyMedium),
-            if ((_detail?.deliveryFee ?? 0) > 0)
+            if (_detail?.deliveryFeePending ?? false)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Livraison', style: theme.textTheme.bodyLarge)),
+                    const Text('À fixer par la boutique'),
+                  ],
+                ),
+              )
+            else if ((_detail?.deliveryFee ?? 0) > 0)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Row(
@@ -191,6 +201,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
                 ],
+              ),
+            if (_detail?.deliveryFeePending ?? false)
+              Text(
+                'Les frais de livraison s’ajouteront à ce total. Vous serez prévenu dès que la boutique les aura fixés.',
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             // Avis vérifié : commande payée et remise, une seule fois
             if (_detail?.canReview ?? false) ...[
