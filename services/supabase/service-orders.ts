@@ -706,14 +706,15 @@ export async function payServiceOrder(
   id: string,
   amount: number,
   paymentMethod: string,
-  actor?: ServiceOrderActor
+  actor?: ServiceOrderActor,
+  /** Points de fidélité utilisés en plus de `amount` (0 : tout est réglé en points) */
+  loyaltyPoints = 0,
 ): Promise<{ isFullyPaid: boolean; loyaltyError?: string }> {
-  // Atomic: lock row + update order + insert payment in one DB transaction
-  const { data, error } = await supabase.rpc('pay_service_order', {
-    p_id:     id,
-    p_amount: amount,
-    p_method: paymentMethod,
-  });
+  // Atomic: lock row + update order + insert payment(s) in one DB transaction
+  const payment = { p_id: id, p_amount: amount, p_method: paymentMethod };
+  const { data, error } = loyaltyPoints > 0
+    ? await supabase.rpc('pay_service_order_with_points', { ...payment, p_points: loyaltyPoints })
+    : await supabase.rpc('pay_service_order', payment);
   if (error) throw new Error(error.message);
 
   const result = data as {
@@ -723,13 +724,13 @@ export async function payServiceOrder(
   };
 
   // Side-effects run after the transaction commits — failures don't affect payment
+  // Accounting sync: fire-and-forget (un acompte a sa propre écriture)
+  syncServiceOrdersAccounting(result.business_id).catch(e =>
+    console.warn('[service-orders] accounting sync failed', e)
+  );
+
   let loyaltyError: string | undefined;
   if (result.is_fully_paid) {
-    // Accounting sync: fire-and-forget
-    syncServiceOrdersAccounting(result.business_id).catch(e =>
-      console.warn('[service-orders] accounting sync failed', e)
-    );
-
     // Loyalty: surface the error to the caller instead of swallowing it
     if (result.client_name) {
       try {
@@ -752,6 +753,7 @@ export async function payServiceOrder(
       order_number:   result.order_number,
       amount,
       payment_method: paymentMethod,
+      ...(loyaltyPoints > 0 ? { loyalty_points: loyaltyPoints } : {}),
       total:          result.total,
       paid_amount:    result.new_paid_amount,
       client_name:    result.client_name ?? null,

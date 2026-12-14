@@ -223,6 +223,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - A sale already in the journal is never rewritten: what it left in 411 tells which payments it contains. Insert payments and refunds BEFORE sales, otherwise an interrupted sync loses a payment for good.
 - Anything that changes a booked payment or order amount must call `_reset_order_journal_entry` (drops the sale, its payment entries and a cancellation; the next sync rebuilds them, or nothing if the order is cancelled).
 
+### Journal entries and points of the workshop (migration 224)
+
+- `sync_service_orders_accounting` (SQL, the only place of the rule; the web just calls it after each payment and from « Synchroniser »): a deposit = its own entry (`source 'service_order'`, `source_id` = **payment** id, its day and method, credits 419); the sale = whole amount in 7065 on the day it is settled (`source_id` = work order), taking the deposits back from 419; a cancellation reverses what the journal holds (`source 'refund'`). An already booked sale is rebuilt only if its amount or date changed.
+- Loyalty points are a discount (7091), never cash. Points + money go through `pay_service_order_with_points` (one transaction): never redeem the points from the client, then pay separately — the value of the points must exist as a `loyalty` row in `service_order_payments`, otherwise the order stays unpaid.
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

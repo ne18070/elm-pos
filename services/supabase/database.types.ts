@@ -8792,6 +8792,15 @@ export type Database = {
         Args: { p_amount: number; p_id: string; p_method: string }
         Returns: Json
       }
+      pay_service_order_with_points: {
+        Args: {
+          p_amount: number
+          p_id: string
+          p_method: string
+          p_points: number
+        }
+        Returns: Json
+      }
       refund_order: {
         Args: {
           p_amount: number

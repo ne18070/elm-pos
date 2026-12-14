@@ -1245,80 +1245,13 @@ export async function syncHonorairesAccounting(businessId: string): Promise<numb
   return count;
 }
 
-// --- Synchronisation ordres de service (prestations) -------------------------
+// --- Synchronisation des travaux de l'atelier (prestations) ------------------
 //
-// Synce les service_orders avec status = 'paye'.
-// Écriture :
-//   Débit  571/576/521 (Caisse selon méthode) : paid_amount
-//   Crédit 7065 (Prestations de services)     : paid_amount
+// Calcul en base (migration 224) : l'acompte à son jour en 419, la vente en 7065 au jour du
+// solde, l'annulation au jour où l'argent est rendu.
 
 export async function syncServiceOrdersAccounting(businessId: string): Promise<number> {
-  const { data: rpcData, error: rpcError } = await rpc('sync_service_orders_accounting', {
-    p_business_id: businessId,
-  });
-
-  if (!rpcError) return Number(rpcData ?? 0);
-
-  const rpcMessage = `${rpcError.code ?? ''} ${rpcError.message ?? ''}`;
-  if (!rpcMessage.includes('sync_service_orders_accounting')) {
-    throw new Error(rpcError.message);
-  }
-
-  const existing = await _fetchAllRows<{ source_id: string | null }>((from, to) =>
-    db('journal_entries')
-      .select('source_id')
-      .eq('business_id', businessId)
-      .eq('source', 'service_order')
-      .order('id', { ascending: true })
-      .range(from, to),
-  );
-  const synced = new Set(existing.map((e) => e.source_id));
-
-  type _SoRow = {
-    id: string; order_number: number; paid_amount: number;
-    payment_method: string | null; paid_at: string | null;
-    subject_ref: string | null; client_name: string | null;
-  };
-  // Paginé — sinon plafonné à 1000 lignes par PostgREST.
-  const rows = await _fetchAllRows<_SoRow>((from, to) =>
-    supabase
-      .from('service_orders')
-      .select('id, order_number, paid_amount, payment_method, paid_at, subject_ref, client_name')
-      .eq('business_id', businessId)
-      .eq('status', 'paye')
-      .gt('paid_amount', 0)
-      .order('id', { ascending: true })
-      .range(from, to) as unknown as _Rows<_SoRow>,
-  );
-
-  let count = 0;
-  for (const o of rows) {
-    if (synced.has(o.id)) continue;
-    const amount = round2(Number(o.paid_amount) || 0);
-    if (amount <= 0) continue;
-
-    const entryDate = (o.paid_at ?? new Date().toISOString()).slice(0, 10);
-    const debitCode = o.payment_method === 'mobile' || o.payment_method === 'mobile_money' ? '576'
-      : o.payment_method === 'card' || o.payment_method === 'bank' ? '521'
-      : '571';
-
-    const desc = `Prestation OT-${String(o.order_number).padStart(4, '0')}${o.subject_ref ? ` — ${o.subject_ref}` : ''}${o.client_name ? ` / ${o.client_name}` : ''}`;
-
-    const ok = await _insertBalancedEntry(
-      {
-        business_id: businessId,
-        entry_date:  entryDate,
-        reference:   `OT-${String(o.order_number).padStart(4, '0')}`,
-        description: desc,
-        source:      'service_order',
-        source_id:   o.id,
-      },
-      [
-        { account_code: debitCode, account_name: acctName(debitCode, 'Caisse'), debit: amount, credit: 0 },
-        { account_code: '7065',    account_name: acctName('7065'),              debit: 0,      credit: amount },
-      ],
-    );
-    if (ok) count++;
-  }
-  return count;
+  const { data, error } = await rpc('sync_service_orders_accounting', { p_business_id: businessId });
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
 }

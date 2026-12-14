@@ -262,6 +262,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
       status: order.status, notes: order.notes,
       items: (order.items ?? []).map(i => ({ name: i.name, price: i.price, quantity: i.quantity, total: i.total })),
       total: order.total, paid_amount: order.paid_amount, payment_method: order.payment_method,
+      payments: order.payments?.map(p => ({ amount: p.amount, method: p.method, paid_at: p.paid_at })),
       loyalty,
     }, business as any));
   }

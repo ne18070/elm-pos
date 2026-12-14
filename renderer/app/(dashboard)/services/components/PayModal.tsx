@@ -10,7 +10,7 @@ import { useCashSessionStore } from '@/store/cashSession';
 import { cn, formatCurrency } from '@/lib/utils';
 import { toUserError } from '@/lib/user-error';
 import { payServiceOrder, saveDelayNote, type ServiceOrder } from '@services/supabase/service-orders';
-import { getLoyaltyConfig, getClientBalance, redeemPoints, type LoyaltyConfig } from '@services/supabase/loyalty';
+import { getLoyaltyConfig, getClientBalance, type LoyaltyConfig } from '@services/supabase/loyalty';
 import { computeChange, suggestRoundAmounts } from '@domain/payment.service';
 
 // Sous-ensemble de méthodes propre aux ordres de service (≠ méthodes POS)
@@ -104,23 +104,15 @@ export function PayModal({ order, currency, onClose, onPaid }: {
     setSaving(true);
     setErreur('');
     try {
-      // 1. Déduire les points fidélité
-      if (useLoyalty && loyaltyConfig && maxRedeemablePoints >= loyaltyConfig.min_redeem) {
-        await redeemPoints(
-          order.business_id,
-          order.client_name!,
-          order.client_phone ?? null,
-          maxRedeemablePoints,
-          loyaltyConfig,
-          order.id,
-        );
-      }
+      const usedPoints = useLoyalty && canUseLoyalty ? maxRedeemablePoints : 0;
+      // Le montant dû, pas le montant tendu : la monnaie rendue n'entre pas en caisse
+      const received   = balanceAfterLoyalty > 0 ? Math.min(parsedAmount, balanceAfterLoyalty) : 0;
 
-      // 2. Enregistrer le paiement (atomique)
-      const payResult = balanceAfterLoyalty === 0
-        ? await payServiceOrder(order.id, loyaltyDiscount, 'loyalty', { userId: user?.id, userName: user?.full_name })
-        // Le montant dû, pas le montant tendu : la monnaie rendue n'entre pas en caisse
-        : await payServiceOrder(order.id, balanceAfterLoyalty > 0 ? Math.min(parsedAmount, balanceAfterLoyalty) : parsedAmount, method, { userId: user?.id, userName: user?.full_name });
+      // Points et argent enregistrés ensemble : tout passe, ou rien
+      const payResult = await payServiceOrder(
+        order.id, received, usedPoints > 0 && received === 0 ? 'loyalty' : method,
+        { userId: user?.id, userName: user?.full_name }, usedPoints,
+      );
 
       if (hasDelay && delayNote.trim()) {
         await saveDelayNote(order.id, delayNote);

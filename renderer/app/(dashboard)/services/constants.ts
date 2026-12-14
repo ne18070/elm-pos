@@ -23,6 +23,7 @@ export const PAY_METHODS = [
   { value: 'card',   label: 'Carte'        },
   { value: 'bank',   label: 'Virement'     },
   { value: 'check',  label: 'Chèque'       },
+  { value: 'loyalty', label: 'Points de fidélité' },
 ];
 
 export function subjectTypeCfg(type: string | null | undefined) {

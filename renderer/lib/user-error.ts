@@ -11,6 +11,13 @@ export function toUserError(err: unknown): string {
   if (raw.startsWith('MONTANT_SUPERIEUR_AU_RESTE:')) {
     return raw.replace(/^MONTANT_SUPERIEUR_AU_RESTE:\s*/, '');
   }
+  // Points de fidélité d'un travail (pay_service_order_with_points, migration 224)
+  if (raw.includes('FIDELITE_SOLDE_INSUFFISANT')) {
+    return 'Le client n’a plus assez de points. Rien n’a été enregistré : fermez cette fenêtre et recommencez.';
+  }
+  if (raw.includes('FIDELITE_')) {
+    return 'Les points de fidélité ne peuvent pas être utilisés ici. Rien n’a été enregistré.';
+  }
   // Circuit de livraison (migration 204) : messages déjà rédigés
   const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*(.+)$/);
   if (delivery) {
