@@ -332,8 +332,12 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
     const giveBack = received > 0
       ? `Rendez au client les ${fmt(received)} déjà versés : la caisse et la comptabilité les comptent comme rendus.\n\n`
       : '';
+    // Rendus par la base à l'annulation (migration 225)
+    const points = order.payments?.some((p) => p.method === 'loyalty')
+      ? 'Les points de fidélité utilisés sont rendus au client automatiquement.\n\n'
+      : '';
     if (!(await confirmAsync(
-      `Annuler cette commande ?\n\n${giveBack}Le stock sera restauré et le coupon éventuellement appliqué sera annulé.`,
+      `Annuler cette commande ?\n\n${giveBack}${points}Le stock sera restauré et le coupon éventuellement appliqué sera annulé.`,
       { confirmLabel: 'Annuler la commande' },
     ))) return;
     try {

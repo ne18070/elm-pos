@@ -118,6 +118,8 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
   const moneyReceived = order.payments
     ? order.payments.filter((p) => p.method !== 'loyalty').reduce((s, p) => s + Number(p.amount), 0)
     : order.paid_amount;
+  // Rendus par la base à l'annulation (migration 225)
+  const paidWithPoints = order.payments?.some((p) => p.method === 'loyalty') ?? false;
   const typeCfg = subjectTypeCfg(order.subject_type);
   const canEditOrder = can('edit_service_order');
   const canUpdateStatus = can('update_service_status');
@@ -788,7 +790,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
       {showCancelConfirm && (
         <ConfirmModal
           title="Annuler ce travail"
-          message={`${moneyReceived > 0 ? `Rendez au client les ${formatCurrency(moneyReceived, currency)} déjà versés : la caisse les compte comme rendus. ` : ''}Êtes-vous sûr de vouloir annuler ce travail ? Cette action est irréversible.`}
+          message={`${moneyReceived > 0 ? `Rendez au client les ${formatCurrency(moneyReceived, currency)} déjà versés : la caisse les compte comme rendus. ` : ''}${paidWithPoints ? 'Ses points de fidélité lui sont rendus automatiquement. ' : ''}Êtes-vous sûr de vouloir annuler ce travail ? Cette action est irréversible.`}
           confirmLabel="Oui, annuler"
           cancelLabel="Non, garder"
           type="danger"

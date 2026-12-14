@@ -227,6 +227,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 - `sync_service_orders_accounting` (SQL, the only place of the rule; the web just calls it after each payment and from « Synchroniser »): a deposit = its own entry (`source 'service_order'`, `source_id` = **payment** id, its day and method, credits 419); the sale = whole amount in 7065 on the day it is settled (`source_id` = work order), taking the deposits back from 419; a cancellation reverses what the journal holds (`source 'refund'`). An already booked sale is rebuilt only if its amount or date changed.
 - Loyalty points are a discount (7091), never cash. Points + money go through `pay_service_order_with_points` (one transaction): never redeem the points from the client, then pay separately — the value of the points must exist as a `loyalty` row in `service_order_payments`, otherwise the order stays unpaid.
+- Cancelling an order or a work order gives the used points back, whatever the path (triggers `trg_orders_return_points` / `trg_service_orders_return_points`, migration 225): an `adjust` row linked to the order balances the `redeem` one. Earlier cancellations were caught up by migration 226. Not for refunds (given back in money).
 
 ### Service layer pattern
 

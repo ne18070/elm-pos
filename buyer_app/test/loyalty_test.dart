@@ -26,6 +26,13 @@ void main() {
     expect(c.recent.single.label, 'Points gagnés');
   });
 
+  test('mouvements : points rendus après une annulation', () {
+    String label(String type, int points) => LoyaltyMove(type: type, points: points, createdAt: DateTime(2026)).label;
+    expect(label('redeem', -400), 'Points utilisés');
+    expect(label('adjust', 400), 'Points rendus');
+    expect(label('adjust', -400), 'Ajustement');
+  });
+
   test('seuil atteint', () {
     final c = card(150);
     expect(c.canRedeem, isTrue);

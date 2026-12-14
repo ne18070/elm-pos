@@ -292,12 +292,8 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('Annuler ${_order.reference} ?'),
-          content: Text(
-            _order.paidAmount > 0
-                ? 'Rendez au client les ${formatCurrency(_order.paidAmount, widget.business.currency)} déjà versés : la '
-                    'caisse les compte comme rendus. Il est prévenu de l’annulation.'
-                : 'Le client est prévenu de l’annulation.',
-          ),
+          // Bouton proposé seulement tant que rien n'est payé : rien à rendre au client
+          content: const Text('Le client est prévenu de l’annulation.'),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Garder')),
             TextButton(
