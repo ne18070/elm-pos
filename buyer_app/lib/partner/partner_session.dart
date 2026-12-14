@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import 'business_header_client.dart';
 
@@ -61,7 +62,7 @@ class PartnerSession extends ChangeNotifier {
   /// Appelée à chaque ouverture de l'espace partenaire : après un échec réseau, la
   /// session reste enregistrée et la restauration est retentée à l'ouverture suivante.
   Future<void> restore() {
-    _subscription ??= client.auth.onAuthStateChange.listen(_persist);
+    _subscription ??= client.auth.onAuthStateChange.listen(_persist, onError: _onAuthError);
     if (_restored || isSignedIn) return Future.value();
     return _restoring ??= _restore().whenComplete(() => _restoring = null);
   }
@@ -93,6 +94,18 @@ class PartnerSession extends ChangeNotifier {
       // Autre échec réseau (socket, DNS…) : même chose qu'AuthRetryableFetchException
     }
     notifyListeners();
+  }
+
+  /// Supabase émet aussi sur ce flux les échecs de rafraîchissement du jeton, y compris
+  /// ceux du rafraîchissement automatique en arrière-plan. Hors ligne, c'est attendu :
+  /// la session est conservée et Supabase réessaie tout seul. Sans ce gestionnaire,
+  /// l'erreur n'était attrapée nulle part et remontait comme un plantage.
+  void _onAuthError(Object error, StackTrace stack) {
+    if (error is AuthException) {
+      debugPrint('Session partenaire non rafraîchie : $error');
+      return;
+    }
+    CrashReporting.record(error, stack, reason: 'Session partenaire');
   }
 
   Future<void> _persist(AuthState state) async {

@@ -61,6 +61,7 @@ class MyOrder {
     this.items = const [],
     this.itemCount = 0,
     this.placedInApp = false,
+    this.deliveryCode,
   });
 
   /// Ligne de client_app_purchases
@@ -104,6 +105,7 @@ class MyOrder {
             .toList(),
         itemCount: _toInt(json['item_count']),
         placedInApp: true,
+        deliveryCode: json['delivery_code'] as String?,
       );
 
   final String? id;
@@ -126,6 +128,13 @@ class MyOrder {
 
   /// Passée depuis ce téléphone (sinon : remontée par une boutique liée)
   final bool placedInApp;
+
+  /// Code à donner au livreur (migration 213), gardé sur le téléphone : il doit
+  /// rester lisible sans réseau quand le livreur est à la porte
+  final String? deliveryCode;
+
+  /// Code à afficher : une livraison encore attendue
+  String? get codeToShow => isDelivery && isOpen && deliveryStatus != 'delivered' ? deliveryCode : null;
 
   /// Identifiant stable pour fusionner et masquer
   String get key => token ?? id ?? '${businessName}_${createdAt.toIso8601String()}';
@@ -221,6 +230,7 @@ class MyOrder {
         items: other.items.isEmpty || (_hasProductIds(items) && !_hasProductIds(other.items)) ? items : other.items,
         itemCount: other.itemCount > 0 ? other.itemCount : itemCount,
         placedInApp: placedInApp || other.placedInApp,
+        deliveryCode: other.deliveryCode ?? deliveryCode,
       );
 
   Map<String, Object?> toJson() => {
@@ -238,6 +248,7 @@ class MyOrder {
         'delivery_status': deliveryStatus,
         'items': items.map((i) => i.toJson()).toList(),
         'item_count': itemCount,
+        'delivery_code': deliveryCode,
       };
 }
 

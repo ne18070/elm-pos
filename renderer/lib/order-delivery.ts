@@ -84,3 +84,13 @@ export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' 
   if (paid) return { label: order.delivery_type === 'delivery' ? 'Payée · à préparer' : 'Payée · à remettre', tone: 'orange' };
   return { label: 'Nouvelle', tone: 'info' };
 }
+
+/** Preuve de remise au client (migration 213), vide si la commande n'a pas de code */
+export function handoverLabel(order: Pick<Order, 'handover_check' | 'handover_note'>): string {
+  switch (order.handover_check) {
+    case 'code':      return 'Livraison confirmée par le code du client';
+    case 'no_code':   return `Livrée sans le code du client${order.handover_note ? ` : ${order.handover_note.toLowerCase()}` : ''}`;
+    case 'unchecked': return 'Livrée sans que le code du client soit demandé';
+    default:          return '';
+  }
+}

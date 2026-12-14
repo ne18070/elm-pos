@@ -200,6 +200,7 @@ export function generateThermalReceipt(order: Order, business: Business, extra?:
     <tr><td>Sous-total</td><td class="right">${fmt(order.subtotal, cur)}</td></tr>
     ${couponLine}
     ${order.tax_amount > 0 ? `<tr><td>TVA</td><td class="right">${fmt(order.tax_amount, cur)}</td></tr>` : ''}
+    ${Number(order.delivery_fee) > 0 ? `<tr><td>Livraison</td><td class="right">${fmt(Number(order.delivery_fee), cur)}</td></tr>` : ''}
     <tr class="total-row">
       <td>TOTAL</td>
       <td class="right">${fmt(order.total, cur)}</td>
@@ -329,6 +330,7 @@ export function generateA4DuplicateInvoice(order: Order, business: Business): st
           <tr><td>${order.coupon_code ? `Coupon (${order.coupon_code})` : 'Remise'}</td><td style="color:#c0392b">-${fmt(order.discount_amount, cur)}</td></tr>
           ` : ''}
           ${order.tax_amount > 0 ? `<tr><td>TVA</td><td>${fmt(order.tax_amount, cur)}</td></tr>` : ''}
+          ${Number(order.delivery_fee) > 0 ? `<tr><td>Frais de livraison</td><td>${fmt(Number(order.delivery_fee), cur)}</td></tr>` : ''}
           <tr class="total-final"><td>TOTAL TTC</td><td>${fmt(order.total, cur)}</td></tr>
           <tr><td colspan="2" style="font-size:8px;font-style:italic;color:#4a5568;padding:3px 6px 2px;line-height:1.4;border-bottom:1px solid #e2e8f0">
             Arrêté à la somme de : <strong>${amountInWords(order.total, cur)}</strong>
@@ -2001,6 +2003,12 @@ export function generateDistributeurInvoice(
         </thead>
         <tbody>${rows}</tbody>
         <tfoot>
+          ${Number(order.delivery_fee) > 0 ? `
+          <tr>
+            <td colspan="4" class="td-sm">Frais de livraison</td>
+            <td class="td-sm td-r">${fmt(toHT(Number(order.delivery_fee)), cur)}</td>
+            <td class="td-sm td-r">${fmt(Number(order.delivery_fee), cur)}</td>
+          </tr>` : ''}
           <tr class="tfoot-row">
             <td colspan="4" class="td-sm">TOTAL</td>
             <td class="td-sm td-r td-bold">${fmt(totalHT, cur)}</td>

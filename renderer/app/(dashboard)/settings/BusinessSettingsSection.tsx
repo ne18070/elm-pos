@@ -5,7 +5,7 @@ import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import {
   updateBusiness, uploadBusinessLogo, deleteBusinessLogo,
-  getBusinessDescription, setBusinessDescription, BUSINESS_DESCRIPTION_MAX,
+  getBusinessDescription, setBusinessDescription, getDeliveryFees, setDeliveryFees, BUSINESS_DESCRIPTION_MAX,
 } from '@services/supabase/business';
 import { normalizeSlug, isValidUrl } from './settings-utils';
 import { toUserError } from '@/lib/user-error';
@@ -61,6 +61,30 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
       .catch(() => { /* champ caché plutôt qu'un état faux */ });
     return () => { cancelled = true; };
   }, [business?.id]);
+
+  // Frais de livraison des commandes en ligne (migration 212), même principe
+  const [fees, setFees] = useState<{ fee: string; freeFrom: string } | undefined>(undefined);
+  const [feesDirty, setFeesDirty] = useState(false);
+
+  useEffect(() => {
+    if (!business?.id) return;
+    let cancelled = false;
+    setFees(undefined);
+    setFeesDirty(false);
+    getDeliveryFees(business.id)
+      .then((value) => {
+        if (cancelled || !value) return;
+        setFees({ fee: value.delivery_fee?.toString() ?? '', freeFrom: value.delivery_free_from?.toString() ?? '' });
+      })
+      .catch(() => { /* champs cachés plutôt qu'un état faux */ });
+    return () => { cancelled = true; };
+  }, [business?.id]);
+
+  const changeFees = (patch: Partial<{ fee: string; freeFrom: string }>) => {
+    setFees((prev) => (prev ? { ...prev, ...patch } : prev));
+    setFeesDirty(true);
+    setIsDirty(true);
+  };
 
   const [echeanceEnabled, setEcheanceEnabled] = useState<boolean>(
     (business?.brand_config?.echeance_enabled as boolean | undefined) ?? false
@@ -137,6 +161,10 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     
     if (!form.name.trim()) { notifError('Le nom commercial est requis'); return; }
     if (isNaN(tax) || tax < 0 || tax > 100) { notifError('TVA invalide (0-100)'); return; }
+    const fee      = fees?.fee.trim() ? Number(fees.fee) : null;
+    const freeFrom = fees?.freeFrom.trim() ? Number(fees.freeFrom) : null;
+    if (fee !== null && !(fee >= 0)) { notifError('Frais de livraison invalides'); return; }
+    if (freeFrom !== null && !(freeFrom > 0)) { notifError('Montant de la livraison gratuite invalide : indiquez un montant ou laissez vide'); return; }
     
     setSaving(true);
     try {
@@ -157,6 +185,11 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         await setBusinessDescription(business.id, description);
         setSavedDescription(description.trim());
         setDescription(description.trim());
+      }
+
+      if (fees && feesDirty) {
+        await setDeliveryFees(business.id, { delivery_fee: fee, delivery_free_from: freeFrom });
+        setFeesDirty(false);
       }
 
       setBusiness({
@@ -317,6 +350,38 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
             <p>Affichée en haut de votre boutique en ligne, de votre page de prestations et dans l&apos;app ELM Boutique.</p>
             <span className="shrink-0 tabular-nums">{description.length}/{BUSINESS_DESCRIPTION_MAX}</span>
           </div>
+        </div>
+      )}
+
+      {fees && (
+        <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="delivery-fee" className="label">Frais de livraison ({form.currency})</label>
+              <input
+                id="delivery-fee"
+                type="number" min="0" step="any" inputMode="decimal"
+                value={fees.fee}
+                onChange={(e) => changeFees({ fee: e.target.value })}
+                className="input"
+                placeholder="Ex : 1500"
+              />
+            </div>
+            <div>
+              <label htmlFor="delivery-free-from" className="label">Livraison gratuite à partir de</label>
+              <input
+                id="delivery-free-from"
+                type="number" min="0" step="any" inputMode="decimal"
+                value={fees.freeFrom}
+                onChange={(e) => changeFees({ freeFrom: e.target.value })}
+                className="input"
+                placeholder="Ex : 20000"
+              />
+            </div>
+          </div>
+          <p className="mt-1 text-xs text-content-muted">
+            Ajoutés au total des commandes en ligne à livrer. 0 = livraison gratuite ; vide = « à voir avec la boutique ».
+          </p>
         </div>
       )}
 

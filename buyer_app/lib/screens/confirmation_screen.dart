@@ -5,6 +5,7 @@ import '../data/boutique_repository.dart';
 import '../models/boutique.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/delivery_code_card.dart';
 
 const _statusLabels = {
   'pending': 'En attente',
@@ -139,6 +140,10 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 24),
+          if (order.isDelivery && order.deliveryCode != null) ...[
+            DeliveryCodeCard(code: order.deliveryCode!),
+            const SizedBox(height: 16),
+          ],
           Card(
             margin: EdgeInsets.zero,
             child: Padding(
@@ -173,6 +178,16 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
                         children: [
                           Expanded(child: Text('${item.name} × ${item.quantity}')),
                           Text(formatCurrency(item.total, currency)),
+                        ],
+                      ),
+                    ),
+                  if (order.isDelivery && order.deliveryFee > 0)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          const Expanded(child: Text('Livraison')),
+                          Text(formatCurrency(order.deliveryFee, currency)),
                         ],
                       ),
                     ),

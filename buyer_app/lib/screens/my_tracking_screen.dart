@@ -203,6 +203,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
               source: 'boutique',
               deliveryType: detail.deliveryType,
               deliveryStatus: detail.deliveryStatus,
+              deliveryCode: detail.deliveryCode,
             ),
           ),
         );

@@ -21,7 +21,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
-import { isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
+import { handoverLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
@@ -139,7 +139,9 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   const editTax      = taxInclusive
     ? (taxRate > 0 ? Math.round(editTaxable * taxRate / (100 + taxRate) * 100) / 100 : 0)
     : Math.round(editTaxable * taxRate) / 100;
-  const editTotal    = taxInclusive ? editTaxable : editTaxable + editTax;
+  // Les frais de livraison restent dus (update_pending_order les garde, migration 212)
+  const deliveryFee  = Number(order.delivery_fee ?? 0);
+  const editTotal    = (taxInclusive ? editTaxable : editTaxable + editTax) + deliveryFee;
 
   function startEdit() {
     setEditLines((order.items ?? []).map((it) => ({
@@ -449,6 +451,12 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
             />
           )}
 
+          {order.handover_check && (
+            <p className={`text-xs rounded-lg px-3 py-2 ${order.handover_check === 'code' ? 'bg-badge-success text-status-success' : 'bg-badge-warning text-status-warning'}`}>
+              {handoverLabel(order)}
+            </p>
+          )}
+
           {/* Client (acompte) */}
           {order.customer_name && (
             <div className="bg-badge-warning border border-status-warning rounded-xl px-3 py-2.5 space-y-0.5">
@@ -637,6 +645,12 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
               <div className="flex justify-between text-sm text-content-secondary">
                 <span>TVA</span>
                 <span>{fmt(editMode ? editTax : order.tax_amount)}</span>
+              </div>
+            )}
+            {deliveryFee > 0 && (
+              <div className="flex justify-between text-sm text-content-secondary">
+                <span>Frais de livraison</span>
+                <span>{fmt(deliveryFee)}</span>
               </div>
             )}
             <div className="flex justify-between font-bold text-content-primary pt-1 border-t border-surface-border">

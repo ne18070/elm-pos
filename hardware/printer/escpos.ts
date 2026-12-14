@@ -14,6 +14,8 @@ export interface ReceiptLines {
   couponNotes?: string;  // label pour free_item, absent pour les autres
   discount?: string;
   tax?: string;
+  /** Frais de livraison, compris dans le total. */
+  deliveryFee?: string;
   total: string;
   paymentMethod: string;
   footer?: string;
@@ -75,6 +77,7 @@ export function formatReceiptLines(data: ReceiptData): ReceiptLines {
     couponNotes: order.coupon_notes ?? undefined,
     discount: order.discount_amount > 0 ? fmt(order.discount_amount) : undefined,
     tax: order.tax_amount > 0 ? fmt(order.tax_amount) : undefined,
+    deliveryFee: Number(order.delivery_fee) > 0 ? fmt(Number(order.delivery_fee)) : undefined,
     total: fmt(order.total),
     paymentMethod: order.payments.map((p) => p.method).join(', '),
     footer: business.receipt_footer,
@@ -118,6 +121,7 @@ export function generateTextReceipt(data: ReceiptData): string {
       ? [row(`Offre (${lines.couponCode})`, lines.couponNotes)]
       : []),
     ...(lines.tax ? [row('Tax', lines.tax)] : []),
+    ...(lines.deliveryFee ? [row('Livraison', lines.deliveryFee)] : []),
     row('TOTAL', lines.total),
     divider,
     `Payment: ${lines.paymentMethod}`,

@@ -443,7 +443,7 @@ export async function deleteJournalEntries(businessId: string, ids: string[]): P
 interface _OrderRow {
   id: string; created_at: string; updated_at: string;
   status: string; subtotal: number; tax_amount: number;
-  discount_amount: number; total: number; order_channel: string;
+  discount_amount: number; delivery_fee: number; total: number; order_channel: string;
 }
 interface _PayRow { order_id: string; method: string; amount: number; }
 interface _LineInput { entry_id: string; account_code: string; account_name: string; debit: number; credit: number; }
@@ -538,7 +538,7 @@ export async function syncAccounting(businessId: string): Promise<number> {
   const orderList = await _fetchAllRows<_OrderRow>((from, to) =>
     supabase
       .from('orders')
-      .select('id, created_at, updated_at, status, subtotal, tax_amount, discount_amount, total, order_channel')
+      .select('id, created_at, updated_at, status, subtotal, tax_amount, discount_amount, delivery_fee, total, order_channel')
       .eq('business_id', businessId)
       .in('status', ['paid', 'pending', 'refunded'])
       // tri sur (created_at, id) : created_at seul n'est pas unique → avec
@@ -589,8 +589,11 @@ export async function syncAccounting(businessId: string): Promise<number> {
     const tax      = round2(Number(o.tax_amount) || 0);
     const disc     = round2(Number(o.discount_amount) || 0);
     const tot      = round2(Number(o.total) || 0);
+    // Frais de livraison facturés au client, compris dans total (migration 212)
+    const fee      = round2(Number(o.delivery_fee) || 0);
     // TVA « en dedans » ? total ≈ sub - remise (sinon total ≈ sub - remise + TVA)
-    const taxInclusive = tax > 0 && Math.abs((sub - disc) - tot) < Math.abs((sub - disc + tax) - tot);
+    const goods        = round2(tot - fee);
+    const taxInclusive = tax > 0 && Math.abs((sub - disc) - goods) < Math.abs((sub - disc + tax) - goods);
     const rev      = round2(taxInclusive ? sub - tax : sub);  // produit HT à comptabiliser
     const revCode  = isRS ? '706' : '701';
     const revName  = acctName(revCode, isRS ? 'Prestations de services' : 'Ventes de marchandises');
@@ -613,14 +616,17 @@ export async function syncAccounting(businessId: string): Promise<number> {
       if (disc > 0)    lines.push({ account_code: '7091', account_name: acctName('7091'), debit: disc, credit: 0 });
       if (rev > 0)     lines.push({ account_code: revCode, account_name: revName, debit: 0, credit: rev });
       if (tax > 0)     lines.push({ account_code: '4441', account_name: acctName('4441'), debit: 0, credit: tax });
+      if (fee > 0)     lines.push({ account_code: '706', account_name: acctName('706'), debit: 0, credit: fee });
     } else {
       const refunded = round2(refundMap[o.id] ?? tot);
       const ratio    = tot > 0 ? Math.min(1, refunded / tot) : 1;
       const rRev  = round2((taxInclusive ? sub - tax : sub) * ratio);
       const rTax  = round2(tax  * ratio);
       const rDisc = round2(disc * ratio);
+      const rFee  = round2(fee  * ratio);
       if (rRev > 0)  lines.push({ account_code: '701', account_name: acctName('701'), debit: rRev, credit: 0 });
       if (rTax > 0)  lines.push({ account_code: '4441', account_name: acctName('4441'), debit: rTax, credit: 0 });
+      if (rFee > 0)  lines.push({ account_code: '706', account_name: acctName('706'), debit: rFee, credit: 0 });
       if (rDisc > 0) lines.push({ account_code: '7091', account_name: acctName('7091'), debit: 0, credit: rDisc });
       if (refunded > 0) lines.push({ account_code: '571', account_name: acctName('571'), debit: 0, credit: refunded });
     }

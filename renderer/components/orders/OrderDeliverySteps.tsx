@@ -7,7 +7,8 @@ import { toUserError } from '@/lib/user-error';
 import { useCan } from '@/hooks/usePermission';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
-import { confirmOrderDelivery, startOrderPicking } from '@services/supabase/orders';
+import { startOrderPicking } from '@services/supabase/orders';
+import { useDeliveryCode } from './useDeliveryCode';
 import {
   assignLivreur, getLivreurs, getLivreursAppStatus, startOrderDelivery,
   type Livreur, type LivreurAppStatus,
@@ -85,10 +86,13 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
     { key: 'delivered', label: 'Payée & Livrée', done: status === 'delivered', current: onTheWay && paid },
   ];
 
-  async function run(kind: 'prepare' | 'assign' | 'out' | 'delivered', fn: () => Promise<void>, patch: Partial<Order>, message: string) {
+  const { deliver, codeDialog } = useDeliveryCode();
+
+  // fn renvoie false si l'action a été abandonnée (code du client non saisi)
+  async function run(kind: 'prepare' | 'assign' | 'out' | 'delivered', fn: () => Promise<void | boolean>, patch: Partial<Order>, message: string) {
     setBusy(kind);
     try {
-      await fn();
+      if ((await fn()) === false) return;
       success(message);
       onChanged(patch);
     } catch (err) {
@@ -105,6 +109,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
 
   return (
     <div className="rounded-xl border border-surface-border bg-surface-input p-3 space-y-3">
+      {codeDialog}
       <div className="flex items-start gap-2">
         <Truck className="w-4 h-4 text-content-brand shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
@@ -261,7 +266,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
             className="w-full h-11"
             loading={busy === 'delivered'}
             disabled={busy !== null || !user}
-            onClick={() => user && run('delivered', () => confirmOrderDelivery(order.id, user.id),
+            onClick={() => user && run('delivered', () => deliver(order.id, user.id),
               { delivery_status: 'delivered', delivered_at: new Date().toISOString() },
               'Commande livrée ✓')}
           >

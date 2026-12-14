@@ -16,6 +16,8 @@ class BoutiqueInfo {
     this.logoUrl,
     this.phone,
     this.phone2,
+    this.deliveryFee,
+    this.deliveryFreeFrom,
     this.address,
     this.description,
   });
@@ -27,6 +29,8 @@ class BoutiqueInfo {
         logoUrl: json['logo_url'] as String?,
         phone: phoneOrNull(json['phone'] as String?),
         phone2: phoneOrNull(json['phone2'] as String?),
+        deliveryFee: json['delivery_fee'] == null ? null : _toDouble(json['delivery_fee']),
+        deliveryFreeFrom: json['delivery_free_from'] == null ? null : _toDouble(json['delivery_free_from']),
         address: json['address'] as String?,
         description: (json['description'] as String?)?.trim(),
       );
@@ -39,6 +43,19 @@ class BoutiqueInfo {
 
   /// Second numéro, facultatif (migration 211)
   final String? phone2;
+
+  /// Frais de livraison (migration 212) : null = pas réglé, 0 = gratuit
+  final double? deliveryFee;
+
+  /// Livraison gratuite à partir de ce sous-total
+  final double? deliveryFreeFrom;
+
+  /// Frais pour ce panier, même règle que _boutique_delivery_fee côté serveur ;
+  /// null = la boutique ne les a pas indiqués
+  double? deliveryFeeFor(double subtotal) {
+    final freeFrom = deliveryFreeFrom;
+    return freeFrom != null && subtotal >= freeFrom ? 0 : deliveryFee;
+  }
   final String? address;
 
   /// Présentation saisie par le partenaire (migration 181)
@@ -205,6 +222,7 @@ class BoutiqueOrderDetail {
     required this.status,
     required this.total,
     required this.items,
+    this.deliveryFee = 0,
     this.customerName,
     this.customerPhone,
     this.deliveryAddress,
@@ -212,12 +230,14 @@ class BoutiqueOrderDetail {
     this.deliveryStatus,
     this.notes,
     this.reviewRating,
+    this.deliveryCode,
   });
 
   factory BoutiqueOrderDetail.fromJson(Map<String, dynamic> json) => BoutiqueOrderDetail(
         id: '${json['id']}',
         status: (json['status'] as String?) ?? 'pending',
         total: _toDouble(json['total']),
+        deliveryFee: _toDouble(json['delivery_fee'] ?? 0),
         items: json['items'] is List
             ? (json['items'] as List)
                 .whereType<Map>()
@@ -231,11 +251,15 @@ class BoutiqueOrderDetail {
         deliveryStatus: json['delivery_status'] as String?,
         notes: json['notes'] as String?,
         reviewRating: _toIntOrNull(json['review_rating']),
+        deliveryCode: json['delivery_code'] as String?,
       );
 
   final String id;
   final String status;
   final double total;
+
+  /// Frais de livraison, compris dans [total]
+  final double deliveryFee;
   final List<BoutiqueOrderItem> items;
   final String? customerName;
   final String? customerPhone;
@@ -246,6 +270,9 @@ class BoutiqueOrderDetail {
 
   /// Note déjà donnée sur cette commande (migration 192), sinon null
   final int? reviewRating;
+
+  /// Code à donner au livreur (migration 213) ; null une fois la commande livrée
+  final String? deliveryCode;
 
   bool get isDelivery => deliveryType == DeliveryType.delivery.apiValue;
 

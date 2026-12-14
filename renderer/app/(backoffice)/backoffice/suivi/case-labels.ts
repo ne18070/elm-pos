@@ -121,6 +121,18 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
       return { title: 'Paiement modifié après coup', lines: changeLines(d, ctx), tone: 'error' };
     case 'payment_deleted':
       return { title: `Paiement de ${money(d.amount)} supprimé`, lines: [method].filter(Boolean), tone: 'error' };
+    case 'handover': {
+      const tries = Number(d.wrong_attempts ?? 0);
+      const lines = [
+        d.reason ? `Motif : ${d.reason}` : '',
+        tries > 0 ? `${tries} code${tries > 1 ? 's' : ''} incorrect${tries > 1 ? 's' : ''} avant` : '',
+      ].filter(Boolean);
+      if (d.check === 'code') return { title: 'Remise prouvée : code du client saisi', lines, tone: 'success' };
+      if (d.check === 'no_code') return { title: 'Livrée sans le code du client', lines, tone: 'warning' };
+      return { title: 'Livrée sans que le code soit demandé', lines, tone: 'warning' };
+    }
+    case 'handover_wrong_code':
+      return { title: `Code de livraison incorrect (essai ${d.attempt})`, lines: [], tone: 'error' };
     case 'refund':
       return { title: `Remboursement de ${money(d.amount)}`, lines: d.reason ? [`Motif : ${d.reason}`] : [], tone: 'purple' };
     case 'client_notified': {

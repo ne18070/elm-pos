@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../utils/format.dart';
+import 'delivery_code_sheet.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -331,10 +332,11 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     await openExternal(context, Uri.parse('https://wa.me/${whatsAppNumber(phone)}?text=${Uri.encodeComponent(text)}'));
   }
 
-  Future<void> _run(Future<void> Function() action, String success) async {
+  /// [action] renvoie false si elle a été abandonnée : rien à annoncer
+  Future<void> _run(Future<Object?> Function() action, String success) async {
     setState(() => _busy = true);
     try {
-      await action();
+      final result = await action();
       final fresh = await widget.repository.boutiqueOrder(_order.id);
       if (!mounted) return;
       final livreurBefore = _order.livreurId;
@@ -343,7 +345,7 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       });
       // Livreur attribué ou changé : a-t-il l'appli ?
       if (_order.livreurId != livreurBefore) unawaited(_loadLivreurStatus());
-      showPartnerToast(context, success);
+      if (result != false) showPartnerToast(context, success);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {
@@ -497,7 +499,9 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       );
 
   Future<void> _handOver() => _run(
-        () => widget.repository.confirmHandOver(_order.id),
+        () => _order.isDelivery
+            ? deliverWithCode(context, widget.repository, _order.id)
+            : widget.repository.confirmHandOver(_order.id),
         _order.isDelivery ? 'Commande marquée livrée' : 'Commande marquée retirée',
       );
 
@@ -707,6 +711,8 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                         ),
                       ),
                     const Divider(height: 20),
+                    if (order.deliveryFee > 0)
+                      _TotalLine(label: 'Livraison', value: formatCurrency(order.deliveryFee, _currency)),
                     _TotalLine(label: 'Total', value: formatCurrency(order.total, _currency), bold: true),
                     if (!order.isCancelled) ...[
                       _TotalLine(label: 'Déjà payé', value: formatCurrency(order.amountPaid, _currency)),
@@ -721,6 +727,20 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ),
             ),
+            if (order.handoverLabel != null) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(
+                    order.handoverCheck == 'code' ? Icons.verified_outlined : Icons.info_outline_rounded,
+                    size: 20,
+                    color: order.handoverCheck == 'code' ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(order.handoverLabel!)),
+                ],
+              ),
+            ],
             if ((order.notes ?? '').trim().isNotEmpty) ...[
               const SizedBox(height: 14),
               Card(

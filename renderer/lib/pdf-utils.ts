@@ -99,6 +99,7 @@ export async function generateReceiptPdf(order: Order, business: Business): Prom
   row('Sous-total', fmt(order.subtotal));
   if (order.discount_amount > 0) row('Remise', `-${fmt(order.discount_amount)}`);
   if (order.tax_amount > 0)      row(`TVA (${business.tax_rate ?? 0} %)`, fmt(order.tax_amount));
+  if (Number(order.delivery_fee) > 0) row('Livraison', fmt(Number(order.delivery_fee)));
   row('TOTAL', fmt(order.total), 10, true);
 
   /* Paiements */
@@ -146,6 +147,7 @@ function estimateHeight(order: Order, business: Business): number {
   h += lh(8);                                               // sous-total
   if (order.discount_amount > 0) h += lh(8);
   if (order.tax_amount > 0)      h += lh(8);
+  if (Number(order.delivery_fee) > 0) h += lh(8);
   h += lh(10);                                              // total
   const payments = order.payments ?? [];
   if (payments.length > 0) {

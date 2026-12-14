@@ -193,6 +193,24 @@ class PartnerOrderItem {
   final double total;
 }
 
+/// Réponse de confirm_order_handover (migration 213)
+class HandoverResult {
+  const HandoverResult({required this.done, this.wrongCode = false, this.attemptsLeft = 0});
+
+  factory HandoverResult.fromJson(Map<String, dynamic> json) => HandoverResult(
+        done: json['ok'] == true,
+        wrongCode: json['error'] == 'wrong_code',
+        attemptsLeft: (json['attempts_left'] as num?)?.toInt() ?? 0,
+      );
+
+  /// Commande livrée ; sinon le code du client est demandé
+  final bool done;
+  final bool wrongCode;
+
+  /// 0 : plus d'essai, seule la livraison sans code (avec motif) reste possible
+  final int attemptsLeft;
+}
+
 class PartnerOrder {
   const PartnerOrder({
     required this.id,
@@ -206,6 +224,7 @@ class PartnerOrder {
     this.customerName,
     this.customerPhone,
     this.customerPhone2,
+    this.deliveryFee = 0,
     this.deliveryAddress,
     this.deliveryLocation,
     this.notes,
@@ -215,6 +234,8 @@ class PartnerOrder {
     this.requestedPaymentMethod,
     this.livreurClaimId,
     this.claimName,
+    this.handoverCheck,
+    this.handoverNote,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -232,6 +253,7 @@ class PartnerOrder {
         customerName: json['customer_name'] as String?,
         customerPhone: phoneOrNull(json['customer_phone'] as String?),
         customerPhone2: phoneOrNull(json['customer_phone2'] as String?),
+        deliveryFee: _toDouble(json['delivery_fee'] ?? 0),
         deliveryAddress: json['delivery_address'] as String?,
         deliveryLocation: DeliveryPoint.fromJson(json['delivery_location']),
         notes: json['notes'] as String?,
@@ -241,10 +263,25 @@ class PartnerOrder {
         requestedPaymentMethod: json['requested_payment_method'] as String?,
         livreurClaimId: json['livreur_claim_id'] as String?,
         claimName: (json['claim'] is Map) ? (json['claim'] as Map)['name'] as String? : null,
+        handoverCheck: json['handover_check'] as String?,
+        handoverNote: json['handover_note'] as String?,
       );
 
   final String id;
   final DateTime createdAt;
+
+  /// Preuve de remise (migration 213) : code · no_code (motif dans [handoverNote]) ·
+  /// unchecked (code jamais demandé) ; null : pas livrée, ou commande sans code
+  final String? handoverCheck;
+  final String? handoverNote;
+
+  String? get handoverLabel => switch (handoverCheck) {
+        'code' => 'Livraison confirmée par le code du client',
+        'no_code' => 'Livrée sans le code du client'
+            '${(handoverNote ?? '').isEmpty ? '' : ' : ${handoverNote!.toLowerCase()}'}',
+        'unchecked' => 'Livrée sans que le code du client soit demandé',
+        _ => null,
+      };
 
   /// pending (non soldée) · paid · cancelled · refunded
   final String status;
@@ -263,6 +300,9 @@ class PartnerOrder {
 
   /// Autre numéro à appeler, donné par le client (migration 211)
   final String? customerPhone2;
+
+  /// Frais de livraison, compris dans [total] (migration 212)
+  final double deliveryFee;
   final String? deliveryAddress;
 
   /// Point GPS choisi par le client sur la carte (migration 208)
@@ -587,9 +627,17 @@ class ShopProfile {
     this.descriptionSupported = true,
     this.phone2,
     this.phone2Supported = true,
+    this.deliveryFee,
+    this.deliveryFreeFrom,
+    this.deliveryFeeSupported = true,
   });
 
-  factory ShopProfile.fromJson(Map<String, dynamic> json, {bool descriptionSupported = true, bool phone2Supported = true}) =>
+  factory ShopProfile.fromJson(
+    Map<String, dynamic> json, {
+    bool descriptionSupported = true,
+    bool phone2Supported = true,
+    bool deliveryFeeSupported = true,
+  }) =>
       ShopProfile(
         name: (json['name'] as String?) ?? '',
         phone: phoneOrNull(json['phone'] as String?),
@@ -598,8 +646,11 @@ class ShopProfile {
         logoUrl: json['logo_url'] as String?,
         description: json['description'] as String?,
         directoryListed: json['directory_listed'] != false,
+        deliveryFee: json['delivery_fee'] == null ? null : _toDouble(json['delivery_fee']),
+        deliveryFreeFrom: json['delivery_free_from'] == null ? null : _toDouble(json['delivery_free_from']),
         descriptionSupported: descriptionSupported,
         phone2Supported: phone2Supported,
+        deliveryFeeSupported: deliveryFeeSupported,
       );
 
   /// Limite de businesses.description (migration 181)
@@ -621,16 +672,28 @@ class ShopProfile {
   /// false tant que la migration 211 n'est pas appliquée : le champ est caché
   final bool phone2Supported;
 
+  /// Frais de livraison (migration 212) : null = pas réglé, 0 = gratuit
+  final double? deliveryFee;
+
+  /// Livraison gratuite à partir de ce montant d'articles
+  final double? deliveryFreeFrom;
+
+  /// false tant que la migration 212 n'est pas appliquée : les champs sont cachés
+  final bool deliveryFeeSupported;
+
   ShopProfile copyWith({String? logoUrl, bool clearLogo = false, bool? directoryListed}) => ShopProfile(
         name: name,
         phone: phone,
         phone2: phone2,
+        deliveryFee: deliveryFee,
+        deliveryFreeFrom: deliveryFreeFrom,
         address: address,
         logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
         description: description,
         directoryListed: directoryListed ?? this.directoryListed,
         descriptionSupported: descriptionSupported,
         phone2Supported: phone2Supported,
+        deliveryFeeSupported: deliveryFeeSupported,
       );
 }
 

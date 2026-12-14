@@ -506,6 +506,7 @@ function renderTotals(ctx: RenderCtx, isThermal: boolean): string {
         ${config.showSubtotal ? `<tr><td>Sous-total</td><td class="right">${fmt(order.subtotal, cur)}</td></tr>` : ''}
         ${ctx.couponLine}
         ${config.showTax && order.tax_amount > 0 ? `<tr><td>TVA</td><td class="right">${fmt(order.tax_amount, cur)}</td></tr>` : ''}
+        ${Number(order.delivery_fee) > 0 ? `<tr><td>Livraison</td><td class="right">${fmt(Number(order.delivery_fee), cur)}</td></tr>` : ''}
         <tr class="total-row">
           <td>TOTAL</td>
           <td class="right">${fmt(order.total, cur)}</td>
@@ -525,6 +526,7 @@ function renderTotals(ctx: RenderCtx, isThermal: boolean): string {
         ${config.showSubtotal && order.discount_amount > 0 ? `<tr><td>Sous-total brut</td><td>${fmt(order.subtotal, cur)}</td></tr>` : ''}
         ${ctx.couponLine}
         ${config.showTax && order.tax_amount > 0 ? `<tr><td>TVA</td><td>${fmt(order.tax_amount, cur)}</td></tr>` : ''}
+        ${Number(order.delivery_fee) > 0 ? `<tr><td>Frais de livraison</td><td>${fmt(Number(order.delivery_fee), cur)}</td></tr>` : ''}
         <tr class="total-final"><td>TOTAL TTC</td><td>${fmt(order.total, cur)}</td></tr>
         ${echLabel ? `<tr class="payment-line"><td style="font-weight:700;text-transform:uppercase">Échéance</td><td style="font-weight:700">${echLabel}</td></tr>` : ''}
         ${config.showAmountInWords ? `

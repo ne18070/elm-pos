@@ -12,6 +12,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
 import { formatCurrency } from '@/lib/utils';
 import { OrderVerification } from '@/components/livraison/OrderVerification';
+import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
 import {
   getOrdersForDelivery,
   startOrderPicking,
@@ -134,10 +135,12 @@ export default function LivraisonPage() {
     }
   }
 
+  const { deliver, codeDialog } = useDeliveryCode();
+
   async function handleConfirm() {
     if (!selected || !user) return;
     try {
-      await confirmOrderDelivery(selected.id, user.id);
+      if (!(await deliver(selected.id, user.id))) return;
       if (waConfig?.is_active && selected.customer_phone) {
         sendDeliveryConfirmationToClient(
           { phone_number_id: waConfig.phone_number_id, access_token: waConfig.access_token, business_id: business!.id },
@@ -439,6 +442,8 @@ export default function LivraisonPage() {
           )}
         </div>
       </div>
+
+      {codeDialog}
 
       {/* -- Panneau vérification -- */}
       {selected ? (

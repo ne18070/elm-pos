@@ -10,7 +10,7 @@ import {
   SlidersHorizontal, Eye, EyeOff,
 } from 'lucide-react';
 import {
-  getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder,
+  getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, boutiqueDeliveryFee,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
 import { formatCurrency } from '@/lib/utils';
@@ -448,6 +448,9 @@ export default function BoutiquePage() {
 
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
+  // null : frais non indiqués par la boutique (ou retrait)
+  const deliveryFee = info && deliveryType === 'delivery' ? boutiqueDeliveryFee(info, cartTotal) : null;
+  const orderTotal  = cartTotal + (deliveryFee ?? 0);
 
   const addToCart = useCallback((product: BoutiqueProduct, variant?: BoutiqueVariant) => {
     const key   = cartKey(product.id, variant?.id);
@@ -489,13 +492,20 @@ export default function BoutiquePage() {
         delivery_address: deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
         delivery_type:    deliveryType,
         payment_method:   paymentMethod,
+        delivery_fee:     deliveryType === 'delivery' ? (deliveryFee ?? 0) : undefined,
         items:            cart.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, name: i.name, price: i.price, quantity: i.quantity })),
         notes:            notes.trim() || undefined,
       });
       clearCart();
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.");
+      const message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
+      if (message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
+        // Nouveau total affiché : le client le revoit avant de confirmer
+        const fresh = await getBoutiqueInfo(info.id).catch(() => null);
+        if (fresh) setInfo(fresh);
+      }
+      setSubmitError(message.replace(/^FRAIS_LIVRAISON_MODIFIES:\s*/, ''));
     } finally {
       setSubmitting(false);
     }
@@ -1109,9 +1119,24 @@ export default function BoutiquePage() {
                     <span className="font-medium text-content-primary shrink-0">{formatCurrency(item.price * item.quantity, info.currency)}</span>
                   </div>
                 ))}
+                {deliveryType === 'delivery' && (
+                  <div className="text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="text-content-muted">Livraison</span>
+                      <span className="font-medium text-content-primary">
+                        {deliveryFee == null ? 'À voir avec la boutique' : deliveryFee === 0 ? 'Gratuite' : formatCurrency(deliveryFee, info.currency)}
+                      </span>
+                    </div>
+                    {info.delivery_free_from != null && deliveryFee !== 0 && (
+                      <p className="text-xs text-content-muted mt-0.5">
+                        Plus que {formatCurrency(Number(info.delivery_free_from) - cartTotal, info.currency)} d&apos;achats pour la livraison gratuite.
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="border-t border-surface-border pt-2 flex items-center justify-between">
                   <span className="font-bold text-content-primary">Total</span>
-                  <span className="font-bold text-brand-500 text-lg">{formatCurrency(cartTotal, info.currency)}</span>
+                  <span className="font-bold text-brand-500 text-lg">{formatCurrency(orderTotal, info.currency)}</span>
                 </div>
               </section>
 
@@ -1128,7 +1153,7 @@ export default function BoutiquePage() {
               >
                 {submitting
                   ? <><Loader2 className="w-5 h-5 animate-spin" /> Envoi en cours…</>
-                  : `Confirmer · ${formatCurrency(cartTotal, info.currency)}`
+                  : `Confirmer · ${formatCurrency(orderTotal, info.currency)}`
                 }
               </button>
             </form>

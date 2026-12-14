@@ -59,6 +59,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   DeliveryType _delivery = DeliveryType.pickup;
 
+  /// Relue si la boutique a changé ses frais de livraison pendant la commande
+  late BoutiqueInfo _info = widget.info;
+
+  /// Frais ajoutés au total ; null = retrait, ou frais non indiqués par la boutique
+  double? get _deliveryFee =>
+      _delivery == DeliveryType.delivery ? _info.deliveryFeeFor(widget.cart.total) : null;
+
+  double get _total => widget.cart.total + (_deliveryFee ?? 0);
+
   /// Point GPS choisi sur la carte (facultatif) : le livreur arrive au point exact
   DeliveryPoint? _point;
 
@@ -297,6 +306,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     }
     final isDelivery = _delivery == DeliveryType.delivery;
     final items = widget.cart.toOrderItems();
+    // Figés ici : ce qui est envoyé est ce que le client a vu
+    final deliveryFee = _deliveryFee ?? 0;
+    final total = _total;
     final String token;
     try {
       token = await widget.repository.createOrder(
@@ -306,6 +318,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         customerPhone: _account.profile?.phone ?? withCountryCode(_phone.text),
         customerPhone2: phoneOrNull(_phone2.text),
         deliveryType: _delivery,
+        deliveryFee: isDelivery ? deliveryFee : null,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
         deliveryLocation: isDelivery ? _point?.withAddress(_address.text) : null,
@@ -313,6 +326,15 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         items: items,
       );
     } on PostgrestException catch (e) {
+      if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
+        // Nouveau total affiché : le client le revoit avant de commander
+        try {
+          final fresh = await widget.repository.refreshBoutique(_info.id);
+          if (fresh != null && mounted) setState(() => _info = fresh);
+        } catch (_) {
+          // Réseau : relu au prochain essai
+        }
+      }
       if (mounted) {
         setState(() {
           _submitError = orderErrorMessage(e.message);
@@ -343,7 +365,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           logoUrl: widget.info.logoUrl,
           currency: widget.info.currency,
           createdAt: DateTime.now(),
-          total: widget.cart.total,
+          total: total,
           status: 'pending',
           source: 'boutique',
           deliveryType: _delivery.apiValue,
@@ -424,7 +446,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 const SectionTitle('Panier'),
-                _CartSummary(cart: widget.cart, currency: currency),
+                _CartSummary(
+                  cart: widget.cart,
+                  currency: currency,
+                  isDelivery: _delivery == DeliveryType.delivery,
+                  deliveryFee: _deliveryFee,
+                ),
                 const SizedBox(height: 24),
                 const SectionTitle('Vos coordonnées'),
                 TextFormField(
@@ -490,6 +517,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   onSelectionChanged: (s) => setState(() => _delivery = s.first),
                 ),
                 if (_delivery == DeliveryType.delivery) ...[
+                  const SizedBox(height: 12),
+                  DeliveryFeeNotice(info: _info, subtotal: widget.cart.total),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _address,
@@ -579,7 +608,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         children: [
                           Text(_phoneVerified == true ? 'Commander' : 'Vérifier et commander'),
                           const Spacer(),
-                          Text(formatCurrency(widget.cart.total, currency)),
+                          Text(formatCurrency(_total, currency)),
                         ],
                       ),
               ),
@@ -604,6 +633,7 @@ String orderErrorMessage(String raw) {
         ? '« $name » n’est plus en stock. Retirez-le du panier pour commander.'
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
+  if (raw.startsWith('FRAIS_LIVRAISON_MODIFIES:')) return raw.substring(raw.indexOf(':') + 1).trim();
   if (raw.startsWith('QUANTITE_INVALIDE')) {
     return 'Une quantité du panier n’est pas valide. Retirez l’article puis ajoutez-le à nouveau.';
   }
@@ -764,11 +794,65 @@ class _ChoiceTile extends StatelessWidget {
   }
 }
 
+/// Frais de livraison annoncés dès que le client choisit « Livraison », avec ce
+/// qu'il lui manque pour la livraison gratuite.
+class DeliveryFeeNotice extends StatelessWidget {
+  const DeliveryFeeNotice({super.key, required this.info, required this.subtotal});
+
+  final BoutiqueInfo info;
+  final double subtotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fee = info.deliveryFeeFor(subtotal);
+    final freeFrom = info.deliveryFreeFrom;
+    final missing = freeFrom == null || fee == 0 ? null : freeFrom - subtotal;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.local_shipping_outlined, size: 20, color: scheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                switch (fee) {
+                  null => 'Frais de livraison non indiqués : à voir avec la boutique.',
+                  <= 0 => 'Livraison gratuite',
+                  final f => 'Frais de livraison : ${formatCurrency(f, info.currency)}',
+                },
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              if (missing != null && missing > 0)
+                Text(
+                  'Plus que ${formatCurrency(missing, info.currency)} d’achats pour la livraison gratuite.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _CartSummary extends StatelessWidget {
-  const _CartSummary({required this.cart, required this.currency});
+  const _CartSummary({
+    required this.cart,
+    required this.currency,
+    required this.isDelivery,
+    required this.deliveryFee,
+  });
 
   final Cart cart;
   final String currency;
+  final bool isDelivery;
+
+  /// null : pas indiqués par la boutique
+  final double? deliveryFee;
 
   @override
   Widget build(BuildContext context) {
@@ -811,6 +895,21 @@ class _CartSummary extends StatelessWidget {
                 ),
               ),
             const Divider(),
+            if (isDelivery)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Row(
+                  children: [
+                    const Text('Livraison'),
+                    const Spacer(),
+                    Text(switch (deliveryFee) {
+                      null => 'À voir avec la boutique',
+                      <= 0 => 'Gratuite',
+                      final fee => formatCurrency(fee, currency),
+                    }),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               child: Row(
@@ -818,7 +917,7 @@ class _CartSummary extends StatelessWidget {
                   Text('Total', style: theme.textTheme.titleMedium),
                   const Spacer(),
                   Text(
-                    formatCurrency(cart.total, currency),
+                    formatCurrency(cart.total + (deliveryFee ?? 0), currency),
                     style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ],

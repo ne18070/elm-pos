@@ -5,10 +5,13 @@ import '../models/directory.dart';
 const _currencyLabels = {'XOF': 'FCFA', 'XAF': 'FCFA'};
 const _currencyDecimals = {'XOF': 0, 'XAF': 0, 'JPY': 0, 'MRU': 0};
 
+/// « FCFA » pour XOF / XAF, sinon le code de la devise
+String currencyLabel(String currency) => _currencyLabels[currency] ?? currency;
+
 /// « 12 500 FCFA » — même rendu que formatCurrency (Intl fr-FR) côté web.
 String formatCurrency(num amount, [String currency = 'XOF']) {
   final decimals = _currencyDecimals[currency] ?? 2;
-  final label = _currencyLabels[currency] ?? currency;
+  final label = currencyLabel(currency);
   final fixed = amount.abs().toStringAsFixed(decimals);
   final parts = fixed.split('.');
   final digits = parts[0];
@@ -97,6 +100,22 @@ String slugify(String name) {
       .toString()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
+}
+
+/// Montant saisi (« 1 500 », « 1500,50 ») ; null si ce n'est pas un nombre
+double? parseAmount(String text) =>
+    double.tryParse(text.replaceAll(RegExp(r'[\s\u202F\u00A0]'), '').replaceAll(',', '.'));
+
+/// Montant dans un champ de saisie : sans décimales inutiles, vide si null
+String amountInput(double? value) =>
+    value == null ? '' : (value == value.roundToDouble() ? value.toStringAsFixed(0) : '$value');
+
+/// « Livraison : 1 500 FCFA, gratuite dès 20 000 FCFA » ; null si rien n'est réglé
+String? deliveryFeeLabel(double? fee, double? freeFrom, String currency) {
+  final free = freeFrom == null ? null : 'gratuite dès ${formatCurrency(freeFrom, currency)}';
+  if (fee == null) return free == null ? null : 'Livraison $free';
+  if (fee <= 0) return 'Livraison gratuite';
+  return ['Livraison : ${formatCurrency(fee, currency)}', if (free != null) free].join(', ');
 }
 
 String digitsOnly(String value) => value.replaceAll(RegExp(r'[^0-9]'), '');

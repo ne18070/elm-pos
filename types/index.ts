@@ -197,6 +197,8 @@ export interface Order {
   customer_phone?: string;
   /** Autre numéro à appeler, donné par le client dans l'appli (migration 211) */
   customer_phone2?: string | null;
+  /** Frais de livraison, compris dans total (migration 212) */
+  delivery_fee?: number | null;
   hotel_reservation_id?: string;
   table_id?: string;
   reseller_id?: string | null;
@@ -208,6 +210,10 @@ export interface Order {
   delivery_status: DeliveryStatus;
   delivered_by?: string;
   delivered_at?: string;
+  /** Preuve de remise (migration 213) : code du client, livrée sans lui (motif dans
+   *  handover_note), ou code jamais demandé. null : pas livrée, ou sans code. */
+  handover_check?: 'code' | 'no_code' | 'unchecked' | null;
+  handover_note?: string | null;
   delivery_type?: 'pickup' | 'delivery' | null;
   delivery_address?: string | null;
   delivery_location?: { latitude: number; longitude: number; name?: string; address?: string } | null;

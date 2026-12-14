@@ -651,6 +651,32 @@ export async function confirmOrderDelivery(orderId: string, deliveredBy: string)
   }));
 }
 
+export interface HandoverResult {
+  ok: boolean;
+  error?: 'code_required' | 'wrong_code';
+  /** 0 : plus d'essai, seule la livraison sans code (avec motif) reste possible */
+  attempts_left?: number;
+}
+
+/**
+ * « Livrée » avec le code du client (migration 213). Sans code ni motif : livre la
+ * commande si elle n'a pas de code, sinon répond `code_required`.
+ */
+export async function confirmOrderHandover(
+  orderId: string, deliveredBy: string, proof: { code?: string; noCodeReason?: string } = {},
+): Promise<HandoverResult> {
+  const { data, error } = await supabase.rpc('confirm_order_handover', {
+    p_order_id:       orderId,
+    p_code:           proof.code,
+    p_no_code_reason: proof.noCodeReason,
+  });
+  if (!error) return data as unknown as HandoverResult;
+  // Migration 213 absente : « Livrée » sans code, comme avant
+  if (error.code !== 'PGRST202' && error.code !== '42883') throw new Error(error.message);
+  await confirmOrderDelivery(orderId, deliveredBy);
+  return { ok: true };
+}
+
 // ─── Paiement complémentaire (solde acompte) ─────────────────────────────────
 
 export interface CompletePaymentInput {

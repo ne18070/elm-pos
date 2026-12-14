@@ -6,6 +6,7 @@ import '../models/boutique.dart';
 import '../models/my_order.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/delivery_code_card.dart';
 import '../widgets/review_widgets.dart';
 import 'boutique_screen.dart';
 
@@ -54,6 +55,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           source: 'boutique',
           deliveryType: detail.deliveryType,
           deliveryStatus: detail.deliveryStatus,
+          deliveryCode: detail.deliveryCode,
           items: [
             for (final i in detail.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total),
           ],
@@ -140,6 +142,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             ),
             const SizedBox(height: 20),
             OrderStageCard(order: order, refreshing: _refreshing),
+            if (order.codeToShow != null) ...[
+              const SizedBox(height: 12),
+              DeliveryCodeCard(code: order.codeToShow!),
+            ],
             const SizedBox(height: 20),
             const SectionTitle('Articles'),
             if (order.items.isEmpty)
@@ -165,6 +171,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 ),
             if (order.itemCount > order.items.fold<int>(0, (n, i) => n + i.quantity) && order.items.isNotEmpty)
               Text('…', style: theme.textTheme.bodyMedium),
+            if ((_detail?.deliveryFee ?? 0) > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(child: Text('Livraison', style: theme.textTheme.bodyLarge)),
+                    Text(formatCurrency(_detail!.deliveryFee, order.currency)),
+                  ],
+                ),
+              ),
             const Divider(height: 28),
             if (order.total != null)
               Row(

@@ -1023,6 +1023,8 @@ export type Database = {
           owner_id: string | null
           phone: string | null
           phone2: string | null
+          delivery_fee: number | null
+          delivery_free_from: number | null
           public_slug: string
           receipt_footer: string | null
           rib: string | null
@@ -1056,6 +1058,8 @@ export type Database = {
           owner_id?: string | null
           phone?: string | null
           phone2?: string | null
+          delivery_fee?: number | null
+          delivery_free_from?: number | null
           public_slug: string
           receipt_footer?: string | null
           rib?: string | null
@@ -1089,6 +1093,8 @@ export type Database = {
           owner_id?: string | null
           phone?: string | null
           phone2?: string | null
+          delivery_fee?: number | null
+          delivery_free_from?: number | null
           public_slug?: string
           receipt_footer?: string | null
           rib?: string | null
@@ -3691,6 +3697,9 @@ export type Database = {
           customer_name: string | null
           customer_phone: string | null
           customer_phone2: string | null
+          delivery_fee: number
+          handover_check: string | null
+          handover_note: string | null
           delivered_at: string | null
           delivered_by: string | null
           delivery_address: string | null
@@ -3733,6 +3742,9 @@ export type Database = {
           customer_name?: string | null
           customer_phone?: string | null
           customer_phone2?: string | null
+          delivery_fee?: number
+          handover_check?: string | null
+          handover_note?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -3775,6 +3787,9 @@ export type Database = {
           customer_name?: string | null
           customer_phone?: string | null
           customer_phone2?: string | null
+          delivery_fee?: number
+          handover_check?: string | null
+          handover_note?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -8143,6 +8158,10 @@ export type Database = {
       complete_order_payment: {
         Args: { p_amount: number; p_method: string; p_order_id: string }
         Returns: undefined
+      }
+      confirm_order_handover: {
+        Args: { p_code?: string; p_no_code_reason?: string; p_order_id: string }
+        Returns: Json
       }
       confirm_order_delivery: {
         Args: { p_delivered_by: string; p_order_id: string }

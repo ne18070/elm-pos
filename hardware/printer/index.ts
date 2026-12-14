@@ -277,6 +277,7 @@ export class PrinterManager {
         row('Sous-total', lines.subtotal) + '\n',
         lines.discount ? row('Remise', `-${lines.discount}`) + '\n' : '',
         lines.tax      ? row('TVA', lines.tax)               + '\n' : '',
+        lines.deliveryFee ? row('Livraison', lines.deliveryFee) + '\n' : '',
         `${ESC}E\x01`,                                  // bold
         row('TOTAL', lines.total) + '\n',
         `${ESC}E\x00`,                                  // bold off
@@ -379,6 +380,12 @@ export class PrinterManager {
               p = p.tableCustom([
                 { text: 'TVA', align: 'LEFT', width: 0.5 },
                 { text: lines.tax, align: 'RIGHT', width: 0.5 },
+              ]);
+            }
+            if (lines.deliveryFee) {
+              p = p.tableCustom([
+                { text: 'Livraison', align: 'LEFT', width: 0.5 },
+                { text: lines.deliveryFee, align: 'RIGHT', width: 0.5 },
               ]);
             }
 

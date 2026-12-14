@@ -84,6 +84,27 @@ function orderStep(order: OrderRow): Step | null {
   return null;
 }
 
+/**
+ * Code de livraison (migration 213) : rappelé au départ du livreur — c'est aussi le
+ * seul moyen de le voir sur une ancienne version de l'app. Livrée sans lui : le
+ * client est prévenu. Migration absente ou commande sans code : rien de plus.
+ */
+async function deliveryCodeText(
+  admin: ReturnType<typeof getSupabaseAdmin>, orderId: string, state: string,
+): Promise<string> {
+  if (state !== 'out_for_delivery' && state !== 'delivered') return '';
+  const { data } = await admin
+    .from('order_delivery_codes' as never).select('code, outcome').eq('order_id', orderId).maybeSingle();
+  const row = data as { code: string; outcome: string | null } | null;
+  if (!row) return '';
+  if (state === 'out_for_delivery') {
+    return ` Votre code de livraison : ${row.code}, à lui donner une fois la commande en main.`;
+  }
+  return row.outcome === 'no_code'
+    ? ' Elle a été remise sans votre code : si vous ne l’avez pas reçue, contactez la boutique.'
+    : '';
+}
+
 function isWebhookCall(req: NextRequest): boolean {
   const expected = process.env.CLIENT_PUSH_WEBHOOK_SECRET;
   const given = req.headers.get('x-webhook-secret');
@@ -106,6 +127,7 @@ export async function POST(req: NextRequest) {
 
   const step = orderStep(order);
   if (!step) return NextResponse.json({ ok: true, skipped: 'no step' });
+  if (order.delivery_type === 'delivery') step.body += await deliveryCodeText(admin, order.id, step.state);
 
   const [{ data: ownDevices, error: ownError }, { data: linkedRows, error: linkedError }] = await Promise.all([
     admin.from('client_order_push_devices').select('fcm_token').eq('order_id', order.id),

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/push_service.dart';
 import '../utils/format.dart';
+import 'delivery_code_sheet.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
@@ -225,13 +226,14 @@ class _LivreurHomeState extends State<LivreurHome> {
     }
   }
 
-  Future<void> _run(PartnerOrder order, Future<void> Function() action, String success) async {
+  /// [action] renvoie false si elle a été abandonnée : rien à annoncer
+  Future<void> _run(PartnerOrder order, Future<Object?> Function() action, String success) async {
     setState(() => _busyId = order.id);
     try {
-      await action();
+      final result = await action();
       // Écran quitté pendant l'action : pas de relecture (voir _claimAction)
       if (!mounted) return;
-      showPartnerToast(context, success);
+      if (result != false) showPartnerToast(context, success);
       await _load(silent: true);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
@@ -438,7 +440,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                                 onCollect: () => _collect(order),
                                 onDelivered: () => _run(
                                   order,
-                                  () => widget.repository.confirmHandOver(order.id),
+                                  () => deliverWithCode(context, widget.repository, order.id),
                                   'Commande livrée ✓',
                                 ),
                               ),

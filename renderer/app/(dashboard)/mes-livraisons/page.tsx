@@ -10,7 +10,8 @@ import { formatCurrency } from '@/lib/utils';
 import { supabase } from '@/lib/supabase';
 import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
 import { deliveryStatusBadge, isCashOnDelivery } from '@/lib/order-delivery';
-import { completeOrderPayment, confirmOrderDelivery, getMyDeliveries } from '@services/supabase/orders';
+import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
+import { completeOrderPayment, getMyDeliveries } from '@services/supabase/orders';
 import {
   claimOrderDelivery, getClaimableOrders, releaseOrderClaim, startOrderDelivery, type ClaimableOrder,
 } from '@services/supabase/livreurs';
@@ -72,10 +73,13 @@ export default function MesLivraisonsPage() {
     return () => { supabase.removeChannel(channel); };
   }, [business?.id, load]);
 
-  async function act(orderId: string, fn: () => Promise<void>, message: string) {
+  const { deliver, codeDialog } = useDeliveryCode();
+
+  // fn renvoie false si l'action a été abandonnée (code du client non saisi)
+  async function act(orderId: string, fn: () => Promise<void | boolean>, message: string) {
     setBusy(orderId);
     try {
-      await fn();
+      if ((await fn()) === false) return;
       success(message);
       await load(true);
     } catch (err) {
@@ -94,6 +98,7 @@ export default function MesLivraisonsPage() {
 
   return (
     <div className="h-full flex flex-col">
+      {codeDialog}
       <div className="px-4 sm:px-6 py-4 border-b border-surface-border flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-content-primary">Mes livraisons</h1>
@@ -122,7 +127,7 @@ export default function MesLivraisonsPage() {
               <DeliveryCard key={o.id} order={o} fmt={fmt} busy={busy === o.id}
                 onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Livraison démarrée : le client est prévenu')}
                 onCollect={(method) => act(o.id, () => completeOrderPayment({ orderId: o.id, method, amount: getRemainingAmount(o) }), 'Paiement encaissé')}
-                onDelivered={() => user && act(o.id, () => confirmOrderDelivery(o.id, user.id), 'Commande livrée ✓')}
+                onDelivered={() => user && act(o.id, () => deliver(o.id, user.id), 'Commande livrée ✓')}
               />
             ))}
             {claimable.length > 0 && (

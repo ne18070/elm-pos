@@ -158,6 +158,17 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - `withCountryCode` (`buyer_app/lib/utils/format.dart`): a 9-digit number starting with 7 or 3 gets `+221` (same rule as `public.normalize_phone`); anything else is left untouched — never guess another country (`07 08 09 10 11` is an Ivorian mobile). Applied when leaving a `PhoneField` (`lib/widgets/phone_field.dart`, use it for every phone input), on submit, and when reading server rows (`phoneOrNull`).
 - Optional second number, to call only (never verified, never used for account links, loyalty or push): `businesses.phone2` (« Ma boutique », `callShop` lets the client choose) and `orders.customer_phone2` (checkout; shown to the shop and the assigned livreur, never in `livreur_claimable_orders`).
 
+### Delivery fees of online orders (migration 212)
+
+- Shop settings: `businesses.delivery_fee` (NULL = not set, « à voir avec la boutique »; 0 = free) and `delivery_free_from` (free from this subtotal), edited in the app (« Ma boutique ») and on the web (Settings). `orders.delivery_fee` is INCLUDED in `orders.total` (`subtotal - discount + tax + delivery_fee`): anything that recomputes or breaks down an order total must handle it (receipts, `update_pending_order`, accounting → account 706).
+- Same rule in three places: `_boutique_delivery_fee` (SQL), `BoutiqueInfo.deliveryFeeFor` (app), `boutiqueDeliveryFee` (web). The client sends the fee it DISPLAYED; the server recomputes and refuses a mismatch (`FRAIS_LIVRAISON_MODIFIES`). No `delivery_fee` in the payload (old app versions) = no fee charged.
+
+### Delivery code of online orders (migration 213)
+
+- Each online delivery order gets a 4-digit code (`order_delivery_codes`, RLS without policy: never readable by the shop or the livreur), shown to the client only: `get_boutique_order` (`delivery_code`, app order detail / confirmation + web confirmation, kept on the phone for offline) and the « Commande en route » push. Say « code de livraison », never « code de remise » (a buyer reads « discount »).
+- « Livrée » goes through `confirm_order_handover(order, code, no_code_reason)` (app `deliverWithCode`, web `useDeliveryCode`): a wrong code is RETURNED, not raised (raising would roll back the try counter), 5 tries, then only « sans le code » with a reason (the client is told by push). `confirm_order_delivery` still works without code (old app versions, bulk delivery, pickups) and is recorded as `unchecked`.
+- Proof: `orders.handover_check` (`code` / `no_code` / `unchecked`) + `handover_note` for the shop, `support_events` `handover` / `handover_wrong_code` for disputes, both written by trigger `trg_orders_record_handover`.
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

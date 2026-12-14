@@ -14,6 +14,22 @@ export interface BoutiqueInfo {
   address: string | null;
   /** Présentation saisie par le partenaire (migration 181) — absente avant */
   description?: string | null;
+  /** Frais de livraison (migration 212) : null / absent = pas réglé, 0 = gratuit */
+  delivery_fee?: number | null;
+  /** Livraison gratuite à partir de ce sous-total */
+  delivery_free_from?: number | null;
+}
+
+/**
+ * Frais de livraison pour ce panier, même règle que `_boutique_delivery_fee`
+ * (migration 212). null = la boutique ne les a pas indiqués.
+ */
+export function boutiqueDeliveryFee(
+  info: Pick<BoutiqueInfo, 'delivery_fee' | 'delivery_free_from'>,
+  subtotal: number,
+): number | null {
+  if (info.delivery_free_from != null && subtotal >= Number(info.delivery_free_from)) return 0;
+  return info.delivery_fee == null ? null : Number(info.delivery_fee);
 }
 
 export interface BoutiqueCategory {
@@ -60,6 +76,8 @@ export interface CreateBoutiqueOrderInput {
   payment_method: 'cash' | 'mobile_money' | 'lien_paiement';
   items: BoutiqueCartItem[];
   notes?: string;
+  /** Frais affichés au client : le serveur refuse s'ils ont changé (FRAIS_LIVRAISON_MODIFIES) */
+  delivery_fee?: number;
 }
 
 export interface BoutiqueOrderResult {
@@ -71,12 +89,16 @@ export interface BoutiqueOrderDetail {
   id: string;
   status: string;
   subtotal: number;
+  /** Compris dans total (migration 212) */
+  delivery_fee?: number;
   total: number;
   customer_name: string | null;
   customer_phone: string | null;
   delivery_address: string | null;
   delivery_type: string | null;
   delivery_status: string;
+  /** Code à donner au livreur (migration 213) ; null une fois la commande livrée */
+  delivery_code?: string | null;
   notes: string | null;
   created_at: string;
   items: Array<{
@@ -93,7 +115,7 @@ export async function getBoutiqueInfo(businessId: string): Promise<BoutiqueInfo 
   return findPublicBusinessWithOptional<BoutiqueInfo>(
     businessId,
     'id, name, logo_url, currency, phone, address',
-    ['description'],
+    ['description', 'delivery_fee, delivery_free_from'],
   );
 }
 
@@ -123,6 +145,7 @@ export async function createBoutiqueOrder(
       delivery_address: input.delivery_address ?? null,
       delivery_type:    input.delivery_type,
       payment_method:   input.payment_method,
+      ...(input.delivery_fee != null ? { delivery_fee: input.delivery_fee } : {}),
       notes:            input.notes ?? null,
       items: input.items.map((i) => ({
         product_id: i.product_id,

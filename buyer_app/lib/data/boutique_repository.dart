@@ -65,14 +65,12 @@ class BoutiqueRepository {
 
   static const _baseInfoColumns = 'id, name, logo_url, currency, phone, address';
 
-  /// description arrive avec la migration 181 : tant qu'elle n'est pas appliquée,
-  /// la colonne manque (42703) et on relit sans elle plutôt que casser la vitrine.
-  static bool _hasDescription = true;
-
-  /// Second numéro (migration 211) : même repli
-  static bool _hasPhone2 = true;
-  static String get _infoColumns =>
-      '$_baseInfoColumns${_hasDescription ? ', description' : ''}${_hasPhone2 ? ', phone2' : ''}';
+  /// Colonnes arrivées avec une migration (181, 211, 212), dans l'ordre : tant
+  /// qu'elle n'est pas appliquée, la colonne manque (42703) et on relit sans les
+  /// plus récentes plutôt que casser la vitrine.
+  static const _recentInfoColumns = ['description', 'phone2', 'delivery_fee, delivery_free_from'];
+  static int _recentInfoCount = _recentInfoColumns.length;
+  static String get _infoColumns => [_baseInfoColumns, ..._recentInfoColumns.take(_recentInfoCount)].join(', ');
 
   /// Résout un identifiant, un public_slug ou un slug de nom
   /// (même ordre que findPublicBusinessByRef côté web).
@@ -83,15 +81,8 @@ class BoutiqueRepository {
         row = await _findBoutique(rawRef);
         break;
       } on PostgrestException catch (e) {
-        if (e.code != '42703') rethrow;
-        // Colonne la plus récente retirée d'abord
-        if (_hasPhone2) {
-          _hasPhone2 = false;
-        } else if (_hasDescription) {
-          _hasDescription = false;
-        } else {
-          rethrow;
-        }
+        if (e.code != '42703' || _recentInfoCount == 0) rethrow;
+        _recentInfoCount--;
       }
     }
     if (row == null) {
@@ -103,6 +94,13 @@ class BoutiqueRepository {
     final id = '${row['id']}';
     if (_boutiqueKey(id) != _boutiqueKey(rawRef)) await cache?.write(_boutiqueKey(id), row);
     return BoutiqueInfo.fromJson(row);
+  }
+
+  /// Frais de livraison à jour : la migration a pu être appliquée depuis le
+  /// lancement de l'app, toutes les colonnes sont redemandées
+  Future<BoutiqueInfo?> refreshBoutique(String id) {
+    _recentInfoCount = _recentInfoColumns.length;
+    return findBoutique(id);
   }
 
   Future<Map<String, dynamic>?> _findBoutique(String rawRef) async {
@@ -175,6 +173,7 @@ class BoutiqueRepository {
     required String customerName,
     required String customerPhone,
     String? customerPhone2,
+    double? deliveryFee,
     required DeliveryType deliveryType,
     required PaymentMethod paymentMethod,
     required List<Map<String, Object?>> items,
@@ -195,6 +194,9 @@ class BoutiqueRepository {
           // Point GPS choisi sur la carte (migration 208 ; ignoré par un serveur plus ancien)
           if (deliveryLocation != null) 'delivery_location': deliveryLocation.toJson(),
           'delivery_type': deliveryType.apiValue,
+          // Frais affichés au client (migration 212) : le serveur refuse la commande
+          // (FRAIS_LIVRAISON_MODIFIES) si la boutique les a changés entre-temps
+          if (deliveryFee != null) 'delivery_fee': deliveryFee,
           'payment_method': paymentMethod.apiValue,
           'notes': notes,
           'items': items,

@@ -39,6 +39,7 @@ export async function findPublicBusinessByRef<T extends { name: string }>(
  * Comme findPublicBusinessByRef, avec des colonnes récentes en plus (`optional`) :
  * tant que leur migration n'est pas appliquée (« column … does not exist »), la page
  * est relue sans elles au lieu de tomber en erreur. Ex. businesses.description (181).
+ * Les donner de la plus ancienne à la plus récente.
  */
 export async function findPublicBusinessWithOptional<T extends { name: string }>(
   businessRef: string,
@@ -50,7 +51,8 @@ export async function findPublicBusinessWithOptional<T extends { name: string }>
     return await findPublicBusinessByRef<T>(businessRef, `${select}, ${optional.join(', ')}`);
   } catch (err) {
     if (!(err instanceof Error) || !/column .* does not exist/i.test(err.message)) throw err;
-    return findPublicBusinessByRef<T>(businessRef, select);
+    // La plus récente d'abord : une colonne absente ne fait pas perdre les autres
+    return findPublicBusinessWithOptional<T>(businessRef, select, optional.slice(0, -1));
   }
 }
 

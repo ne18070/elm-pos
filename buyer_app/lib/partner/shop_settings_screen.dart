@@ -319,6 +319,13 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
                             if (profile.phone2 != null)
                               _InfoLine(icon: Icons.call_outlined, text: profile.phone2, missing: ''),
                             _InfoLine(icon: Icons.place_outlined, text: profile.address, missing: 'Pas d’adresse'),
+                            if (profile.deliveryFeeSupported && _business.sellsProducts)
+                              _InfoLine(
+                                icon: Icons.local_shipping_outlined,
+                                text: deliveryFeeLabel(
+                                    profile.deliveryFee, profile.deliveryFreeFrom, _business.currency),
+                                missing: 'Frais de livraison pas indiqués',
+                              ),
                           ],
                         ),
                       ),
@@ -517,6 +524,8 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
   late final _name = TextEditingController(text: widget.profile.name);
   late final _phone = TextEditingController(text: widget.profile.phone);
   late final _phone2 = TextEditingController(text: widget.profile.phone2);
+  late final _deliveryFee = TextEditingController(text: amountInput(widget.profile.deliveryFee));
+  late final _freeFrom = TextEditingController(text: amountInput(widget.profile.deliveryFreeFrom));
   late final _address = TextEditingController(text: widget.profile.address);
   late final _description = TextEditingController(text: widget.profile.description);
   bool _saving = false;
@@ -527,9 +536,22 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
     _name.dispose();
     _phone.dispose();
     _phone2.dispose();
+    _deliveryFee.dispose();
+    _freeFrom.dispose();
     _address.dispose();
     _description.dispose();
     super.dispose();
+  }
+
+  /// Frais de livraison : seulement pour une boutique qui vend des produits
+  bool get _withDeliveryFee => widget.profile.deliveryFeeSupported && widget.business.sellsProducts;
+
+  String? _validateAmount(String? value, {bool positive = false}) {
+    if ((value ?? '').trim().isEmpty) return null;
+    final amount = parseAmount(value!);
+    if (amount == null || amount < 0) return 'Saisissez un montant en chiffres, ex. 1500.';
+    if (positive && amount == 0) return 'Indiquez un montant, ou laissez vide.';
+    return null;
   }
 
   Future<void> _save() async {
@@ -548,6 +570,9 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
         address: _address.text,
         description: _description.text,
         withDescription: widget.profile.descriptionSupported,
+        deliveryFee: parseAmount(_deliveryFee.text),
+        deliveryFreeFrom: parseAmount(_freeFrom.text),
+        withDeliveryFee: _withDeliveryFee,
       );
       if (!mounted) return;
       String? clean(String v) => v.trim().isEmpty ? null : v.trim();
@@ -558,6 +583,9 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
           phone: phoneOrNull(_phone.text),
           phone2: phoneOrNull(_phone2.text),
           phone2Supported: p.phone2Supported,
+          deliveryFee: _withDeliveryFee ? parseAmount(_deliveryFee.text) : p.deliveryFee,
+          deliveryFreeFrom: _withDeliveryFee ? parseAmount(_freeFrom.text) : p.deliveryFreeFrom,
+          deliveryFeeSupported: p.deliveryFeeSupported,
           address: clean(_address.text),
           logoUrl: p.logoUrl,
           description: p.descriptionSupported ? clean(_description.text) : p.description,
@@ -627,6 +655,35 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                 helperText: 'Vos clients vous trouvent aussi en cherchant le quartier',
               ),
             ),
+            if (_withDeliveryFee) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _deliveryFee,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Frais de livraison (optionnel)',
+                  hintText: 'Ex : 1500',
+                  suffixText: currencyLabel(widget.business.currency),
+                  helperText: 'Ajoutés au total des commandes à livrer. 0 = livraison gratuite. '
+                      'Vide = « à voir avec la boutique ».',
+                  helperMaxLines: 3,
+                ),
+                validator: _validateAmount,
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _freeFrom,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Livraison gratuite à partir de (optionnel)',
+                  hintText: 'Ex : 20000',
+                  suffixText: currencyLabel(widget.business.currency),
+                ),
+                validator: (v) => _validateAmount(v, positive: true),
+              ),
+            ],
             if (widget.profile.descriptionSupported) ...[
               const SizedBox(height: 14),
               TextFormField(

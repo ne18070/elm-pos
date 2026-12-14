@@ -327,20 +327,22 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
-  /// customer_phone2 arrive avec la migration 211 : tant qu'elle n'est pas
-  /// appliquée, la colonne manque (42703) et on relit sans elle.
-  static bool _hasPhone2 = true;
+  /// Colonnes arrivées avec une migration (211, 212), dans l'ordre : tant qu'elle
+  /// n'est pas appliquée, la colonne manque (42703) et on relit sans elle.
+  static const _recentOrderColumns = ['customer_phone2', 'delivery_fee', 'handover_check, handover_note'];
+  static int _recentOrderCount = _recentOrderColumns.length;
 
   Future<T> _readOrders<T>(Future<T> Function(String columns) read) async {
-    if (_hasPhone2) {
+    while (true) {
+      final count = _recentOrderCount;
       try {
-        return await read('$_orderColumns, customer_phone2');
+        return await read([_orderColumns, ..._recentOrderColumns.take(count)].join(', '));
       } on PostgrestException catch (e) {
-        if (e.code != '42703') rethrow;
-        _hasPhone2 = false;
+        if (e.code != '42703' || count == 0) rethrow;
+        // Deux lectures en parallèle ne retirent la même colonne qu'une fois
+        if (_recentOrderCount == count) _recentOrderCount = count - 1;
       }
     }
-    return read(_orderColumns);
   }
 
   static const _orderColumns =
@@ -436,6 +438,25 @@ class PartnerRepository {
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw const AuthException('Session expirée');
     await _db.rpc('confirm_order_delivery', params: {'p_order_id': orderId, 'p_delivered_by': uid});
+  }
+
+  /// « Livrée » avec le code du client (confirm_order_handover, migration 213).
+  /// Sans [code] ni [noCodeReason] : livre la commande si elle n'a pas de code
+  /// (passée avant la migration, retrait), sinon répond qu'il faut le demander.
+  Future<HandoverResult> confirmDelivery(String orderId, {String? code, String? noCodeReason}) async {
+    try {
+      final result = await _db.rpc('confirm_order_handover', params: {
+        'p_order_id': orderId,
+        'p_code': code,
+        'p_no_code_reason': noCodeReason,
+      });
+      return HandoverResult.fromJson(Map<String, dynamic>.from(result as Map));
+    } on PostgrestException catch (e) {
+      // Migration 213 absente : « Livrée » sans code, comme avant
+      if (e.code != 'PGRST202' && e.code != '42883') rethrow;
+      await confirmHandOver(orderId);
+      return const HandoverResult(done: true);
+    }
   }
 
   // ── Livraison (migration 204) ──────────────────────────────────────────────
@@ -756,20 +777,24 @@ class PartnerRepository {
   /// migration 181 (colonne description absente, 42703), relu sans la description.
   Future<ShopProfile> shopProfile(String businessId) async {
     const base = 'name, phone, address, logo_url, directory_listed';
-    try {
-      final row = await _db.from('businesses').select('$base, description, phone2').eq('id', businessId).single();
-      return ShopProfile.fromJson(row);
-    } on PostgrestException catch (e) {
-      if (e.code != '42703') rethrow;
-    }
-    // Sans la migration 211 (second numéro)
-    try {
-      final row = await _db.from('businesses').select('$base, description').eq('id', businessId).single();
-      return ShopProfile.fromJson(row, phone2Supported: false);
-    } on PostgrestException catch (e) {
-      if (e.code != '42703') rethrow;
-      final row = await _db.from('businesses').select(base).eq('id', businessId).single();
-      return ShopProfile.fromJson(row, descriptionSupported: false, phone2Supported: false);
+    // Migrations 181, 211, 212 : relu sans les colonnes qui manquent encore
+    const recent = ['description', 'phone2', 'delivery_fee, delivery_free_from'];
+    for (var count = recent.length;; count--) {
+      try {
+        final row = await _db
+            .from('businesses')
+            .select([base, ...recent.take(count)].join(', '))
+            .eq('id', businessId)
+            .single();
+        return ShopProfile.fromJson(
+          row,
+          descriptionSupported: count >= 1,
+          phone2Supported: count >= 2,
+          deliveryFeeSupported: count >= 3,
+        );
+      } on PostgrestException catch (e) {
+        if (e.code != '42703' || count == 0) rethrow;
+      }
     }
   }
 
@@ -784,6 +809,9 @@ class PartnerRepository {
     bool withDescription = true,
     String? phone2,
     bool withPhone2 = true,
+    double? deliveryFee,
+    double? deliveryFreeFrom,
+    bool withDeliveryFee = false,
   }) async {
     await _ensureActive(businessId);
     String? clean(String? v) => (v ?? '').trim().isEmpty ? null : v!.trim();
@@ -793,6 +821,7 @@ class PartnerRepository {
       if (withPhone2) 'phone2': phoneOrNull(phone2),
       'address': clean(address),
       if (withDescription) 'description': clean(description),
+      if (withDeliveryFee) ...{'delivery_fee': deliveryFee, 'delivery_free_from': deliveryFreeFrom},
     };
     final rows = await _db.from('businesses').update(patch).eq('id', businessId).select('id');
     if (rows.isEmpty) {

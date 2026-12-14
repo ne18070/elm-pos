@@ -26,7 +26,7 @@ export type ActorKind = 'member' | 'elm' | 'client' | 'server';
 export interface CaseEvent {
   at:         string;
   event:      'created' | 'changed' | 'deleted' | 'payment' | 'payment_changed' | 'payment_deleted'
-            | 'refund' | 'client_notified' | 'review' | 'log' | 'note';
+            | 'handover' | 'handover_wrong_code' | 'refund' | 'client_notified' | 'review' | 'log' | 'note';
   actor_name: string | null;
   actor_kind: ActorKind | null;
   details:    Record<string, unknown>;

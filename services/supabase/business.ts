@@ -310,6 +310,31 @@ export async function setBusinessDescription(businessId: string, description: st
   await updateBusiness(businessId, { description: value || null } as unknown as Partial<Business>);
 }
 
+export interface DeliveryFeeSettings {
+  /** null = pas réglé (« à voir avec la boutique »), 0 = livraison gratuite */
+  delivery_fee: number | null;
+  /** Livraison gratuite à partir de ce sous-total */
+  delivery_free_from: number | null;
+}
+
+/** Frais de livraison (migration 212) ; `undefined` = colonnes absentes, champs cachés. */
+export async function getDeliveryFees(businessId: string): Promise<DeliveryFeeSettings | undefined> {
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('delivery_fee, delivery_free_from')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (error) {
+    if (/column .* does not exist/i.test(error.message) || error.code === '42703') return undefined;
+    throw new Error(error.message);
+  }
+  return { delivery_fee: data?.delivery_fee ?? null, delivery_free_from: data?.delivery_free_from ?? null };
+}
+
+export async function setDeliveryFees(businessId: string, fees: DeliveryFeeSettings): Promise<void> {
+  await updateBusiness(businessId, fees as unknown as Partial<Business>);
+}
+
 /** Basculer vers un autre établissement (met à jour le contexte RLS) */
 export async function switchBusiness(businessId: string): Promise<void> {
   const { error } = await supabase.rpc('switch_business', {

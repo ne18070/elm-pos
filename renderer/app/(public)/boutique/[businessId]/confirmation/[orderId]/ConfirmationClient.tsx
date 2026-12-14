@@ -125,6 +125,19 @@ export default function ConfirmationPage() {
           </div>
         </div>
 
+        {isDelivery && order.delivery_code && (
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 text-center space-y-2">
+            <h3 className="font-semibold text-slate-700 text-sm">Votre code de livraison</h3>
+            <p className="text-4xl font-black text-brand-600 tracking-[0.3em] pl-[0.3em]"
+              aria-label={order.delivery_code.split('').join(' ')}>
+              {order.delivery_code}
+            </p>
+            <p className="text-sm text-content-muted">
+              Donnez-le au livreur seulement quand vous avez votre commande en main. Gardez cette page pour le retrouver.
+            </p>
+          </div>
+        )}
+
         {/* Infos client */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
           <h3 className="font-semibold text-slate-700 text-sm flex items-center gap-2">
@@ -189,6 +202,12 @@ export default function ConfirmationPage() {
               </div>
             ))}
           </div>
+          {Number(order.delivery_fee ?? 0) > 0 && (
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-slate-700">Livraison</span>
+              <span className="font-semibold text-slate-800">{formatCurrency(Number(order.delivery_fee), currency)}</span>
+            </div>
+          )}
           <div className="border-t border-slate-100 pt-3 flex items-center justify-between">
             <span className="font-bold text-slate-800">Total</span>
             <span className="font-black text-brand-600 text-lg">{formatCurrency(order.total, currency)}</span>
