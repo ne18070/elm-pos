@@ -44,6 +44,16 @@ function getEffectivePrice(product: BoutiqueProduct, variant?: BoutiqueVariant) 
   return product.price + (variant?.price_modifier ?? 0);
 }
 
+/** Panier aux prix actuels de la boutique ; un article retiré de la vente quitte le panier */
+function repriceCart(cart: CartEntry[], products: BoutiqueProduct[]): CartEntry[] {
+  return cart.flatMap((item) => {
+    const product = products.find((p) => p.id === item.product_id);
+    const variant = product?.variants?.find((v) => v.id === item.variant_id);
+    if (!product || (item.variant_id && !variant)) return [];
+    return [{ ...item, price: getEffectivePrice(product, variant) }];
+  });
+}
+
 // ------ ProductCard (grid) ----------------------------------------------------------
 
 interface ProductCardProps {
@@ -527,11 +537,23 @@ export default function BoutiquePage() {
       clearCart();
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
+      let message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
       if (message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
-        // Nouveau total affiché : le client le revoit avant de confirmer
-        const fresh = await getBoutiqueInfo(info.id).catch(() => null);
+        // Nouveau total affiché : le client le revoit avant de confirmer. Les prix aussi sont
+        // relus : les frais dépendent du sous-total (livraison gratuite dès un montant).
+        const [fresh, freshProducts] = await Promise.all([
+          getBoutiqueInfo(info.id).catch(() => null),
+          getBoutiqueProducts(info.id).catch(() => []),
+        ]);
         if (fresh) setInfo(fresh);
+        if (freshProducts.length > 0) {
+          const updated = repriceCart(cart, freshProducts);
+          setProducts(freshProducts);
+          setCart(updated);
+          if (updated.reduce((s, i) => s + i.price * i.quantity, 0) !== cartTotal) {
+            message = 'Des prix ont changé dans la boutique. Vérifiez le nouveau total avant de commander.';
+          }
+        }
       }
       setSubmitError(message.replace(/^FRAIS_LIVRAISON_MODIFIES:\s*/, ''));
     } finally {

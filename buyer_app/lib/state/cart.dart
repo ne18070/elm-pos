@@ -113,6 +113,27 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Prix et stock relus dans la boutique, quantités gardées. Un article retiré de la
+  /// vente reste tel quel : le serveur le refuse, le client le retire du panier.
+  void refresh(List<BoutiqueProduct> products) {
+    for (final line in lines) {
+      final product = products.where((p) => p.id == line.productId).firstOrNull;
+      final variant = product?.variants.where((v) => v.id == line.variantId).firstOrNull;
+      if (product == null || (line.variantId != null && variant == null)) continue;
+      _lines[line.key] = CartLine(
+        productId: line.productId,
+        variantId: line.variantId,
+        name: line.name,
+        unitPrice: product.priceFor(variant),
+        quantity: line.quantity,
+        maxQuantity: product.maxQuantity(variant),
+        productStock: product.trackStock ? (product.stock ?? 0) : null,
+        stockPerUnit: variant?.stockConsumption ?? 1,
+      );
+    }
+    notifyListeners();
+  }
+
   void clear() {
     _lines.clear();
     notifyListeners();

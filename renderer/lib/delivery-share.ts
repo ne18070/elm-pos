@@ -1,11 +1,11 @@
 import { getPublicSiteUrl } from '@/lib/public-links';
+import { isDeliveryFeeToSet } from '@/lib/order-delivery';
 import { formatCurrency } from '@/lib/utils';
 import { isMobileDevice, triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import type { Order } from '@pos-types';
 
 export interface LivreurAppMessageInput {
-  order: Pick<Order, 'id' | 'customer_name' | 'customer_phone' | 'customer_phone2' | 'delivery_address' | 'notes' | 'items' | 'total'
-    | 'requested_payment_method' | 'delivery_location'>;
+  order: Order;
   shopName: string;
   currency?: string;
   /** Reste à encaisser (0 : déjà payée) */
@@ -40,7 +40,10 @@ export function livreurAppMessage({ order, shopName, currency, remaining, hasAcc
     // Point choisi par le client sur la carte de l'appli (migration 208)
     ...(point ? [`Position exacte : https://maps.google.com/?q=${Number(point.latitude).toFixed(6)},${Number(point.longitude).toFixed(6)}`] : []),
     ...(items ? [`Articles : ${items}`] : []),
-    remaining > 0.005
+    // Frais pas encore fixés : un montant annoncé maintenant serait trop bas
+    isDeliveryFeeToSet(order)
+      ? 'À encaisser : montant à confirmer, la boutique doit encore fixer les frais de livraison'
+      : remaining > 0.005
       ? `À encaisser : ${formatCurrency(remaining, currency)}${cod ? ' (paiement à la livraison)' : ''}`
       : `Déjà payée (${formatCurrency(order.total, currency)})`,
     ...(notes ? [`Note : ${notes}`] : []),

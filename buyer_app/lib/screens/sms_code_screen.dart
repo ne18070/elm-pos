@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../data/client_account.dart';
 import '../utils/format.dart';
+import '../widgets/phone_field.dart';
 
 /// Preuve du numéro par code SMS (migration 201) : numéro → « Envoyer le code »
 /// → code à 6 chiffres. [onCode] fait le reste (vérifier le numéro du compte,
@@ -125,13 +126,12 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
             ),
             const SizedBox(height: 24),
             if (!sent) ...[
-              TextField(
+              PhoneField(
                 controller: _phone,
                 enabled: widget.phone == null,
                 autofocus: widget.phone == null,
-                keyboardType: TextInputType.phone,
-                autofillHints: const [AutofillHints.telephoneNumber],
-                onSubmitted: (_) => _busy ? null : _send(),
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _busy ? null : _send(),
                 decoration: InputDecoration(
                   labelText: 'Votre numéro',
                   hintText: 'Ex : 77 123 45 67',

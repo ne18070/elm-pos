@@ -19,9 +19,10 @@ export function orderAlertDone(o: OrderAlertState | undefined): boolean {
   return o.delivery_type === 'delivery' && !!o.livreur_id;
 }
 
-/** « Non livrée » traitée : repartie, reprise au livreur, livrée ou annulée */
+/** « Non livrée » traitée : relancée, confiée à un autre livreur (delivery_failed_at effacé), repartie ou annulée */
 export function failureAlertDone(o: OrderAlertState | undefined): boolean {
-  return !o || o.status === 'cancelled' || o.status === 'refunded' || o.delivery_status !== 'assigned';
+  return !o || o.status === 'cancelled' || o.status === 'refunded'
+    || o.delivery_status !== 'assigned' || !o.delivery_failed_at;
 }
 
 /** Demande de rendez-vous à laquelle la boutique a répondu */

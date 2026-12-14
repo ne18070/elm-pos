@@ -151,6 +151,8 @@ class PartnerDrawer extends StatelessWidget {
     required this.onDeleteAccount,
     required this.onSignOut,
     this.onOpenDeliveries,
+    this.onOpenLivreursCash,
+    this.livreursCashLabel,
     this.onInviteClients,
     this.onLeave,
     this.onShowAllTabs,
@@ -175,6 +177,10 @@ class PartnerDrawer extends StatelessWidget {
   /// « Mes livraisons » : le compte livre aussi pour une boutique (rôle Livreur).
   /// null : pas livreur
   final VoidCallback? onOpenDeliveries;
+
+  /// « Argent des livreurs » (migration 219). null : aucun livreur n'a encaissé d'espèces
+  final VoidCallback? onOpenLivreursCash;
+  final String? livreursCashLabel;
 
   /// Contacts du téléphone → invitation par WhatsApp (invite_clients_screen.dart)
   final VoidCallback? onInviteClients;
@@ -230,15 +236,22 @@ class PartnerDrawer extends StatelessWidget {
                       onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
                     ),
 
-                  if (onOpenDeliveries != null) ...[
+                  if (onOpenDeliveries != null || onOpenLivreursCash != null)
                     const DrawerGroupTitle('Livraisons'),
+                  if (onOpenDeliveries != null)
                     DrawerItem(
                       icon: Icons.delivery_dining_outlined,
                       label: 'Mes livraisons',
                       subtitle: 'Commandes que l’on vous confie en tant que livreur',
                       onTap: _closeThen(context, onOpenDeliveries!),
                     ),
-                  ],
+                  if (onOpenLivreursCash != null)
+                    DrawerItem(
+                      icon: Icons.payments_outlined,
+                      label: 'Argent des livreurs',
+                      subtitle: livreursCashLabel,
+                      onTap: _closeThen(context, onOpenLivreursCash!),
+                    ),
 
                   // ── Compte ──
                   const DrawerGroupTitle('Compte'),

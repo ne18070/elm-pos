@@ -1136,6 +1136,8 @@ export type Database = {
           difference: number | null
           expected_cash: number | null
           id: string
+          livreur_collected: number | null
+          livreur_remitted: number | null
           notes: string | null
           opened_at: string
           opened_by: string | null
@@ -1156,6 +1158,8 @@ export type Database = {
           difference?: number | null
           expected_cash?: number | null
           id?: string
+          livreur_collected?: number | null
+          livreur_remitted?: number | null
           notes?: string | null
           opened_at?: string
           opened_by?: string | null
@@ -1176,6 +1180,8 @@ export type Database = {
           difference?: number | null
           expected_cash?: number | null
           id?: string
+          livreur_collected?: number | null
+          livreur_remitted?: number | null
           notes?: string | null
           opened_at?: string
           opened_by?: string | null
@@ -3351,6 +3357,63 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      livreur_cash_entries: {
+        Row: {
+          actor_id: string | null
+          actor_name: string | null
+          amount: number
+          business_id: string
+          created_at: string
+          id: number
+          kind: string
+          livreur_id: string | null
+          note: string | null
+          order_id: string | null
+          order_label: string | null
+          payment_id: string | null
+          requalified_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          actor_id?: string | null
+          actor_name?: string | null
+          amount?: number
+          business_id?: string
+          created_at?: string
+          id?: number
+          kind?: string
+          livreur_id?: string | null
+          note?: string | null
+          order_id?: string | null
+          order_label?: string | null
+          payment_id?: string | null
+          requalified_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          actor_id?: string | null
+          actor_name?: string | null
+          amount?: number
+          business_id?: string
+          created_at?: string
+          id?: number
+          kind?: string
+          livreur_id?: string | null
+          note?: string | null
+          order_id?: string | null
+          order_label?: string | null
+          payment_id?: string | null
+          requalified_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      order_client_tokens: {
+        Row: { order_id: string; token: string }
+        Insert: { order_id: string; token: string }
+        Update: { order_id?: string; token?: string }
+        Relationships: []
       }
       livreurs: {
         Row: {
@@ -8231,6 +8294,22 @@ export type Database = {
       start_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       claim_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       release_order_claim: { Args: { p_order_id: string }; Returns: undefined }
+      livreur_cash_statement: {
+        Args: { p_business_id: string; p_livreur_id?: string }
+        Returns: Json
+      }
+      livreurs_cash_balances: {
+        Args: { p_business_id: string }
+        Returns: { livreur_id: string; name: string; balance: number; declared_7d: number }[]
+      }
+      requalify_livreur_payment: {
+        Args: { p_entry_id: number }
+        Returns: undefined
+      }
+      settle_livreur_cash: {
+        Args: { p_amount: number; p_balance: number; p_correction_reason?: string; p_livreur_id: string }
+        Returns: number
+      }
       livreurs_app_status: {
         Args: { p_business_id: string }
         Returns: {

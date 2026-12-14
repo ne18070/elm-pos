@@ -12,6 +12,8 @@ import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
 import { deliveryFailedText, deliveryStatusBadge, isCashOnDelivery, isDeliveryFailed, isDeliveryFeeToSet } from '@/lib/order-delivery';
 import { arrivingMessage } from '@/lib/delivery-share';
 import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
+import { LivreurCashDrawer } from '@/components/livreurs/LivreurCashDrawer';
+import { getLivreurCash } from '@services/supabase/livreur-cash';
 import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
 import { useDeliveryFailure } from '@/components/orders/useDeliveryFailure';
 import { readCurrentPosition } from '@/lib/current-position';
@@ -38,18 +40,23 @@ export default function MesLivraisonsPage() {
   const [claimable, setClaimable] = useState<ClaimableOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  // Espèces à remettre à la boutique ; null : migration 219 absente
+  const [cashDue, setCashDue] = useState<number | null>(null);
+  const [showCash, setShowCash] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!business?.id || !user?.id) return;
     if (!silent) setLoading(true);
     try {
-      const [mine, open] = await Promise.all([
+      const [mine, open, cash] = await Promise.all([
         getMyDeliveries(business.id, user.id),
         // Migration 206 absente : la section « À prendre » reste vide
         getClaimableOrders(business.id).catch(() => [] as ClaimableOrder[]),
+        getLivreurCash(business.id, null).catch(() => null),
       ]);
       setOrders(mine);
       setClaimable(open);
+      setCashDue(cash ? cash.balance : null);
     } catch (err) {
       notifError(toUserError(err));
     } finally {
@@ -170,7 +177,20 @@ export default function MesLivraisonsPage() {
         </button>
       </div>
 
+      {showCash && business && (
+        <LivreurCashDrawer businessId={business.id} currency={business.currency ?? 'XOF'} livreurId={null}
+          onClose={() => setShowCash(false)} />
+      )}
+
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        {!loading && cashDue !== null && (
+          <button onClick={() => setShowCash(true)}
+            className="card max-w-xl w-full p-4 mb-3 flex items-center gap-3 text-left min-h-[44px] hover:bg-surface-hover">
+            <Banknote className="w-5 h-5 text-content-brand shrink-0" />
+            <span className="flex-1 text-sm text-content-secondary">Espèces à remettre à la boutique</span>
+            <span className="font-bold text-content-primary">{fmt(cashDue)}</span>
+          </button>
+        )}
         {loading ? (
           <div className="max-w-xl space-y-3"><SkeletonCard /><SkeletonCard /></div>
         ) : active.length === 0 && done.length === 0 && claimable.length === 0 ? (

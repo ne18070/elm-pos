@@ -729,13 +729,14 @@ export interface OrderAlertState {
   delivery_type: string | null;
   delivery_status: string | null;
   livreur_id: string | null;
+  delivery_failed_at: string | null;
 }
 
 export async function getOrderAlertStates(ids: string[]): Promise<OrderAlertState[]> {
   if (ids.length === 0) return [];
   const { data, error } = await supabase
     .from('orders')
-    .select('id, status, delivery_type, delivery_status, livreur_id')
+    .select('id, status, delivery_type, delivery_status, livreur_id, delivery_failed_at')
     .in('id', ids);
   if (error) throw error;
   return (data ?? []) as unknown as OrderAlertState[];

@@ -327,18 +327,25 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         items: items,
       );
     } on PostgrestException catch (e) {
+      var message = orderErrorMessage(e.message);
       if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
-        // Nouveau total affiché : le client le revoit avant de commander
+        // Nouveau total affiché : le client le revoit avant de commander. Les prix aussi
+        // sont relus : les frais dépendent du sous-total (gratuits dès un montant).
+        final before = widget.cart.total;
         try {
           final fresh = await widget.repository.refreshBoutique(_info.id);
           if (fresh != null && mounted) setState(() => _info = fresh);
+          widget.cart.refresh(await widget.repository.products(_info.id));
+          if (widget.cart.total != before) {
+            message = 'Des prix ont changé dans la boutique. Vérifiez le nouveau total avant de commander.';
+          }
         } catch (_) {
           // Réseau : relu au prochain essai
         }
       }
       if (mounted) {
         setState(() {
-          _submitError = orderErrorMessage(e.message);
+          _submitError = message;
           _submitting = false;
         });
       }

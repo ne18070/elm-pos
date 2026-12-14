@@ -931,10 +931,14 @@ String livreurWhatsAppMessage(
     if (address.isNotEmpty) 'Adresse : $address',
     if (point != null) 'Position exacte : ${point.mapsLink}',
     if (order.items.isNotEmpty) 'Articles : ${order.items.map((i) => '${i.quantity} × ${i.name}').join(' · ')}',
-    order.canCollect
-        ? 'À encaisser : ${formatCurrency(order.balanceDue, currency)}'
-            '${order.isCashOnDelivery ? ' (paiement à la livraison)' : ''}'
-        : 'Déjà payée (${formatCurrency(order.total, currency)})',
+    // Frais pas encore fixés : un montant annoncé maintenant serait trop bas
+    if (order.isDeliveryFeeToSet)
+      'À encaisser : montant à confirmer, la boutique doit encore fixer les frais de livraison'
+    else if (order.canCollect)
+      'À encaisser : ${formatCurrency(order.balanceDue, currency)}'
+          '${order.isCashOnDelivery ? ' (paiement à la livraison)' : ''}'
+    else
+      'Déjà payée (${formatCurrency(order.total, currency)})',
     if (notes.isNotEmpty) 'Note : $notes',
     '',
     'Pour effectuer cette livraison, installez l’appli ELM Boutique (obligatoire) :',

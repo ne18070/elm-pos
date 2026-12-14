@@ -11,6 +11,7 @@ import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
 import 'delivery_failure.dart';
 import 'handover_location.dart';
+import 'livreur_cash.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
@@ -64,6 +65,9 @@ class _LivreurHomeState extends State<LivreurHome> {
   List<PartnerOrder> _orders = [];
   /// ✋ Commandes à prendre (migration 206)
   List<ClaimableOrder> _claimable = [];
+
+  /// Espèces encaissées à remettre à la boutique ; null : migration 219 absente
+  LivreurCash? _cash;
   bool _loading = true;
   String? _error;
   String? _busyId;
@@ -262,14 +266,17 @@ class _LivreurHomeState extends State<LivreurHome> {
       final deliveries = widget.repository.myDeliveries(_business.id);
       // Migration 206 absente : pas de section « À prendre »
       final claimableLoad = widget.repository.claimableOrders(_business.id).catchError((Object _) => <ClaimableOrder>[]);
+      final cashLoad = widget.repository.livreurCash(_business.id).then<LivreurCash?>((c) => c, onError: (Object _) => null);
       // Attendues l'une après l'autre (pas Future.wait / .wait) : une session
       // expirée arrive telle quelle jusqu'au `on AuthException`
       final orders = await deliveries;
       final claimable = await claimableLoad;
+      final cash = await cashLoad;
       if (!mounted) return;
       setState(() {
         _orders = orders;
         _claimable = claimable;
+        _cash = cash;
         _error = null;
       });
       // Recherche par numéro en cours : ses résultats suivent (main levée, attribuée…)
@@ -394,6 +401,13 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
   }
 
+  Future<void> _openCash() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => LivreurCashScreen(repository: widget.repository, business: _business)),
+    );
+    await _load(silent: true, quiet: true);
+  }
+
   Future<void> _chooseBusiness() async {
     final picked = await showModalBottomSheet<PartnerBusiness>(
       context: context,
@@ -430,6 +444,8 @@ class _LivreurHomeState extends State<LivreurHome> {
         (search.isPhone ? const <ClaimableOrder>[] : _claimable.where(search.matchesClaimable).toList());
     final nothingFound =
         !search.isEmpty && !_searchingPhone && active.isEmpty && done.isEmpty && claimable.isEmpty;
+    final cash = _cash;
+    final owesCash = cash != null && cash.balance > 0;
     final onExit = widget.onExit;
     final scaffold = Scaffold(
       appBar: AppBar(
@@ -456,11 +472,13 @@ class _LivreurHomeState extends State<LivreurHome> {
             ),
           PopupMenuButton<String>(
             onSelected: (value) {
+              if (value == 'cash') _openCash();
               if (value == 'notifications') _openNotifications();
               if (value == 'location') _setRecordLocation(_recordLocation != true);
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => [
+              if (_cash != null) const PopupMenuItem(value: 'cash', child: Text('Argent à remettre')),
               const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
               PopupMenuItem(
                 value: 'location',
@@ -491,7 +509,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(silent: true),
-                  child: _orders.isEmpty && _claimable.isEmpty
+                  child: _orders.isEmpty && _claimable.isEmpty && !owesCash
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: const [
@@ -509,6 +527,10 @@ class _LivreurHomeState extends State<LivreurHome> {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                           children: [
+                            if (owesCash) ...[
+                              LivreurCashCard(cash: cash, currency: _business.currency, onTap: _openCash),
+                              const SizedBox(height: 12),
+                            ],
                             TextField(
                               controller: _searchField,
                               onChanged: _onSearch,

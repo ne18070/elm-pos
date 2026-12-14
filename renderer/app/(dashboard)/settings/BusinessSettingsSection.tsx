@@ -68,6 +68,7 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
 
   // Frais de livraison des commandes en ligne (migration 212), même principe
   const [fees, setFees] = useState<{ fee: string; freeFrom: string } | undefined>(undefined);
+  const [savedFees, setSavedFees] = useState<{ fee: string; freeFrom: string } | undefined>(undefined);
   const [feesDirty, setFeesDirty] = useState(false);
 
   useEffect(() => {
@@ -78,7 +79,9 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     getDeliveryFees(business.id)
       .then((value) => {
         if (cancelled || !value) return;
-        setFees({ fee: value.delivery_fee?.toString() ?? '', freeFrom: value.delivery_free_from?.toString() ?? '' });
+        const loaded = { fee: value.delivery_fee?.toString() ?? '', freeFrom: value.delivery_free_from?.toString() ?? '' };
+        setFees(loaded);
+        setSavedFees(loaded);
       })
       .catch(() => { /* champs cachés plutôt qu'un état faux */ });
     return () => { cancelled = true; };
@@ -92,6 +95,7 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
 
   // Frais par distance (migration 216), même principe ; [] = montant unique
   const [zones, setZones] = useState<ZoneRow[] | undefined>(undefined);
+  const [savedZones, setSavedZones] = useState<ZoneRow[] | undefined>(undefined);
   const [zonesDirty, setZonesDirty] = useState(false);
 
   useEffect(() => {
@@ -101,7 +105,10 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     setZonesDirty(false);
     getDeliveryZones(business.id)
       .then((value) => {
-        if (!cancelled && value) setZones(value.map((z) => ({ km: String(z.km), fee: String(z.fee) })));
+        if (cancelled || !value) return;
+        const loaded = value.map((z) => ({ km: String(z.km), fee: String(z.fee) }));
+        setZones(loaded);
+        setSavedZones(loaded);
       })
       .catch(() => { /* champs cachés plutôt qu'un état faux */ });
     return () => { cancelled = true; };
@@ -248,12 +255,14 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
 
       if (fees && feesDirty) {
         await setDeliveryFees(business.id, { delivery_fee: fee, delivery_free_from: freeFrom });
+        setSavedFees(fees);
         setFeesDirty(false);
       }
 
       // Boutique retirée de la carte : les distances réglées sont gardées telles quelles
       if (zones && zonesDirty && (byDistance || zones.length === 0)) {
         await setDeliveryZones(business.id, parsedZones.zones);
+        setSavedZones(zones);
         setZonesDirty(false);
       }
 
@@ -751,6 +760,10 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
                 setEcheanceRules((business.brand_config?.echeance_rules as EcheanceRule[] | undefined) ?? DEFAULT_ECHEANCE_RULES);
                 setDescription(savedDescription);
                 setCoords(savedCoords);
+                setFees(savedFees);
+                setFeesDirty(false);
+                setZones(savedZones);
+                setZonesDirty(false);
                 setIsDirty(false);
               }
             }}

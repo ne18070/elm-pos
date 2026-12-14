@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../models/appointment.dart';
 import 'business_header_client.dart';
+import 'livreur_cash.dart';
 import 'partner_models.dart';
 import '../models/review.dart';
 import '../utils/format.dart';
@@ -557,6 +558,40 @@ class PartnerRepository {
         .limit(200));
     return rows.map(PartnerOrder.fromJson).toList();
   }
+
+  // ── Argent à remettre par les livreurs (migration 219) ────────────────────
+
+  /// Boutique : livreurs qui ont déjà encaissé des espèces, avec ce qu'ils doivent
+  Future<List<LivreurCash>> livreursCash(String businessId) async {
+    final rows = await _db.rpc('livreurs_cash_balances', params: {'p_business_id': businessId}) as List;
+    return rows.whereType<Map>().map((r) => LivreurCash.fromJson(Map<String, dynamic>.from(r))).toList();
+  }
+
+  /// Compte d'un livreur, ou celui du livreur connecté ([livreurId] null).
+  /// null : pas livreur de cette boutique.
+  Future<LivreurCash?> livreurCash(String businessId, {String? livreurId}) async {
+    final row = await _db.rpc('livreur_cash_statement', params: {
+      'p_business_id': businessId,
+      if (livreurId != null) 'p_livreur_id': livreurId,
+    });
+    return row is Map ? LivreurCash.fromJson(Map<String, dynamic>.from(row)) : null;
+  }
+
+  /// La boutique a reçu [amount] ; avec un motif : correction, sans argent reçu.
+  /// Refusé si le montant dû a changé depuis l'affichage.
+  Future<void> settleLivreurCash(LivreurCash cash, double amount, String? correctionReason) async {
+    await _db.rpc('settle_livreur_cash', params: {
+      'p_livreur_id': cash.livreurId,
+      'p_amount': amount,
+      'p_balance': cash.balance,
+      'p_correction_reason': correctionReason,
+    });
+  }
+
+  /// Paiement déclaré hors espèces par le livreur, en réalité reçu en espèces :
+  /// il le doit à la boutique (migration 220)
+  Future<void> requalifyLivreurPayment(int entryId) =>
+      _db.rpc('requalify_livreur_payment', params: {'p_entry_id': entryId});
 
   // ── ✋ « Je m'en charge » (migration 206) ────────────────────────────────
 

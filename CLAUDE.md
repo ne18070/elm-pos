@@ -199,6 +199,17 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Client push states that can repeat are `step:marker` (`delivery_failed:<at>`, `arriving:<at>`, `out_for_delivery:<failed count>`): `claim_order_notification` sends each state only once.
 - The livreur's note is for the shop only, never shown to the client.
 
+### Cash held by livreurs (migration 219)
+
+- `livreur_cash_entries` (no direct access, RPC only) = ledger: `collected` (trigger `trg_payments_livreur_cash`, cash payments recorded BY the assigned livreur's account only — a payment recorded by the shop means the shop has the money), `declared` (migration 220: the livreur said mobile money / card — not owed, shown to the shop « à vérifier »; `requalify_livreur_payment`, owner/admin/manager, turns it into cash owed AND fixes `payments.method`), `remitted`, `corrected` (no money received: reason required, owner/admin/manager). Balance = collected − remitted − corrected; it survives order deletion and follows the account (`link_livreur_account`). While it is not 0, the `livreurs` row can be neither deleted nor linked to another account (triggers).
+- `settle_livreur_cash(livreur, amount, balance shown, reason?)`: refused if the balance changed since it was displayed (double tap, other device). The livreur gets a push (`livreur_cash`) as a receipt. UIs: app `lib/partner/livreur_cash.dart` (drawer « Argent des livreurs », livreur space), web `LivreurCashDrawer` (`/livreurs`, `/mes-livraisons`).
+- Cash register: expected cash = opening + cash sales − refunds − collected by livreurs + remitted during the session (`close_cash_session`, web `expectedCashOf`). Change both together. Cash of refunded orders is INCLUDED in `total_cash` (the refund is subtracted separately, migration 220). `cash_sessions` is read-only for clients and hidden from livreurs: write through the RPCs.
+
+### Client token of online orders (migration 220)
+
+- The token that proves « this is my order » (`get_boutique_order`, reviews, push registration) lives in `order_client_tokens` (RLS without policy), never in `orders.payment_token` (always NULL, moved by `trg_orders_hide_client_token`): whoever holds it can read the delivery code and post the review. Look an order up with `_order_id_by_token(token)`; never return the token to the shop or the livreur.
+- A pending order whose total or delivery fee changes loses its automatic journal entry (`trg_orders_reset_journal_entry`); the next accounting sync rebuilds it.
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

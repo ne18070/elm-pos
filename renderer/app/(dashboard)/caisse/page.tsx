@@ -18,7 +18,7 @@ import { useCashSessionStore } from '@/store/cashSession';
 import { formatCurrency } from '@/lib/utils';
 import { toUserError } from '@/lib/user-error';
 import {
-  openSession, closeSession, getLiveSummary, getSessionHistory,
+  openSession, closeSession, expectedCashOf, getLiveSummary, getSessionHistory,
   type CashSession, type SessionLiveSummary,
 } from '@services/supabase/cash-sessions';
 import { logAction } from '@services/supabase/logger';
@@ -335,7 +335,7 @@ export default function CaissePage() {
                   {summary && (
                     <div className="ml-auto flex items-center gap-1.5" title="Espèces attendues actuellement">
                       <Banknote className="w-3.5 h-3.5 text-status-success" />
-                      <span>Attendu : <span className="text-content-primary font-bold">{fmt(session.opening_amount + summary.total_cash - summary.total_refunds)}</span></span>
+                      <span>Attendu : <span className="text-content-primary font-bold">{fmt(expectedCashOf(session, summary))}</span></span>
                     </div>
                   )}
                 </div>
@@ -373,9 +373,15 @@ export default function CaissePage() {
                     {summary.total_refunds > 0 && (
                        <div className="flex justify-between"><span className="text-content-secondary">- Remboursements</span><span className="text-status-error">-{fmt(summary.total_refunds)}</span></div>
                     )}
+                    {(summary.livreur_collected ?? 0) > 0 && (
+                      <div className="flex justify-between"><span className="text-content-secondary">- Encaissé par les livreurs</span><span className="text-content-primary">-{fmt(summary.livreur_collected ?? 0)}</span></div>
+                    )}
+                    {(summary.livreur_remitted ?? 0) > 0 && (
+                      <div className="flex justify-between"><span className="text-content-secondary">+ Remis par les livreurs</span><span className="text-status-success">+{fmt(summary.livreur_remitted ?? 0)}</span></div>
+                    )}
                     <div className="flex justify-between font-bold border-t border-surface-border pt-2">
                       <span className="text-content-primary">Total attendu</span>
-                      <span className="text-content-brand">{fmt(session.opening_amount + summary.total_cash - summary.total_refunds)}</span>
+                      <span className="text-content-brand">{fmt(expectedCashOf(session, summary))}</span>
                     </div>
                   </div>
                 )}

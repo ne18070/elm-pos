@@ -16,6 +16,9 @@ export interface CashSession {
   total_orders: number | null;
   total_refunds: number | null;
   expected_cash: number | null;
+  /** Espèces encaissées par les livreurs / remises par eux (migration 219) */
+  livreur_collected?: number | null;
+  livreur_remitted?: number | null;
   actual_cash: number | null;
   difference: number | null;
   status: 'open' | 'closed';
@@ -31,6 +34,14 @@ export interface SessionLiveSummary {
   total_mobile: number;
   total_orders: number;
   total_refunds: number;
+  /** Espèces encaissées par les livreurs, comprises dans total_cash, et celles qu'ils ont remises (219) */
+  livreur_collected?: number;
+  livreur_remitted?: number;
+}
+
+/** Espèces attendues dans la caisse : même calcul que close_cash_session */
+export function expectedCashOf(session: Pick<CashSession, 'opening_amount'>, s: SessionLiveSummary): number {
+  return session.opening_amount + s.total_cash - s.total_refunds - (s.livreur_collected ?? 0) + (s.livreur_remitted ?? 0);
 }
 
 export async function getCurrentSession(businessId: string): Promise<CashSession | null> {

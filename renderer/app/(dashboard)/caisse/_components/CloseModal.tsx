@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { X, Loader2, Lock, AlertTriangle, Truck } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
-import type { CashSession, SessionLiveSummary } from '@services/supabase/cash-sessions';
+import { expectedCashOf, type CashSession, type SessionLiveSummary } from '@services/supabase/cash-sessions';
 
 interface CloseModalProps {
   session: CashSession;
@@ -22,8 +22,7 @@ export function CloseModal({
   const [loading, setLoading]       = useState(false);
 
   const fmt          = (n: number) => formatCurrency(n, currency);
-  // Point 8: Expected cash should subtract refunds
-  const expectedCash = session.opening_amount + summary.total_cash - summary.total_refunds;
+  const expectedCash = expectedCashOf(session, summary);
   const actualNum    = parseFloat(actualCash) || 0;
   const difference   = actualNum - expectedCash;
   const hasDifference = Math.abs(difference) >= 1;
@@ -86,6 +85,8 @@ export function CloseModal({
           {summary.total_card > 0 && <div className="flex justify-between"><span className="text-content-secondary">Ventes carte</span><span className="text-content-primary">{fmt(summary.total_card)}</span></div>}
           {summary.total_mobile > 0 && <div className="flex justify-between"><span className="text-content-secondary">Ventes mobile money</span><span className="text-content-primary">{fmt(summary.total_mobile)}</span></div>}
           {summary.total_refunds > 0 && <div className="flex justify-between"><span className="text-content-secondary">Remboursements (Espèces)</span><span className="text-status-error">-{fmt(summary.total_refunds)}</span></div>}
+          {(summary.livreur_collected ?? 0) > 0 && <div className="flex justify-between"><span className="text-content-secondary">Encaissé par les livreurs</span><span className="text-content-primary">-{fmt(summary.livreur_collected ?? 0)}</span></div>}
+          {(summary.livreur_remitted ?? 0) > 0 && <div className="flex justify-between"><span className="text-content-secondary">Remis par les livreurs</span><span className="text-status-success">+{fmt(summary.livreur_remitted ?? 0)}</span></div>}
           <div className="flex justify-between font-bold border-t border-surface-border pt-2 mt-1"><span className="text-content-primary">Total ventes</span><span className="text-content-brand">{fmt(summary.total_sales)}</span></div>
           <div className="flex justify-between font-semibold"><span className="text-content-primary">Espèces attendues en caisse</span><span className="text-content-primary">{fmt(expectedCash)}</span></div>
         </div>

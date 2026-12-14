@@ -3,7 +3,7 @@ import { confirmAsync } from '@/components/shared/ConfirmDialog';
 import { toUserError } from '@/lib/user-error';
 
 import { useState, useEffect } from 'react';
-import { Plus, Phone, Pencil, Trash2, UserCheck, Check, Smartphone } from 'lucide-react';
+import { Banknote, Plus, Phone, Pencil, Trash2, UserCheck, Check, Smartphone } from 'lucide-react';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -12,13 +12,16 @@ import {
   getAllLivreurs, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount,
   type Livreur, type LivreurForm,
 } from '@services/supabase/livreurs';
+import { getLivreursCashBalances, type LivreurCashBalance } from '@services/supabase/livreur-cash';
+import { LivreurCashDrawer } from '@/components/livreurs/LivreurCashDrawer';
+import { formatCurrency } from '@/lib/utils';
 import { getTeamMembers } from '@services/supabase/users';
 import type { User } from '@pos-types';
 
 const EMPTY_FORM: LivreurForm = { name: '', phone: '', is_active: true, notes: '' };
 
 export default function LivreursPage() {
-  const { business } = useAuthStore();
+  const { business, user } = useAuthStore();
   const { success, error: notifError } = useNotificationStore();
   const can = useCan();
 
@@ -31,6 +34,9 @@ export default function LivreursPage() {
   // Comptes de l'équipe au rôle Livreur (migration 204) — rattachables à une fiche
   const [accounts, setAccounts] = useState<User[]>([]);
   const [accountId, setAccountId] = useState('');
+  // Espèces à remettre, par fiche (migration 219 ; absente : rien n'est affiché)
+  const [cash, setCash] = useState<Record<string, LivreurCashBalance>>({});
+  const [cashOf, setCashOf] = useState<string | null>(null);
 
   useEffect(() => {
     if (!business) return;
@@ -42,11 +48,16 @@ export default function LivreursPage() {
     setLoading(true);
     try {
       setLivreurs(await getAllLivreurs(business.id));
+      loadCash();
       getTeamMembers(business.id)
         .then((members) => setAccounts(members.filter((m) => m.role === 'livreur')))
         .catch(() => {});
     } catch (e) { notifError(toUserError(e)); }
     finally { setLoading(false); }
+  }
+
+  function loadCash() {
+    if (business) getLivreursCashBalances(business.id).then(setCash).catch(() => {});
   }
 
   function openPanel(item: Livreur | null) {
@@ -81,6 +92,10 @@ export default function LivreursPage() {
   }
 
   async function remove(id: string) {
+    if ((cash[id]?.balance ?? 0) > 0) {
+      notifError('Ce livreur a encore de l\'argent à vous remettre : réglez son compte avant de le supprimer.');
+      return;
+    }
     if (!(await confirmAsync('Supprimer ce livreur ?'))) return;
     try {
       await deleteLivreur(id);
@@ -172,6 +187,22 @@ export default function LivreursPage() {
                       Compte : {accounts.find((a) => a.id === l.user_id)?.full_name ?? 'livreur'} — voit ses livraisons
                     </p>
                   )}
+                  {cash[l.id] && (
+                    <button onClick={() => setCashOf(l.id)}
+                      className="min-h-[44px] w-full flex items-center gap-2 text-sm text-left text-content-brand hover:underline">
+                      <Banknote className="w-4 h-4 shrink-0" />
+                      <span>
+                        {cash[l.id].balance > 0
+                          ? <span className="font-semibold">{formatCurrency(cash[l.id].balance, business?.currency ?? 'XOF')} à recevoir</span>
+                          : 'Rien à recevoir : voir le détail'}
+                        {cash[l.id].declared > 0 && (
+                          <span className="block text-xs text-content-muted">
+                            {formatCurrency(cash[l.id].declared, business?.currency ?? 'XOF')} déclarés hors espèces sur 7 jours, à vérifier
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  )}
                   {l.notes && (
                     <p className="text-xs text-content-muted truncate">{l.notes}</p>
                   )}
@@ -195,6 +226,12 @@ export default function LivreursPage() {
           </div>
         )}
       </div>
+
+      {cashOf && business && (
+        <LivreurCashDrawer key={cashOf} businessId={business.id} currency={business.currency ?? 'XOF'} livreurId={cashOf}
+          canCorrect={['owner', 'admin', 'manager'].includes(user?.role ?? '')}
+          onClose={() => setCashOf(null)} onChanged={loadCash} />
+      )}
 
       {/* -- Panneau latéral -- */}
       <SideDrawer

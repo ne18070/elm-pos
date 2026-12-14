@@ -53,9 +53,15 @@ bool shopOrderAlertDone(PartnerOrder? order, {required bool missingIsDone}) => o
     ? missingIsDone
     : order.isCancelled || order.isHandedOver || (order.isDelivery && order.livreurId != null);
 
-/// « Non livrée » (migration 218) traitée : repartie, reprise au livreur, livrée ou annulée
+/// « Non livrée » (migration 218) traitée : relancée, confiée à un autre livreur
+/// (delivery_failed_at effacé), repartie ou annulée. Colonne absente de la réponse
+/// (partner_alert_states d'avant la migration 220) : on ne sait pas, l'alerte reste.
 bool shopFailureAlertDone(PartnerOrder? order, {required bool missingIsDone}) =>
-    order == null ? missingIsDone : order.isCancelled || order.deliveryStatus != 'assigned';
+    order == null
+        ? missingIsDone
+        : order.isCancelled ||
+            order.deliveryStatus != 'assigned' ||
+            (order.canReportDelivery && order.deliveryFailedAt == null);
 
 /// « Commande attribuée » traitée par le livreur : sortie, livrée, annulée, ou
 /// retirée (elle ne lui est plus renvoyée).

@@ -18,7 +18,8 @@ export const runtime = 'nodejs';
  *   (`livreur_assigned` → téléphones de CE livreur uniquement) ; migration 206 : un livreur
  *   lève la main sur une commande (`livreur_claim` → l'équipe, pour l'attribuer) ;
  *   migration 218 : `delivery_failed` (non livrée → l'équipe) et `livreur_relaunch`
- *   (livraison relancée → téléphones du livreur).
+ *   (livraison relancée → téléphones du livreur) ; migration 219 : `livreur_cash`
+ *   (argent reçu par la boutique → téléphones du livreur, c'est son reçu).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -240,6 +241,41 @@ async function claimAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: s
   };
 }
 
+/** Argent remis par le livreur et confirmé par la boutique, compte corrigé (migration 219), ou
+ *  paiement déclaré hors espèces requalifié en espèces (migration 220) */
+async function livreurCashAlert(admin: ReturnType<typeof getSupabaseAdmin>, entryId: number) {
+  const { data } = await admin
+    .from('livreur_cash_entries').select('id, business_id, livreur_id, kind, amount, note, order_label').eq('id', entryId).maybeSingle();
+  // « collected » n'est envoyé que pour une requalification : un encaissement normal n'alerte pas
+  if (!data?.livreur_id || data.kind === 'declared') return null;
+  const [{ data: biz }, { data: rec, error }] = await Promise.all([
+    admin.from('businesses').select('name, currency').eq('id', data.business_id).maybeSingle(),
+    admin.rpc('livreur_alert_recipients', { p_livreur_id: data.livreur_id }),
+  ]);
+  if (error) {
+    console.error('[client-push/shop-alert] livreur recipients', error.message);
+    return null;
+  }
+  const amount = new Intl.NumberFormat('fr-FR', {
+    style: 'currency', currency: biz?.currency || 'XOF', maximumFractionDigits: 0,
+  }).format(Number(data.amount));
+  const shop = biz?.name || 'La boutique';
+  const body = data.kind === 'remitted'
+    ? `${shop} confirme avoir reçu ${amount} de votre part.`
+    : data.kind === 'collected'
+      ? `${shop} indique que ${amount} ont été encaissés en espèces${data.order_label ? ` (${data.order_label})` : ''} : somme ajoutée à ce que vous devez remettre.`
+      : `${shop} a retiré ${amount} de ce que vous devez remettre${data.note ? ` : ${data.note}` : ''}.`;
+  const alert: Alert = {
+    businessId: data.business_id,
+    title: data.kind === 'remitted' ? '✅ Argent bien reçu' : '✏️ Compte corrigé',
+    body,
+    tag: `livreur-cash-${data.id}`,
+    webUrl: null,
+    appPath: `/partenaire/livraisons?business=${q(data.business_id)}`,
+  };
+  return { alert, recipients: { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] } };
+}
+
 /** Livraison non aboutie (migration 218) : à relancer, confier à un autre ou annuler */
 async function failedAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
   const { data } = await admin
@@ -266,6 +302,7 @@ export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
     appointmentId?: string; event?: string; kind?: string; orderId?: string; serviceOrderId?: string;
+    entryId?: number;
   };
   const admin = getSupabaseAdmin();
 
@@ -291,6 +328,15 @@ export async function POST(req: NextRequest) {
     if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const sent = await deliver(admin, res.alert, res.recipients);
     console.info('[client-push/shop-alert]', payload.kind, payload.orderId, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  if (payload.kind === 'livreur_cash') {
+    if (!payload.entryId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const res = await livreurCashAlert(admin, payload.entryId);
+    if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const sent = await deliver(admin, res.alert, res.recipients);
+    console.info('[client-push/shop-alert] livreur_cash', payload.entryId, sent);
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 

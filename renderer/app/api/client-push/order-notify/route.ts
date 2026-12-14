@@ -27,7 +27,6 @@ type OrderRow = {
   delivery_type: string | null;
   delivery_status: string | null;
   total: number;
-  payment_token: string | null;
   businesses: { name: string; currency: string | null } | null;
 };
 
@@ -186,7 +185,7 @@ export async function POST(req: NextRequest) {
   const admin = getSupabaseAdmin();
   const { data: row } = await admin
     .from('orders')
-    .select('id, status, source, delivery_type, delivery_status, total, payment_token, businesses(name, currency)')
+    .select('id, status, source, delivery_type, delivery_status, total, businesses(name, currency)')
     .eq('id', orderId)
     .maybeSingle();
   if (!row) return NextResponse.json({ error: 'Commande introuvable' }, { status: 404 });
@@ -236,7 +235,10 @@ export async function POST(req: NextRequest) {
 
   // L'app ouvre « Mon espace › Commandes » (lien interne, jamais ouvert par le navigateur)
   const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.elm-app.click').replace(/\/$/, '');
-  const ref = order.payment_token ?? order.id;
+  // Jeton du client : table privée, jamais lisible par la boutique (migration 220)
+  const { data: access } = await admin
+    .from('order_client_tokens').select('token').eq('order_id', order.id).maybeSingle();
+  const ref = access?.token ?? order.id;
   const url = `${site}/mon-espace/commandes?commande=${encodeURIComponent(ref)}`;
   const tag = `order-${order.id}`;
 

@@ -13,6 +13,8 @@ class PhoneField extends StatefulWidget {
     required this.decoration,
     this.validator,
     this.readOnly = false,
+    this.enabled = true,
+    this.autofocus = false,
     this.autofill = true,
     this.textInputAction = TextInputAction.next,
     this.onFieldSubmitted,
@@ -22,6 +24,8 @@ class PhoneField extends StatefulWidget {
   final InputDecoration decoration;
   final FormFieldValidator<String>? validator;
   final bool readOnly;
+  final bool enabled;
+  final bool autofocus;
 
   /// Propose le numéro du téléphone (pas pour un second numéro)
   final bool autofill;
@@ -58,6 +62,8 @@ class _PhoneFieldState extends State<PhoneField> {
         controller: widget.controller,
         focusNode: _focus,
         readOnly: widget.readOnly,
+        enabled: widget.enabled,
+        autofocus: widget.autofocus,
         keyboardType: TextInputType.phone,
         textInputAction: widget.textInputAction,
         autofillHints: widget.autofill ? const [AutofillHints.telephoneNumber] : null,

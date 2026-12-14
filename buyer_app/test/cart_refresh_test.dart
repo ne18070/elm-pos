@@ -1,0 +1,32 @@
+import 'package:elm_boutique/models/boutique.dart';
+import 'package:elm_boutique/state/cart.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+BoutiqueProduct _product(String id, num price, {num modifier = 500}) => BoutiqueProduct.fromJson({
+      'id': id,
+      'name': 'Article $id',
+      'price': price,
+      'track_stock': false,
+      'variants': [
+        {'id': 'v1', 'name': 'Grand', 'price_modifier': modifier},
+      ],
+    });
+
+void main() {
+  test('prix relus dans la boutique, quantités gardées', () {
+    final cart = Cart();
+    final a = _product('a', 10000);
+    cart
+      ..add(a)
+      ..add(a)
+      ..add(a, a.variants.single)
+      ..add(_product('b', 2000));
+    expect(cart.total, 32500);
+
+    cart.refresh([_product('a', 9500, modifier: 1000)]);
+
+    // 2 × 9 500 + 10 500 ; « b » n'est plus en vente : gardé, le serveur le refusera
+    expect(cart.total, 2 * 9500 + 10500 + 2000);
+    expect(cart.count, 4);
+  });
+}

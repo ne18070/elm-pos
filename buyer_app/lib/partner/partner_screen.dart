@@ -17,6 +17,7 @@ import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
 import 'invite_clients_screen.dart';
+import 'livreur_cash.dart';
 import 'livreur_home.dart';
 import 'orders_tab.dart';
 import 'partner_alert_cleanup.dart';
@@ -337,6 +338,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
   int? _activeServices;
   int _unansweredReviews = 0;
 
+  /// Livreurs qui ont encaissé des espèces (migration 219)
+  List<LivreurCash> _livreursCash = const [];
+
   Future<void> _loadMenuState() async {
     final business = _business;
     if (business == null || !_ready) return;
@@ -348,6 +352,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
             ? _repository.serviceItems(business.id)
             : Future.value(null),
         _repository.unansweredReviewCount(business.id).catchError((_) => 0),
+        _repository.livreursCash(business.id).catchError((_) => <LivreurCash>[]),
       ]);
       if (!_isCurrent(business)) return;
       final services = results[1] as List<PartnerServiceItem>?;
@@ -355,6 +360,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _setupProfile = results[0] as ShopProfile?;
         _activeServices = services?.where((s) => s.isActive).length;
         _unansweredReviews = results[2] as int;
+        _livreursCash = results[3] as List<LivreurCash>;
       });
     } catch (_) {
       // Hors ligne : le menu reste utilisable, sans la carte de mise en route
@@ -379,6 +385,20 @@ class _ProductsHomeState extends State<_ProductsHome> {
       MaterialPageRoute(builder: (_) => PartnerReviewsScreen(repository: _repository, business: business)),
     );
     await _loadMenuState();
+  }
+
+  Future<void> _openLivreursCash() async {
+    final business = _business;
+    if (business == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => LivreursCashScreen(repository: _repository, business: business)),
+    );
+    await _loadMenuState();
+  }
+
+  String? get _livreursCashLabel {
+    final due = _livreursCash.fold<double>(0, (sum, l) => sum + l.balance);
+    return due > 0 ? '${formatCurrency(due, _business?.currency ?? 'XOF')} à recevoir' : 'Rien à recevoir';
   }
 
   Future<void> _openInviteClients() async {
@@ -747,6 +767,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _setupProfile = null;
         _activeServices = null;
         _unansweredReviews = 0;
+        _livreursCash = const [];
       }
       // Autre boutique : on ouvre sur son accueil (Ma boutique)
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
@@ -964,6 +985,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         unansweredReviews: _unansweredReviews,
         onSwitchBusiness: _chooseBusiness,
         onOpenDeliveries: _livreurBusinesses.isEmpty || _businesses.isEmpty ? null : _openDeliveries,
+        onOpenLivreursCash: _ready && _livreursCash.isNotEmpty ? _openLivreursCash : null,
+        livreursCashLabel: _livreursCashLabel,
         onOpenTarget: _openSetupTarget,
         onOpenReviews: _openReviews,
         onInviteClients: _openInviteClients,

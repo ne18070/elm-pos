@@ -18,6 +18,8 @@ export interface ReportData {
   totalMobile:   number;
   totalOrders:   number;
   totalRefunds:  number;
+  livreurCollected: number;
+  livreurRemitted:  number;
   expectedCash:  number;
   actualCash?:   number | null;
   difference?:   number | null;
@@ -37,6 +39,9 @@ export function buildReportData(
   const card   = isZ ? (session.total_card    ?? 0) : (summary?.total_card    ?? 0);
   const mobile = isZ ? (session.total_mobile  ?? 0) : (summary?.total_mobile  ?? 0);
   const refunds = isZ ? (session.total_refunds ?? 0) : (summary?.total_refunds ?? 0);
+  const collected = (isZ ? session.livreur_collected : summary?.livreur_collected) ?? 0;
+  const remitted  = (isZ ? session.livreur_remitted  : summary?.livreur_remitted)  ?? 0;
+  const expected  = session.opening_amount + cash - refunds - collected + remitted;
 
   return {
     type, businessName, cashierName, currency,
@@ -51,8 +56,9 @@ export function buildReportData(
     totalOrders:   isZ ? (session.total_orders  ?? 0) : (summary?.total_orders  ?? 0),
     totalRefunds:  refunds,
     // Note: Subtracting refunds from expected cash as it's typically taken from drawer
-    expectedCash:  isZ ? (session.expected_cash ?? session.opening_amount + cash - refunds)
-                       : session.opening_amount + cash - refunds,
+    livreurCollected: collected,
+    livreurRemitted:  remitted,
+    expectedCash:  isZ ? (session.expected_cash ?? expected) : expected,
     actualCash:  isZ ? session.actual_cash  : undefined,
     difference:  isZ ? session.difference   : undefined,
     notes:       isZ ? session.notes        : undefined,
@@ -104,6 +110,8 @@ export function printReport(data: ReportData) {
     row('Fond initial',       fmt(data.openingAmount)),
     row('+ Espèces reçues',  `+${fmt(data.totalCash)}`),
     data.totalRefunds > 0 ? row('- Remboursements', `-${fmt(data.totalRefunds)}`) : '',
+    data.livreurCollected > 0 ? row('- Encaissé par livreurs', `-${fmt(data.livreurCollected)}`) : '',
+    data.livreurRemitted > 0 ? row('+ Remis par livreurs', `+${fmt(data.livreurRemitted)}`) : '',
     row('= ESPÈCES ATTENDUES', fmt(data.expectedCash), true),
     ...(isZ && data.actualCash != null ? [
       hr,

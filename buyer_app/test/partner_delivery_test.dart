@@ -97,6 +97,18 @@ void main() {
     expect(text, contains('https://www.elm-app.click/telecharger'));
     expect(text, contains('compte livreur : la commande vous y attend'));
 
+    // Frais à fixer : pas de montant, il serait trop bas
+    final feeOpen = livreurWhatsAppMessage(
+      PartnerOrder.fromJson({
+        'id': 'o1', 'created_at': '2026-12-01T10:00:00Z', 'status': 'pending', 'source': 'boutique', 'total': 10000,
+        'amount_paid': 0, 'delivery_type': 'delivery', 'delivery_status': 'assigned', 'delivery_fee': 0,
+        'delivery_fee_open': true, 'delivery_fee_set_at': null, 'items': const [],
+      }),
+      shopName: 'B', currency: 'XOF', hasAccount: true,
+    );
+    expect(feeOpen, contains('montant à confirmer'));
+    expect(feeOpen, isNot(contains('10')));
+
     final noAccount = livreurWhatsAppMessage(cod, shopName: 'B', currency: 'XOF', hasAccount: false);
     expect(noAccount, contains('La boutique vous envoie votre accès livreur'));
     expect(text, isNot(contains('Position exacte')));

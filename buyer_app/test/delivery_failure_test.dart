@@ -48,7 +48,10 @@ void main() {
 
   test('alerte « Non livrée » : gardée tant que la commande n’est pas repartie', () {
     expect(PartnerAlertTag.parse('shop-echec-o1')?.kind, PartnerAlertKind.shopFailure);
-    expect(shopFailureAlertDone(_order(), missingIsDone: true), isFalse);
+    const failed = {'delivery_failed_at': '2026-12-14T10:00:00Z'};
+    expect(shopFailureAlertDone(_order(failed), missingIsDone: true), isFalse);
+    // Relancée ou confiée à un autre livreur : toujours « assigned », échec effacé
+    expect(shopFailureAlertDone(_order({'delivery_failed_at': null}), missingIsDone: true), isTrue);
     expect(shopFailureAlertDone(_order({'delivery_status': 'out_for_delivery'}), missingIsDone: true), isTrue);
     expect(shopFailureAlertDone(_order({'status': 'cancelled'}), missingIsDone: true), isTrue);
     expect(shopFailureAlertDone(null, missingIsDone: false), isFalse);
