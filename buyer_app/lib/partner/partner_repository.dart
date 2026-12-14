@@ -10,6 +10,7 @@ import '../models/appointment.dart';
 import 'business_header_client.dart';
 import 'partner_models.dart';
 import '../models/review.dart';
+import '../utils/format.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
 /// que la page Produits du web (services/supabase/products.ts, storage.ts).
@@ -326,6 +327,22 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
+  /// customer_phone2 arrive avec la migration 211 : tant qu'elle n'est pas
+  /// appliquée, la colonne manque (42703) et on relit sans elle.
+  static bool _hasPhone2 = true;
+
+  Future<T> _readOrders<T>(Future<T> Function(String columns) read) async {
+    if (_hasPhone2) {
+      try {
+        return await read('$_orderColumns, customer_phone2');
+      } on PostgrestException catch (e) {
+        if (e.code != '42703') rethrow;
+        _hasPhone2 = false;
+      }
+    }
+    return read(_orderColumns);
+  }
+
   static const _orderColumns =
       'id, created_at, status, total, amount_paid, customer_name, customer_phone, '
       'delivery_address, delivery_location, delivery_type, delivery_status, notes, livreur_id, requested_payment_method, '
@@ -337,18 +354,18 @@ class PartnerRepository {
   /// même filtre que l'onglet « En ligne » de /orders (source = boutique).
   Future<List<PartnerOrder>> boutiqueOrders(String businessId, {int limit = 100}) async {
     await _ensureActive(businessId, read: true);
-    final rows = await _db
+    final rows = await _readOrders((columns) => _db
         .from('orders')
-        .select(_orderColumns)
+        .select(columns)
         .eq('business_id', businessId)
         .eq('source', 'boutique')
         .order('created_at', ascending: false)
-        .limit(limit);
+        .limit(limit));
     return rows.map(PartnerOrder.fromJson).toList();
   }
 
   Future<PartnerOrder?> boutiqueOrder(String orderId) async {
-    final row = await _db.from('orders').select(_orderColumns).eq('id', orderId).maybeSingle();
+    final row = await _readOrders((columns) => _db.from('orders').select(columns).eq('id', orderId).maybeSingle());
     return row == null ? null : PartnerOrder.fromJson(row);
   }
 
@@ -358,7 +375,7 @@ class PartnerRepository {
   Future<Map<String, PartnerOrder>> ordersByIds(Iterable<String> ids) async {
     final list = ids.toSet().toList();
     if (list.isEmpty) return {};
-    final rows = await _db.from('orders').select(_orderColumns).inFilter('id', list);
+    final rows = await _readOrders((columns) => _db.from('orders').select(columns).inFilter('id', list));
     return {for (final o in rows.map(PartnerOrder.fromJson)) o.id: o};
   }
 
@@ -740,12 +757,19 @@ class PartnerRepository {
   Future<ShopProfile> shopProfile(String businessId) async {
     const base = 'name, phone, address, logo_url, directory_listed';
     try {
-      final row = await _db.from('businesses').select('$base, description').eq('id', businessId).single();
+      final row = await _db.from('businesses').select('$base, description, phone2').eq('id', businessId).single();
       return ShopProfile.fromJson(row);
     } on PostgrestException catch (e) {
       if (e.code != '42703') rethrow;
+    }
+    // Sans la migration 211 (second numéro)
+    try {
+      final row = await _db.from('businesses').select('$base, description').eq('id', businessId).single();
+      return ShopProfile.fromJson(row, phone2Supported: false);
+    } on PostgrestException catch (e) {
+      if (e.code != '42703') rethrow;
       final row = await _db.from('businesses').select(base).eq('id', businessId).single();
-      return ShopProfile.fromJson(row, descriptionSupported: false);
+      return ShopProfile.fromJson(row, descriptionSupported: false, phone2Supported: false);
     }
   }
 
@@ -758,12 +782,15 @@ class PartnerRepository {
     String? address,
     String? description,
     bool withDescription = true,
+    String? phone2,
+    bool withPhone2 = true,
   }) async {
     await _ensureActive(businessId);
     String? clean(String? v) => (v ?? '').trim().isEmpty ? null : v!.trim();
     final patch = <String, Object?>{
       'name': name.trim(),
-      'phone': clean(phone),
+      'phone': phoneOrNull(phone),
+      if (withPhone2) 'phone2': phoneOrNull(phone2),
       'address': clean(address),
       if (withDescription) 'description': clean(description),
     };

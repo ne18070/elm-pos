@@ -1,5 +1,7 @@
 // Suivi public d'une demande — RPC get_public_tracking (migration 050), page web /track/[token].
 
+import '../utils/format.dart';
+
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
@@ -34,7 +36,7 @@ class TrackingBusiness {
   factory TrackingBusiness.fromJson(Map<String, dynamic> json) => TrackingBusiness(
         name: '${json['name'] ?? ''}',
         logoUrl: json['logo_url'] as String?,
-        phone: json['phone'] as String?,
+        phone: phoneOrNull(json['phone'] as String?),
         address: json['address'] as String?,
       );
 

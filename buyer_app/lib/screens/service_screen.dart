@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
@@ -9,6 +8,7 @@ import '../models/service.dart';
 import '../services/product_share.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
@@ -302,11 +302,11 @@ class _ServiceScreenState extends State<ServiceScreen> {
               ),
         actions: [
           if (info != null) FavoriteButton(store: widget.store, info: info, kind: VisitKind.service),
-          if ((info?.phone ?? '').isNotEmpty)
+          if ((info?.phone ?? info?.phone2 ?? '').isNotEmpty)
             IconButton(
               tooltip: 'Appeler',
               icon: const Icon(Icons.call_outlined),
-              onPressed: () => launchUrl(Uri(scheme: 'tel', path: info!.phone)),
+              onPressed: () => callShop(context, info!.phone, info.phone2),
             ),
           if (info != null)
             ModerationMenuButton(

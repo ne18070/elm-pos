@@ -16,6 +16,7 @@ import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/phone_field.dart';
 import '../widgets/delivery_map.dart';
 import 'client_account_screen.dart';
 import 'confirmation_screen.dart';
@@ -52,6 +53,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _phone = TextEditingController();
+  final _phone2 = TextEditingController();
   final _address = TextEditingController();
   final _notes = TextEditingController();
 
@@ -199,6 +201,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
+    _phone2.dispose();
     _address.dispose();
     _notes.dispose();
     super.dispose();
@@ -217,6 +220,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     if (saved == null) return;
     if (_name.text.isEmpty) _name.text = saved.name;
     if (_phone.text.isEmpty) _phone.text = saved.phone;
+    if (_phone2.text.isEmpty) _phone2.text = saved.phone2 ?? '';
     if (_address.text.isEmpty) _address.text = saved.address ?? '';
     // Le point n'est repris qu'avec SON adresse, tant qu'elle reste inchangée
     final savedAddress = (saved.address ?? '').trim();
@@ -299,7 +303,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         businessId: widget.info.id,
         customerName: _name.text.trim(),
         // Numéro vérifié du compte, jamais un autre
-        customerPhone: _account.profile?.phone ?? _phone.text.trim(),
+        customerPhone: _account.profile?.phone ?? withCountryCode(_phone.text),
+        customerPhone2: phoneOrNull(_phone2.text),
         deliveryType: _delivery,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
@@ -363,7 +368,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       await widget.store.saveCustomerDetails(
         CustomerDetails(
           name: _name.text.trim(),
-          phone: _phone.text.trim(),
+          phone: withCountryCode(_phone.text),
+          phone2: phoneOrNull(_phone2.text),
           address: _address.text.trim().isEmpty ? null : _address.text.trim(),
           location: _point,
         ),
@@ -430,13 +436,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom pour la commande.' : null,
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
+                PhoneField(
                   controller: _phone,
                   // Numéro du compte : il se change dans « Mon compte client »
                   readOnly: _account.hasAccount,
-                  keyboardType: TextInputType.phone,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.telephoneNumber],
                   decoration: InputDecoration(
                     labelText: 'Téléphone (WhatsApp)',
                     hintText: 'Ex : 77 000 00 00',
@@ -456,6 +459,17 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   validator: (v) => digitsOnly(v ?? '').length < 9
                       ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
                       : null,
+                ),
+                const SizedBox(height: 12),
+                PhoneField(
+                  controller: _phone2,
+                  autofill: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Second numéro (optionnel)',
+                    hintText: 'Ex : 70 000 00 00',
+                    helperText: 'Appelé si le premier ne répond pas',
+                  ),
+                  validator: (v) => validateSecondPhone(v, _phone.text),
                 ),
                 const SizedBox(height: 24),
                 const SectionTitle('Réception'),

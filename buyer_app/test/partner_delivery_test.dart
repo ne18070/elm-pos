@@ -90,7 +90,7 @@ void main() {
     });
     final text = livreurWhatsAppMessage(cod, shopName: 'Boucherie Tokyo', currency: 'XOF', hasAccount: true);
     expect(text, contains('Nouvelle livraison — Boucherie Tokyo'));
-    expect(text, contains('Client : Amsa · 77 123 45 67'));
+    expect(text, contains('Client : Amsa · +221771234567'));
     expect(text, contains('Adresse : 44 Cipres Al Azar'));
     expect(text, contains('Articles : 1 × Part de veau'));
     expect(text, contains('(paiement à la livraison)'));

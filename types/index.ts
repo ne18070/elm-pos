@@ -195,6 +195,8 @@ export interface Order {
   notes?: string;
   customer_name?: string;
   customer_phone?: string;
+  /** Autre numéro à appeler, donné par le client dans l'appli (migration 211) */
+  customer_phone2?: string | null;
   hotel_reservation_id?: string;
   table_id?: string;
   reseller_id?: string | null;

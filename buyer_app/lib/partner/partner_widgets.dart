@@ -88,10 +88,13 @@ class StatusChip extends StatelessWidget {
 
 /// Client avec appel et WhatsApp à portée de pouce.
 class CustomerContactCard extends StatelessWidget {
-  const CustomerContactCard({super.key, required this.name, required this.phone, this.extra});
+  const CustomerContactCard({super.key, required this.name, required this.phone, this.phone2, this.extra});
 
   final String? name;
   final String? phone;
+
+  /// Autre numéro à appeler si le premier ne répond pas
+  final String? phone2;
   final Widget? extra;
 
   @override
@@ -135,6 +138,17 @@ class CustomerContactCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ],
+            if (digitsOnly(phone2 ?? '').length >= 7) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => openExternal(context, Uri(scheme: 'tel', path: phone2!.replaceAll(' ', ''))),
+                  icon: const Icon(Icons.call_outlined),
+                  label: Text('2ᵉ numéro : $phone2'),
+                ),
               ),
             ],
           ],

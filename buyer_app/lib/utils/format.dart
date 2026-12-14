@@ -115,6 +115,25 @@ String formatDateTime(DateTime date) {
   return '${two(date.day)}/${two(date.month)}/${date.year} à ${two(date.hour)}:${two(date.minute)}';
 }
 
+/// Ajoute +221 à un numéro sénégalais saisi sans indicatif (9 chiffres en 7 ou 3,
+/// même règle que public.normalize_phone) : « 77 123 45 67 » → « +221771234567 ».
+/// Un numéro d'un autre pays est laissé tel quel : son indicatif ne se devine pas
+/// (07 08 09 10 11 est un mobile ivoirien, pas un numéro sénégalais avec un 0).
+String withCountryCode(String phone) {
+  final text = phone.trim();
+  if (text.startsWith('+')) return text;
+  // Deux numéros dans le même champ, texte… : rien à deviner
+  if (!RegExp(r'^[\d\s().-]+$').hasMatch(text)) return text;
+  final digits = digitsOnly(text);
+  if (digits.startsWith('00')) return '+${digits.substring(2)}';
+  if (RegExp(r'^[37]\d{8}$').hasMatch(digits)) return '+221$digits';
+  if (RegExp(r'^221[37]\d{8}$').hasMatch(digits)) return '+$digits';
+  return text;
+}
+
+/// Numéro reçu du serveur : indicatif ajouté ([withCountryCode]), null s'il est vide
+String? phoneOrNull(String? phone) => (phone ?? '').trim().isEmpty ? null : withCountryCode(phone!);
+
 /// Numéro pour wa.me : chiffres seuls, indicatif 221 ajouté à un numéro local
 /// (même règle que normalizeWhatsAppPhone côté web).
 String whatsAppNumber(String phone) {

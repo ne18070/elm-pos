@@ -14,6 +14,107 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_broadcasts: {
+        Row: {
+          audience: string
+          body: string
+          created_at: string
+          created_by: string | null
+          failed: number
+          finished_at: string | null
+          id: string
+          kind: string
+          path: string
+          sent: number
+          status: string
+          target_id: string | null
+          target_label: string | null
+          title: string
+          total: number
+        }
+        Insert: {
+          audience?: string
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          path?: string
+          sent?: number
+          status?: string
+          target_id?: string | null
+          target_label?: string | null
+          title?: string
+          total?: number
+        }
+        Update: {
+          audience?: string
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          failed?: number
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          path?: string
+          sent?: number
+          status?: string
+          target_id?: string | null
+          target_label?: string | null
+          title?: string
+          total?: number
+        }
+        Relationships: []
+      }
+      support_events: {
+        Row: {
+          actor_id: string | null
+          actor_kind: string
+          actor_name: string | null
+          business_id: string
+          created_at: string
+          details: Json
+          entity_id: string
+          entity_type: string
+          event: string
+          id: number
+        }
+        Insert: {
+          actor_id?: string | null
+          actor_kind?: string
+          actor_name?: string | null
+          business_id?: string
+          created_at?: string
+          details?: Json
+          entity_id?: string
+          entity_type?: string
+          event?: string
+          id?: number
+        }
+        Update: {
+          actor_id?: string | null
+          actor_kind?: string
+          actor_name?: string | null
+          business_id?: string
+          created_at?: string
+          details?: Json
+          entity_id?: string
+          entity_type?: string
+          event?: string
+          id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "support_events_business_id_fkey"
+            columns: ["business_id"]
+            isOneToOne: false
+            referencedRelation: "businesses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       account_deletion_requests: {
         Row: {
           created_at: string
@@ -921,6 +1022,7 @@ export type Database = {
           organization_id: string | null
           owner_id: string | null
           phone: string | null
+          phone2: string | null
           public_slug: string
           receipt_footer: string | null
           rib: string | null
@@ -953,6 +1055,7 @@ export type Database = {
           organization_id?: string | null
           owner_id?: string | null
           phone?: string | null
+          phone2?: string | null
           public_slug: string
           receipt_footer?: string | null
           rib?: string | null
@@ -985,6 +1088,7 @@ export type Database = {
           organization_id?: string | null
           owner_id?: string | null
           phone?: string | null
+          phone2?: string | null
           public_slug?: string
           receipt_footer?: string | null
           rib?: string | null
@@ -3586,6 +3690,7 @@ export type Database = {
           created_at: string
           customer_name: string | null
           customer_phone: string | null
+          customer_phone2: string | null
           delivered_at: string | null
           delivered_by: string | null
           delivery_address: string | null
@@ -3627,6 +3732,7 @@ export type Database = {
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null
+          customer_phone2?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -3668,6 +3774,7 @@ export type Database = {
           created_at?: string
           customer_name?: string | null
           customer_phone?: string | null
+          customer_phone2?: string | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -7809,6 +7916,35 @@ export type Database = {
       }
     }
     Functions: {
+      admin_app_stats: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_app_clients: {
+        Args: { p_query?: string; p_filter?: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      admin_app_client: { Args: { p_account_id: string }; Returns: Json }
+      admin_app_partners: {
+        Args: { p_query?: string; p_limit?: number; p_offset?: number }
+        Returns: Json
+      }
+      admin_broadcast_preview: {
+        Args: { p_audience: string; p_kind?: string; p_target?: string }
+        Returns: Json
+      }
+      admin_broadcast_create: {
+        Args: {
+          p_audience: string
+          p_kind: string
+          p_title: string
+          p_body: string
+          p_path?: string
+          p_target?: string
+        }
+        Returns: string
+      }
+      admin_broadcast_cancel: { Args: { p_id: string }; Returns: undefined }
+      admin_support_search: { Args: { p_query?: string; p_business?: string }; Returns: Json }
+      admin_support_case: { Args: { p_type: string; p_id: string }; Returns: Json }
+      admin_support_note: { Args: { p_type: string; p_id: string; p_text: string }; Returns: undefined }
       app_push_badge_clear: {
         Args: { p_fcm_token: string }
         Returns: undefined

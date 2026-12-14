@@ -12,6 +12,7 @@ import '../config.dart';
 import '../models/loyalty.dart';
 import '../models/my_order.dart';
 import '../partner/partner_session.dart';
+import '../utils/format.dart';
 import 'local_store.dart';
 
 /// Compte client de cette installation (migration 178), sans mot de passe ni OTP.
@@ -123,6 +124,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     String? platform,
     bool fromUser = true,
   }) async {
+    phone = withCountryCode(phone);
     if (fcmToken != null) {
       _fcmToken = fcmToken;
       _platform = platform ?? _platform;
@@ -167,6 +169,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
         CustomerDetails(
           name: profile.name,
           phone: profile.phone,
+          phone2: details?.phone2,
           address: details?.address,
           location: details?.location,
         ),
@@ -257,6 +260,19 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
       await _call('client_app_link_ids');
     } catch (_) {
       // Déconnecté : _call a déjà tout fait (avis, effacement). Réseau : plus tard.
+    }
+  }
+
+  /// Offres et nouveautés d'ELM (migration 210), refusées par défaut. [enabled]
+  /// null : lecture. null en retour : sans compte, hors ligne ou serveur pas à jour.
+  Future<bool?> newsOptIn({bool? enabled}) async {
+    await load();
+    if (_profile == null) return null;
+    try {
+      return await _call('client_app_news', {'p_enabled': enabled}) as bool?;
+    } catch (error) {
+      debugPrint('Choix des offres indisponible : $error');
+      return null;
     }
   }
 
@@ -453,6 +469,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
       CustomerDetails(
         name: profile.name,
         phone: profile.phone,
+        phone2: details?.phone2,
         address: details?.address,
         location: details?.location,
       ),
@@ -883,7 +900,7 @@ class ClientProfile {
   const ClientProfile({required this.name, required this.phone});
 
   factory ClientProfile.fromJson(Map<String, dynamic> json) =>
-      ClientProfile(name: '${json['name'] ?? ''}', phone: '${json['phone'] ?? ''}');
+      ClientProfile(name: '${json['name'] ?? ''}', phone: withCountryCode('${json['phone'] ?? ''}'));
 
   final String name;
   final String phone;

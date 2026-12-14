@@ -4,7 +4,7 @@ import { isMobileDevice, triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import type { Order } from '@pos-types';
 
 export interface LivreurAppMessageInput {
-  order: Pick<Order, 'id' | 'customer_name' | 'customer_phone' | 'delivery_address' | 'notes' | 'items' | 'total'
+  order: Pick<Order, 'id' | 'customer_name' | 'customer_phone' | 'customer_phone2' | 'delivery_address' | 'notes' | 'items' | 'total'
     | 'requested_payment_method' | 'delivery_location'>;
   shopName: string;
   currency?: string;
@@ -23,6 +23,7 @@ export interface LivreurAppMessageInput {
 export function livreurAppMessage({ order, shopName, currency, remaining, hasAccount }: LivreurAppMessageInput): string {
   const name = order.customer_name?.trim() ?? '';
   const phone = order.customer_phone?.trim() ?? '';
+  const phone2 = order.customer_phone2?.trim() ?? '';
   const client = [name, phone].filter(Boolean).join(' · ');
   const address = order.delivery_address?.trim() || order.delivery_location?.address?.trim() || '';
   const point = order.delivery_location;
@@ -34,6 +35,7 @@ export function livreurAppMessage({ order, shopName, currency, remaining, hasAcc
     `Commande #${order.id.slice(0, 8).toUpperCase()}`,
     '',
     ...(client ? [`Client : ${client}`] : []),
+    ...(phone2 ? [`2ᵉ numéro : ${phone2}`] : []),
     ...(address ? [`Adresse : ${address}`] : []),
     // Point choisi par le client sur la carte de l'appli (migration 208)
     ...(point ? [`Position exacte : https://maps.google.com/?q=${Number(point.latitude).toFixed(6)},${Number(point.longitude).toFixed(6)}`] : []),

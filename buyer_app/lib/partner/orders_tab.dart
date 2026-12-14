@@ -656,6 +656,7 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
             CustomerContactCard(
               name: order.customerName,
               phone: order.customerPhone,
+              phone2: order.customerPhone2,
               extra: order.isDelivery && order.directionsUri != null
                   ? Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -794,6 +795,7 @@ String livreurWhatsAppMessage(
 }) {
   final name = (order.customerName ?? '').trim();
   final phone = (order.customerPhone ?? '').trim();
+  final phone2 = (order.customerPhone2 ?? '').trim();
   final address = order.displayAddress;
   final point = order.deliveryLocation;
   final notes = (order.notes ?? '').trim();
@@ -803,6 +805,7 @@ String livreurWhatsAppMessage(
     'Commande ${order.reference}',
     '',
     if (client.isNotEmpty) 'Client : $client',
+    if (phone2.isNotEmpty) '2ᵉ numéro : $phone2',
     if (address.isNotEmpty) 'Adresse : $address',
     if (point != null) 'Position exacte : ${point.mapsLink}',
     if (order.items.isNotEmpty) 'Articles : ${order.items.map((i) => '${i.quantity} × ${i.name}').join(' · ')}',

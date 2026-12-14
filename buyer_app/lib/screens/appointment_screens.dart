@@ -12,6 +12,8 @@ import '../models/boutique.dart';
 import '../models/service.dart';
 import '../services/push_service.dart';
 import '../widgets/common.dart';
+import '../utils/format.dart';
+import '../widgets/phone_field.dart';
 
 /// Demande de rendez-vous : prestation (facultative), jour, créneau souhaité, coordonnées.
 /// La boutique confirme, propose une autre heure ou refuse ; le client est prévenu.
@@ -106,7 +108,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       final appointment = await widget.repository.requestAppointment(
         businessId: widget.info.id,
         clientName: _name.text,
-        clientPhone: _phone.text,
+        clientPhone: withCountryCode(_phone.text),
         date: _date,
         slot: _slot,
         time: '${_time.hour.toString().padLeft(2, '0')}:${_time.minute.toString().padLeft(2, '0')}',
@@ -118,7 +120,8 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       await widget.store.saveCustomerDetails(
         CustomerDetails(
           name: _name.text.trim(),
-          phone: _phone.text.trim(),
+          phone: withCountryCode(_phone.text),
+          phone2: saved?.phone2,
           address: saved?.address,
           location: saved?.location,
         ),
@@ -257,10 +260,8 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
               validator: (v) => (v ?? '').trim().length < 2 ? 'Indiquez votre nom.' : null,
             ),
             const SizedBox(height: 14),
-            TextFormField(
+            PhoneField(
               controller: _phone,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Votre téléphone',
                 helperText: 'Pour que l’établissement puisse vous joindre',

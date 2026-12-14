@@ -586,6 +586,7 @@ class _DeliveryCard extends StatelessWidget {
         CustomerContactCard(
           name: order.customerName,
           phone: order.customerPhone,
+          phone2: order.customerPhone2,
           extra: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

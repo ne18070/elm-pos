@@ -1,6 +1,8 @@
 // Demande de rendez-vous (migration 185) — vue client (get_appointment) et
 // boutique (table appointments).
 
+import '../utils/format.dart';
+
 /// Créneau souhaité par le client
 enum AppointmentSlot {
   morning('morning', 'Matin', '8 h – 12 h'),
@@ -52,10 +54,10 @@ class Appointment {
         businessId: '${json['business_id']}',
         businessName: '${json['business_name'] ?? ''}',
         logoUrl: json['logo_url'] as String?,
-        businessPhone: json['business_phone'] as String?,
+        businessPhone: phoneOrNull(json['business_phone'] as String?),
         serviceName: json['service_name'] as String?,
         clientName: '${json['client_name'] ?? ''}',
-        clientPhone: json['client_phone'] as String?,
+        clientPhone: phoneOrNull(json['client_phone'] as String?),
         requestedDate: DateTime.tryParse('${json['requested_date']}') ?? DateTime.now(),
         slot: AppointmentSlot.parse(json['requested_slot'] as String?),
         requestedTime: _hhmm(json['requested_time']),

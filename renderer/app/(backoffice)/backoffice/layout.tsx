@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Layers, Users, CreditCard, 
   Settings, Megaphone, Mail, LogOut, ChevronLeft,
   ChevronRight, Search, Bell, BarChart2, Smartphone,
-  Command, Package, Grid3X3, HelpCircle, Loader2, ShieldAlert
+  Command, Package, Grid3X3, HelpCircle, Loader2, ShieldAlert, History, UserRound
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
@@ -87,12 +87,15 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
   const navItems: NavItem[] = [
     { label: 'Tableau de bord', href: '/backoffice', icon: LayoutDashboard },
     { label: 'Organisations', href: '/backoffice/structures', icon: Layers },
+    { label: 'Utilisateurs de l’app', href: '/backoffice/utilisateurs', icon: UserRound },
     { label: 'Demandes', href: '/backoffice/demandes', icon: Users, badge: pendingCount },
     { label: 'Abonnements', href: '/backoffice/abonnements', icon: CreditCard },
     { label: 'Paiements Mobile Money', href: '/backoffice/paiements', icon: Smartphone },
     { label: 'Plans & Tarifs', href: '/backoffice/plans', icon: BarChart2 },
     { label: 'Support Client', href: '/backoffice/support', icon: HelpCircle, badge: supportCount },
+    { label: 'Suivi & litiges', href: '/backoffice/suivi', icon: History },
     { label: 'Modération', href: '/backoffice/moderation', icon: ShieldAlert, badge: reportCount },
+    { label: 'Notifications', href: '/backoffice/notifications', icon: Bell },
     { label: 'Marketing', href: '/backoffice/marketing', icon: Megaphone },
     { label: 'Paramètres', href: '/backoffice/settings', icon: Settings },
   ];

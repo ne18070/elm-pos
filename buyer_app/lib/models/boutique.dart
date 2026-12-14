@@ -1,5 +1,7 @@
 // Modèles de la vitrine — miroir de services/supabase/boutique.ts (renderer web).
 
+import '../utils/format.dart';
+
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
@@ -13,6 +15,7 @@ class BoutiqueInfo {
     required this.currency,
     this.logoUrl,
     this.phone,
+    this.phone2,
     this.address,
     this.description,
   });
@@ -22,7 +25,8 @@ class BoutiqueInfo {
         name: json['name'] as String,
         currency: (json['currency'] as String?) ?? 'XOF',
         logoUrl: json['logo_url'] as String?,
-        phone: json['phone'] as String?,
+        phone: phoneOrNull(json['phone'] as String?),
+        phone2: phoneOrNull(json['phone2'] as String?),
         address: json['address'] as String?,
         description: (json['description'] as String?)?.trim(),
       );
@@ -32,6 +36,9 @@ class BoutiqueInfo {
   final String currency;
   final String? logoUrl;
   final String? phone;
+
+  /// Second numéro, facultatif (migration 211)
+  final String? phone2;
   final String? address;
 
   /// Présentation saisie par le partenaire (migration 181)
@@ -218,7 +225,7 @@ class BoutiqueOrderDetail {
                 .toList()
             : const [],
         customerName: json['customer_name'] as String?,
-        customerPhone: json['customer_phone'] as String?,
+        customerPhone: phoneOrNull(json['customer_phone'] as String?),
         deliveryAddress: json['delivery_address'] as String?,
         deliveryType: json['delivery_type'] as String?,
         deliveryStatus: json['delivery_status'] as String?,

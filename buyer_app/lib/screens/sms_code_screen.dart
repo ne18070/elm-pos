@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/client_account.dart';
+import '../utils/format.dart';
 
 /// Preuve du numéro par code SMS (migration 201) : numéro → « Envoyer le code »
 /// → code à 6 chiffres. [onCode] fait le reste (vérifier le numéro du compte,
@@ -56,7 +57,7 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
   }
 
   Future<void> _send({bool whatsapp = false}) async {
-    final phone = _sentTo ?? _phone.text.trim();
+    final phone = _sentTo ?? withCountryCode(_phone.text);
     setState(() {
       _busy = true;
       _error = null;

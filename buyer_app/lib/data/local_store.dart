@@ -8,6 +8,7 @@ import '../models/boutique.dart';
 import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
+import '../utils/format.dart';
 
 class RecentBoutique {
   const RecentBoutique({
@@ -44,17 +45,21 @@ class RecentBoutique {
 
 /// Coordonnées saisies à la dernière commande, pour pré-remplir la suivante.
 class CustomerDetails {
-  const CustomerDetails({required this.name, required this.phone, this.address, this.location});
+  const CustomerDetails({required this.name, required this.phone, this.phone2, this.address, this.location});
 
   factory CustomerDetails.fromJson(Map<String, dynamic> json) => CustomerDetails(
         name: '${json['name'] ?? ''}',
-        phone: '${json['phone'] ?? ''}',
+        phone: withCountryCode('${json['phone'] ?? ''}'),
+        phone2: phoneOrNull(json['phone2'] as String?),
         address: json['address'] as String?,
         location: DeliveryPoint.fromJson(json['location']),
       );
 
   final String name;
   final String phone;
+
+  /// Autre numéro à appeler, donné à la dernière commande
+  final String? phone2;
   final String? address;
 
   /// Point de livraison choisi sur la carte à la dernière commande
@@ -63,6 +68,7 @@ class CustomerDetails {
   Map<String, Object?> toJson() => {
         'name': name,
         'phone': phone,
+        if (phone2 != null) 'phone2': phone2,
         'address': address,
         if (location != null) 'location': location!.toJson(),
       };

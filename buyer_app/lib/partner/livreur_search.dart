@@ -26,7 +26,9 @@ class LivreurSearch {
   bool matchesOrder(PartnerOrder order) =>
       isEmpty ||
       _fold(order.customerName ?? '').contains(_text) ||
-      (digits.length >= 3 && (order.customerPhone ?? '').replaceAll(RegExp(r'\D'), '').contains(digits)) ||
+      (digits.length >= 3 &&
+          [order.customerPhone, order.customerPhone2]
+              .any((p) => (p ?? '').replaceAll(RegExp(r'\D'), '').contains(digits))) ||
       _fold(order.reference).contains(_text);
 
   /// Commande à prendre : par nom seulement (le numéro passe par le serveur)

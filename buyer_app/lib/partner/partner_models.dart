@@ -205,6 +205,7 @@ class PartnerOrder {
     required this.items,
     this.customerName,
     this.customerPhone,
+    this.customerPhone2,
     this.deliveryAddress,
     this.deliveryLocation,
     this.notes,
@@ -229,13 +230,14 @@ class PartnerOrder {
             .map((e) => PartnerOrderItem.fromJson(Map<String, dynamic>.from(e)))
             .toList(),
         customerName: json['customer_name'] as String?,
-        customerPhone: json['customer_phone'] as String?,
+        customerPhone: phoneOrNull(json['customer_phone'] as String?),
+        customerPhone2: phoneOrNull(json['customer_phone2'] as String?),
         deliveryAddress: json['delivery_address'] as String?,
         deliveryLocation: DeliveryPoint.fromJson(json['delivery_location']),
         notes: json['notes'] as String?,
         livreurId: json['livreur_id'] as String?,
         livreurName: (json['livreur'] is Map) ? (json['livreur'] as Map)['name'] as String? : null,
-        livreurPhone: (json['livreur'] is Map) ? (json['livreur'] as Map)['phone'] as String? : null,
+        livreurPhone: (json['livreur'] is Map) ? phoneOrNull((json['livreur'] as Map)['phone'] as String?) : null,
         requestedPaymentMethod: json['requested_payment_method'] as String?,
         livreurClaimId: json['livreur_claim_id'] as String?,
         claimName: (json['claim'] is Map) ? (json['claim'] as Map)['name'] as String? : null,
@@ -258,6 +260,9 @@ class PartnerOrder {
   final List<PartnerOrderItem> items;
   final String? customerName;
   final String? customerPhone;
+
+  /// Autre numéro à appeler, donné par le client (migration 211)
+  final String? customerPhone2;
   final String? deliveryAddress;
 
   /// Point GPS choisi par le client sur la carte (migration 208)
@@ -337,7 +342,7 @@ class PartnerLivreur {
   factory PartnerLivreur.fromJson(Map<String, dynamic> json) => PartnerLivreur(
         id: '${json['id']}',
         name: (json['name'] as String?)?.trim().isNotEmpty == true ? (json['name'] as String).trim() : 'Livreur',
-        phone: (json['phone'] as String?)?.trim().isNotEmpty == true ? (json['phone'] as String).trim() : null,
+        phone: phoneOrNull(json['phone'] as String?),
         userId: json['user_id'] as String?,
       );
 
@@ -392,7 +397,7 @@ class PartnerServiceOrder {
             })
             .toList(),
         clientName: json['client_name'] as String?,
-        clientPhone: json['client_phone'] as String?,
+        clientPhone: phoneOrNull(json['client_phone'] as String?),
         subjectRef: json['subject_ref'] as String?,
         subjectInfo: json['subject_info'] as String?,
         assignedName: json['assigned_name'] as String?,
@@ -580,16 +585,21 @@ class ShopProfile {
     this.logoUrl,
     this.description,
     this.descriptionSupported = true,
+    this.phone2,
+    this.phone2Supported = true,
   });
 
-  factory ShopProfile.fromJson(Map<String, dynamic> json, {bool descriptionSupported = true}) => ShopProfile(
+  factory ShopProfile.fromJson(Map<String, dynamic> json, {bool descriptionSupported = true, bool phone2Supported = true}) =>
+      ShopProfile(
         name: (json['name'] as String?) ?? '',
-        phone: json['phone'] as String?,
+        phone: phoneOrNull(json['phone'] as String?),
+        phone2: phoneOrNull(json['phone2'] as String?),
         address: json['address'] as String?,
         logoUrl: json['logo_url'] as String?,
         description: json['description'] as String?,
         directoryListed: json['directory_listed'] != false,
         descriptionSupported: descriptionSupported,
+        phone2Supported: phone2Supported,
       );
 
   /// Limite de businesses.description (migration 181)
@@ -605,14 +615,22 @@ class ShopProfile {
   /// false tant que la migration 181 n'est pas appliquée : le champ est caché
   final bool descriptionSupported;
 
+  /// Second numéro, facultatif (migration 211)
+  final String? phone2;
+
+  /// false tant que la migration 211 n'est pas appliquée : le champ est caché
+  final bool phone2Supported;
+
   ShopProfile copyWith({String? logoUrl, bool clearLogo = false, bool? directoryListed}) => ShopProfile(
         name: name,
         phone: phone,
+        phone2: phone2,
         address: address,
         logoUrl: clearLogo ? null : (logoUrl ?? this.logoUrl),
         description: description,
         directoryListed: directoryListed ?? this.directoryListed,
         descriptionSupported: descriptionSupported,
+        phone2Supported: phone2Supported,
       );
 }
 

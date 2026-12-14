@@ -112,7 +112,11 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
           o.clientPhone,
           o.subjectRef,
           o.subjectInfo,
-        ].whereType<String>().any((v) => v.toLowerCase().contains(query));
+        ].whereType<String>().any((v) => v.toLowerCase().contains(query)) ||
+        // « 77 123 » retrouve +22177123… : seuls les chiffres comptent
+        (RegExp(r'^[\d\s+().-]+$').hasMatch(query) &&
+            digitsOnly(query).length >= 3 &&
+            digitsOnly(o.clientPhone ?? '').contains(digitsOnly(query)));
     // Une recherche porte sur tous les statuts : on cherche un client, pas une colonne
     final visible = searching ? _orders.where(matches).toList() : _orders.where((o) => o.status == _status).toList();
 

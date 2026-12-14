@@ -457,6 +457,9 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
               {order.customer_phone && (
                 <p className="text-sm text-content-secondary">{order.customer_phone}</p>
               )}
+              {order.customer_phone2 && (
+                <p className="text-sm text-content-secondary">2ᵉ numéro : {order.customer_phone2}</p>
+              )}
             </div>
           )}
 

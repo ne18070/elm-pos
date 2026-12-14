@@ -184,6 +184,7 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
     ? `https://www.google.com/maps/search/?api=1&query=${order.delivery_location.latitude},${order.delivery_location.longitude}`
     : address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null;
   const phone     = order.customer_phone?.replace(/[^\d+]/g, '') ?? '';
+  const phone2    = order.customer_phone2?.replace(/[^\d+]/g, '') ?? '';
 
   return (
     <div className="card p-4 space-y-3">
@@ -226,6 +227,12 @@ function DeliveryCard({ order, fmt, busy, onOut, onCollect, onDelivered }: {
           <a href={mapsUrl} target="_blank" rel="noreferrer" className="btn-secondary h-11 flex items-center justify-center gap-1.5 text-xs"><MapPin className="w-4 h-4" /> Itinéraire</a>
         ) : <span />}
       </div>
+
+      {phone2 && (
+        <a href={`tel:${phone2}`} className="btn-secondary h-11 flex items-center justify-center gap-1.5 text-xs">
+          <Phone className="w-4 h-4" /> 2ᵉ numéro : {order.customer_phone2}
+        </a>
+      )}
 
       {/* Étape suivante */}
       {!onTheWay ? (

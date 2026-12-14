@@ -5,12 +5,14 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
 import '../widgets/common.dart';
+import '../widgets/phone_field.dart';
 import 'invite_clients_screen.dart';
 import 'partner_drawer.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
 import '../models/review.dart';
+import '../utils/format.dart';
 import '../widgets/review_widgets.dart';
 import 'partner_reviews_screen.dart';
 
@@ -314,6 +316,8 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
                             Text(profile.name, style: theme.textTheme.titleLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
                             const SizedBox(height: 4),
                             _InfoLine(icon: Icons.call_outlined, text: profile.phone, missing: 'Pas de téléphone'),
+                            if (profile.phone2 != null)
+                              _InfoLine(icon: Icons.call_outlined, text: profile.phone2, missing: ''),
                             _InfoLine(icon: Icons.place_outlined, text: profile.address, missing: 'Pas d’adresse'),
                           ],
                         ),
@@ -512,6 +516,7 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
   final _formKey = GlobalKey<FormState>();
   late final _name = TextEditingController(text: widget.profile.name);
   late final _phone = TextEditingController(text: widget.profile.phone);
+  late final _phone2 = TextEditingController(text: widget.profile.phone2);
   late final _address = TextEditingController(text: widget.profile.address);
   late final _description = TextEditingController(text: widget.profile.description);
   bool _saving = false;
@@ -521,6 +526,7 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
+    _phone2.dispose();
     _address.dispose();
     _description.dispose();
     super.dispose();
@@ -537,6 +543,8 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
         widget.business.id,
         name: _name.text,
         phone: _phone.text,
+        phone2: _phone2.text,
+        withPhone2: widget.profile.phone2Supported,
         address: _address.text,
         description: _description.text,
         withDescription: widget.profile.descriptionSupported,
@@ -547,7 +555,9 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
       Navigator.of(context).pop(
         ShopProfile(
           name: _name.text.trim(),
-          phone: clean(_phone.text),
+          phone: phoneOrNull(_phone.text),
+          phone2: phoneOrNull(_phone2.text),
+          phone2Supported: p.phone2Supported,
           address: clean(_address.text),
           logoUrl: p.logoUrl,
           description: p.descriptionSupported ? clean(_description.text) : p.description,
@@ -581,10 +591,9 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
               validator: (v) => (v ?? '').trim().length < 2 ? 'Saisissez le nom de votre boutique.' : null,
             ),
             const SizedBox(height: 14),
-            TextFormField(
+            PhoneField(
               controller: _phone,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.next,
+              autofill: false,
               decoration: const InputDecoration(
                 labelText: 'Téléphone (optionnel)',
                 hintText: 'Ex : 77 123 45 67',
@@ -595,6 +604,19 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                 return digits.isNotEmpty && digits.length < 7 ? 'Numéro incomplet.' : null;
               },
             ),
+            if (widget.profile.phone2Supported) ...[
+              const SizedBox(height: 14),
+              PhoneField(
+                controller: _phone2,
+                autofill: false,
+                decoration: const InputDecoration(
+                  labelText: 'Second numéro (optionnel)',
+                  hintText: 'Ex : 33 812 34 56',
+                  helperText: 'Proposé aux clients avec le premier',
+                ),
+                validator: (v) => validateSecondPhone(v, _phone.text),
+              ),
+            ],
             const SizedBox(height: 14),
             TextFormField(
               controller: _address,

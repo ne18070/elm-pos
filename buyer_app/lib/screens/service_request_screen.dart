@@ -13,6 +13,7 @@ import '../services/push_service.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
+import '../widgets/phone_field.dart';
 import 'tracking_screen.dart';
 
 /// Coordonnées + objet du service → create_public_service_order, puis confirmation.
@@ -87,7 +88,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       final result = await widget.repository.createServiceRequest(
         businessId: widget.info.id,
         clientName: _name.text.trim(),
-        clientPhone: _phone.text.trim(),
+        clientPhone: withCountryCode(_phone.text),
         subjectRef: _optional(_subjectRef),
         subjectInfo: _optional(_subjectInfo),
         notes: _optional(_notes),
@@ -97,7 +98,8 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       await widget.store.saveCustomerDetails(
         CustomerDetails(
           name: _name.text.trim(),
-          phone: _phone.text.trim(),
+          phone: withCountryCode(_phone.text),
+          phone2: saved?.phone2,
           address: saved?.address,
           location: saved?.location,
         ),
@@ -219,11 +221,8 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
             validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom.' : null,
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          PhoneField(
             controller: _phone,
-            keyboardType: TextInputType.phone,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.telephoneNumber],
             decoration: const InputDecoration(labelText: 'Téléphone (WhatsApp)', hintText: 'Ex : 77 123 45 67'),
             validator: (v) => digitsOnly(v ?? '').length < 9
                 ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 123 45 67.'

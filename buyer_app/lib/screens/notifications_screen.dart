@@ -4,6 +4,7 @@ import 'package:app_settings/app_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../data/client_account.dart';
 import '../services/push_service.dart';
 
 /// Réglages et diagnostic des notifications (menu ⋮ › Notifications).
@@ -31,12 +32,18 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   DateTime? _testSentAt;
   AppLifecycleListener? _lifecycle;
 
+  /// Offres et nouveautés d'ELM : null = non proposé (sans compte, hors ligne,
+  /// espace partenaire). Jamais activé sans l'accord du client (App Store 4.5.4).
+  bool? _news;
+  bool _savingNews = false;
+
   bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {
     super.initState();
     _load();
+    if (widget.enabledMessage == null) unawaited(_loadNews());
     // Retour des réglages du téléphone : l'autorisation a pu changer
     _lifecycle = AppLifecycleListener(onResume: _load);
     _push.lastTestReceived.addListener(_onTestReceived);
@@ -52,6 +59,26 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _load() async {
     final diagnosis = await _push.diagnose();
     if (mounted) setState(() => _diagnosis = diagnosis);
+  }
+
+  Future<void> _loadNews() async {
+    final news = await ClientAccount.instance.newsOptIn();
+    if (mounted) setState(() => _news = news);
+  }
+
+  Future<void> _setNews(bool enabled) async {
+    setState(() => _savingNews = true);
+    final saved = await ClientAccount.instance.newsOptIn(enabled: enabled);
+    if (!mounted) return;
+    setState(() {
+      _savingNews = false;
+      if (saved != null) _news = saved;
+    });
+    if (saved == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Choix non enregistré. Vérifiez votre connexion et réessayez.')),
+      );
+    }
   }
 
   void _onTestReceived() {
@@ -129,6 +156,20 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     _Checklist(diagnosis: diagnosis, isAndroid: _isAndroid),
                     const SizedBox(height: 16),
                     ..._actions(diagnosis),
+                    if (_news != null) ...[
+                      const SizedBox(height: 16),
+                      Card(
+                        child: SwitchListTile(
+                          value: _news!,
+                          onChanged: _savingNews ? null : _setNews,
+                          title: const Text('Offres et nouveautés'),
+                          subtitle: const Text(
+                            'Recevoir les offres d’ELM Boutique. Le suivi de vos commandes '
+                            'n’est pas concerné.',
+                          ),
+                        ),
+                      ),
+                    ],
                     if (_isAndroid && diagnosis.initialized) ...[
                       const SizedBox(height: 24),
                       _BatteryTips(onOpenBattery: () => AppSettings.openAppSettings(

@@ -12,6 +12,8 @@ import '../data/local_store.dart';
 import '../services/push_service.dart';
 import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
+import '../utils/format.dart';
+import '../widgets/phone_field.dart';
 import 'boutique_screen.dart';
 import 'join_account_screen.dart';
 import '../partner/partner_screen.dart';
@@ -1086,7 +1088,7 @@ class _ProfileFormState extends State<_ProfileForm> {
   }
 
   void _submit() {
-    if (_formKey.currentState!.validate()) widget.onSubmit(_name.text.trim(), _phone.text.trim());
+    if (_formKey.currentState!.validate()) widget.onSubmit(_name.text.trim(), withCountryCode(_phone.text));
   }
 
   @override
@@ -1123,11 +1125,9 @@ class _ProfileFormState extends State<_ProfileForm> {
             validator: (v) => (v ?? '').trim().length < 2 ? 'Indiquez votre nom (2 caractères minimum).' : null,
           ),
           const SizedBox(height: 14),
-          TextFormField(
+          PhoneField(
             controller: _phone,
-            keyboardType: TextInputType.phone,
             textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.telephoneNumber],
             onFieldSubmitted: (_) => _submit(),
             decoration: const InputDecoration(labelText: 'Téléphone', hintText: 'Ex : 77 123 45 67'),
             validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length < 8

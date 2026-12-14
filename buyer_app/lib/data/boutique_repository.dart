@@ -68,18 +68,31 @@ class BoutiqueRepository {
   /// description arrive avec la migration 181 : tant qu'elle n'est pas appliquée,
   /// la colonne manque (42703) et on relit sans elle plutôt que casser la vitrine.
   static bool _hasDescription = true;
-  static String get _infoColumns => _hasDescription ? '$_baseInfoColumns, description' : _baseInfoColumns;
+
+  /// Second numéro (migration 211) : même repli
+  static bool _hasPhone2 = true;
+  static String get _infoColumns =>
+      '$_baseInfoColumns${_hasDescription ? ', description' : ''}${_hasPhone2 ? ', phone2' : ''}';
 
   /// Résout un identifiant, un public_slug ou un slug de nom
   /// (même ordre que findPublicBusinessByRef côté web).
   Future<BoutiqueInfo?> findBoutique(String rawRef) async {
     Map<String, dynamic>? row;
-    try {
-      row = await _findBoutique(rawRef);
-    } on PostgrestException catch (e) {
-      if (e.code != '42703' || !_hasDescription) rethrow;
-      _hasDescription = false;
-      row = await _findBoutique(rawRef);
+    while (true) {
+      try {
+        row = await _findBoutique(rawRef);
+        break;
+      } on PostgrestException catch (e) {
+        if (e.code != '42703') rethrow;
+        // Colonne la plus récente retirée d'abord
+        if (_hasPhone2) {
+          _hasPhone2 = false;
+        } else if (_hasDescription) {
+          _hasDescription = false;
+        } else {
+          rethrow;
+        }
+      }
     }
     if (row == null) {
       // Boutique supprimée ou lien changé : plus rien à afficher hors ligne
@@ -161,6 +174,7 @@ class BoutiqueRepository {
     required String businessId,
     required String customerName,
     required String customerPhone,
+    String? customerPhone2,
     required DeliveryType deliveryType,
     required PaymentMethod paymentMethod,
     required List<Map<String, Object?>> items,
@@ -175,6 +189,8 @@ class BoutiqueRepository {
           'business_id': businessId,
           'customer_name': customerName,
           'customer_phone': customerPhone,
+          // Autre numéro à appeler (migration 211 ; ignoré par un serveur plus ancien)
+          if (customerPhone2 != null) 'customer_phone2': customerPhone2,
           'delivery_address': deliveryAddress,
           // Point GPS choisi sur la carte (migration 208 ; ignoré par un serveur plus ancien)
           if (deliveryLocation != null) 'delivery_location': deliveryLocation.toJson(),

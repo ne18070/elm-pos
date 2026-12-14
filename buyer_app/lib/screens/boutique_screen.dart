@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
@@ -11,6 +10,7 @@ import '../state/reorder.dart';
 import '../state/cart.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
@@ -842,7 +842,7 @@ class _ShopHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasPhone = (info.phone ?? '').isNotEmpty;
+    final hasPhone = (info.phone ?? info.phone2 ?? '').isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
       child: Column(
@@ -864,7 +864,7 @@ class _ShopHeader extends StatelessWidget {
           if (hasPhone) ...[
             const SizedBox(height: 14),
             OutlinedButton.icon(
-              onPressed: () => launchUrl(Uri(scheme: 'tel', path: info.phone)),
+              onPressed: () => callShop(context, info.phone, info.phone2),
               icon: const Icon(Icons.call_outlined, size: 18),
               label: const Text('Appeler la boutique'),
             ),
