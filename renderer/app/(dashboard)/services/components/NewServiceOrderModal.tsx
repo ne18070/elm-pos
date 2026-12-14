@@ -133,7 +133,7 @@ export function NewServiceOrderModal({
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
       <div className="bg-surface-card rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between p-5 border-b border-surface-border sticky top-0 bg-surface-card z-10">
-          <h2 className="text-lg font-bold text-content-primary">Nouvel ordre de travail</h2>
+          <h2 className="text-lg font-bold text-content-primary">Nouveau travail</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-hover text-content-secondary"><X className="w-5 h-5" /></button>
         </div>
 
@@ -143,7 +143,7 @@ export function NewServiceOrderModal({
             <p className="text-xs font-bold text-content-brand uppercase tracking-widest">Comment ça marche</p>
             <ul className="text-xs text-content-secondary space-y-1 mt-1">
               <li>· <strong className="text-content-primary">Client :</strong> tapez un nom ou numéro — les clients existants apparaissent. Sélectionnez pour remplir automatiquement.</li>
-              <li>· <strong className="text-content-primary">Assigné à :</strong> choisissez le technicien responsable de cet OT.</li>
+              <li>· <strong className="text-content-primary">Assigné à :</strong> choisissez le technicien responsable de ce travail.</li>
               <li>· <strong className="text-content-primary">Sujet :</strong> véhicule, appareil ou autre objet de la prestation (optionnel).</li>
             </ul>
           </div>
@@ -380,7 +380,7 @@ export function NewServiceOrderModal({
             <button onClick={onClose} className="px-4 py-2 rounded-xl border border-surface-border text-content-secondary hover:bg-surface-hover text-sm font-medium">Annuler</button>
             <button onClick={handleRequestSubmit} disabled={saving || formData.lines.every(l => !l.name.trim())}
               className="flex-1 px-5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-bold disabled:opacity-40">
-              {saving ? 'Création…' : "Créer l'OT"}
+              {saving ? 'Création…' : 'Créer le travail'}
             </button>
           </div>
         </div>

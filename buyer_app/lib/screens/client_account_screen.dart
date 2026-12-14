@@ -586,7 +586,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
         title: const Text('Supprimer mon compte client ?'),
         content: const Text(
           'Votre nom, votre numéro, vos boutiques liées et « Mon espace » sont effacés, sur tous vos '
-          'téléphones. Les boutiques gardent seulement leurs propres tickets et ordres de travail.',
+          'téléphones. Les boutiques gardent seulement leurs propres tickets et vos demandes déjà enregistrées.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annuler')),

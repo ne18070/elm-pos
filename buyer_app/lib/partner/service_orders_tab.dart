@@ -64,7 +64,7 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
       if (silent) {
         showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
       } else {
-        setState(() => _error = 'Impossible de charger les ordres de travail. Vérifiez votre connexion.');
+        setState(() => _error = 'Impossible de charger les travaux. Vérifiez votre connexion.');
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -132,7 +132,7 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
                 onChanged: (v) => setState(() => _search = v),
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
-                  hintText: 'Client, téléphone, OT, plaque…',
+                  hintText: 'Client, téléphone, numéro, plaque…',
                   prefixIcon: Icon(Icons.search_rounded),
                 ),
               ),
@@ -166,7 +166,7 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
               child: PartnerEmptyState(
                 icon: Icons.handyman_outlined,
                 message: searching
-                    ? 'Aucun ordre en cours ne correspond à « ${_search.trim()} ».'
+                    ? 'Aucun travail en cours ne correspond à « ${_search.trim()} ».'
                     : _emptyMessage(),
               ),
             )
@@ -191,11 +191,11 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
 
   String _emptyMessage() => switch (_status) {
         'attente' => _orders.isEmpty
-            ? 'Aucun ordre de travail en cours.\nLes ordres créés à la caisse ou demandés depuis l’app arrivent ici.'
-            : 'Aucun ordre en attente : tout est pris en charge.',
-        'en_cours' => 'Aucun ordre en cours de réalisation.',
-        'pause' => 'Aucun ordre en pause.',
-        _ => 'Aucun ordre terminé à encaisser.',
+            ? 'Aucun travail en cours.\nLes travaux enregistrés à la caisse ou demandés depuis l’app arrivent ici.'
+            : 'Aucun travail en attente : tout est pris en charge.',
+        'en_cours' => 'Aucun travail en cours de réalisation.',
+        'pause' => 'Aucun travail en pause.',
+        _ => 'Aucun travail terminé à encaisser.',
       };
 }
 
@@ -292,13 +292,18 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('Annuler ${_order.reference} ?'),
-          content: const Text('Le client est prévenu que son ordre de travail est annulé.'),
+          content: Text(
+            _order.paidAmount > 0
+                ? 'Rendez au client les ${formatCurrency(_order.paidAmount, widget.business.currency)} déjà versés : la '
+                    'caisse les compte comme rendus. Il est prévenu de l’annulation.'
+                : 'Le client est prévenu de l’annulation.',
+          ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Garder')),
             TextButton(
               onPressed: () => Navigator.of(context).pop(true),
               style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
-              child: const Text('Annuler l’ordre'),
+              child: const Text('Annuler le travail'),
             ),
           ],
         ),
@@ -426,7 +431,7 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
                   onPressed: busy ? null : () => _setStatus('annule'),
                   style: TextButton.styleFrom(foregroundColor: scheme.error),
                   icon: const Icon(Icons.cancel_outlined),
-                  label: const Text('Annuler l’ordre de travail'),
+                  label: const Text('Annuler ce travail'),
                 ),
               ),
             ],

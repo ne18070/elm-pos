@@ -38,10 +38,10 @@ const CATEGORIES: { key: TemplateCategory; label: string; color: string }[] = [
 const VARIABLES: { key: string; label: string; example: string; emoji: string; hint: string }[] = [
   { key: '{prenom}',    label: 'Prénom',          example: 'Amadou',         emoji: '👤', hint: 'Le prénom du client'             },
   { key: '{nom}',       label: 'Nom complet',     example: 'Amadou Diallo',  emoji: '👤', hint: 'Prénom + nom du client'          },
-  { key: '{reference}', label: 'N° de l\'OT',     example: 'OT-0042',        emoji: '📋', hint: 'Le numéro de l\'ordre de travail'},
+  { key: '{reference}', label: 'Numéro',          example: 'OT-0042',        emoji: '📋', hint: 'Le numéro du travail'            },
   { key: '{service}',   label: 'Prestation',      example: 'Vidange moteur', emoji: '🔧', hint: 'Le service demandé'              },
   { key: '{montant}',   label: 'Montant',         example: '25 000 FCFA',    emoji: '💰', hint: 'Le total de la facture'          },
-  { key: '{statut}',    label: 'Statut',          example: 'Terminé',        emoji: '📊', hint: 'L\'état actuel de l\'OT'        },
+  { key: '{statut}',    label: 'Statut',          example: 'Terminé',        emoji: '📊', hint: 'L\'état actuel du travail'       },
   { key: '{business}',  label: 'Nom du garage',   example: 'Garage Alpha',   emoji: '🏢', hint: 'Le nom de votre établissement'  },
   { key: '{date}',      label: 'Date du jour',    example: '19 mai 2026',    emoji: '📅', hint: 'La date d\'aujourd\'hui'        },
 ];
@@ -57,7 +57,7 @@ const STATUS_LABELS: Record<string, string> = {
 
 const DEFAULT_TEMPLATES: Omit<MessageTemplate, 'id' | 'updatedAt'>[] = [
   {
-    name: 'OT en cours — rappel',
+    name: 'Travail en cours — rappel',
     category: 'rappel',
     body: 'Bonjour {prenom},\n\nNous tenions à vous informer que votre prestation {reference} est actuellement en cours de traitement chez {business}.\n\nNous vous contacterons dès la fin des travaux.\n\nMerci de votre confiance 🙏',
   },
@@ -523,7 +523,7 @@ export function CampaignsTab({ businessId }: { businessId: string }) {
               <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
                 {[
                   { step: '1', title: 'Choisissez un modèle', desc: 'Sélectionnez un modèle à gauche, ou créez le vôtre. Il y en a déjà 5 prêts à l\'emploi.' },
-                  { step: '2', title: 'Personnalisez le texte', desc: 'Cliquez sur les boutons colorés (Prénom, N° OT, Montant…) pour ajouter des infos automatiques.' },
+                  { step: '2', title: 'Personnalisez le texte', desc: 'Cliquez sur les boutons colorés (Prénom, Numéro, Montant…) pour ajouter des infos automatiques.' },
                   { step: '3', title: 'Envoyez à vos clients', desc: 'Cochez les clients à droite, puis cliquez "Démarrer l\'envoi". WhatsApp s\'ouvre pour chacun.' },
                 ].map(({ step, title, desc }) => (
                   <div key={step} className="flex items-start gap-2 flex-1">
@@ -726,7 +726,7 @@ export function CampaignsTab({ businessId }: { businessId: string }) {
                     if (e.key === 'Enter') generateWithAI();
                     if (e.key === 'Escape') { setShowAiInput(false); setAiPrompt(''); }
                   }}
-                  placeholder="Décrivez le message… ex : rappel que l'OT est terminé et prêt à récupérer"
+                  placeholder="Décrivez le message… ex : rappel que le travail est terminé et prêt à récupérer"
                   disabled={aiLoading}
                   className="flex-1 text-xs px-2.5 py-1.5 rounded-lg bg-surface-input border border-surface-border text-content-primary placeholder:text-content-muted outline-none focus:border-purple-500/50 disabled:opacity-50"
                 />
@@ -779,7 +779,7 @@ export function CampaignsTab({ businessId }: { businessId: string }) {
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-content-muted" />
             <input
               type="text"
-              placeholder="Nom, téléphone, N° OT…"
+              placeholder="Nom, téléphone, numéro…"
               value={clientSearch}
               onChange={e => setClientSearch(e.target.value)}
               className="w-full pl-8 pr-7 py-1.5 rounded-lg text-xs bg-surface-input border border-surface-border text-content-primary placeholder:text-content-muted outline-none focus:border-brand-500/50"
@@ -833,7 +833,7 @@ export function CampaignsTab({ businessId }: { businessId: string }) {
           ) : filteredClients.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2">
               <Users className="w-8 h-8 text-content-muted opacity-30" />
-              <p className="text-xs text-content-muted">{clientSearch ? 'Aucun résultat' : 'Aucun client avec un OT'}</p>
+              <p className="text-xs text-content-muted">{clientSearch ? 'Aucun résultat' : 'Aucun client avec un travail enregistré'}</p>
             </div>
           ) : filteredClients.map(client => {
             const isSelected = selectedPhones.has(client.phone);

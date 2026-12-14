@@ -88,12 +88,12 @@ const PERMISSIONS_MAP = {
   delete_data:            { label: 'Supprimer données critiques',   group: 'admin',      defaultRoles: ['admin', 'owner'] },
 
   // Prestations
-  create_service_order:   { label: 'Créer ordres de travail',      group: 'gestion',    defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: 'service' },
-  edit_service_order:     { label: 'Modifier ordres de travail',   group: 'gestion',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
+  create_service_order:   { label: 'Créer un travail (atelier)',    group: 'gestion',    defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: 'service' },
+  edit_service_order:     { label: 'Modifier un travail (atelier)', group: 'gestion',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
   update_service_status:  { label: 'Changer statut prestations',  group: 'gestion',    defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: 'service' },
   collect_service_payment:{ label: 'Encaisser les prestations',     group: 'finance',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
   share_service_order:    { label: 'Partager reçus prestation',    group: 'gestion',    defaultRoles: ['staff', 'manager', 'admin', 'owner'], feature: 'service' },
-  cancel_service_order:   { label: 'Annuler ordres de travail',    group: 'gestion',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
+  cancel_service_order:   { label: 'Annuler un travail (atelier)', group: 'gestion',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
   manage_service_catalog: { label: 'Gérer catalogue prestations', group: 'gestion',    defaultRoles: ['manager', 'admin', 'owner'], feature: 'service' },
 
   // Livraisons

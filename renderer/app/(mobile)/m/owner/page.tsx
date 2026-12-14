@@ -150,7 +150,7 @@ export default function OwnerDashboard() {
       case 'service':
         return [
           { label: 'CA du jour',        value: `${dailySales.total.toLocaleString()} FCFA`, icon: TrendingUp,  color: 'text-status-success',  bg: 'bg-status-success/10',  loading: loadingSales },
-          { label: 'Ordres actifs',     value: serviceActive?.toString() ?? '—',            icon: Wrench,      color: 'text-brand-500',  bg: 'bg-brand-500/10',  loading: loadingService },
+          { label: 'Travaux en cours',  value: serviceActive?.toString() ?? '—',            icon: Wrench,      color: 'text-brand-500',  bg: 'bg-brand-500/10',  loading: loadingService },
           { label: 'Base Clients',      value: clientCount?.toString() ?? '0',             icon: Users,       color: 'text-status-info',   bg: 'bg-status-info/10',   loading: loadingClients },
           { label: 'Commandes du jour', value: dailySales.count.toString(),                icon: ShoppingBag, color: 'text-status-purple', bg: 'bg-status-purple/10', loading: loadingSales },
         ];

@@ -26,7 +26,7 @@ const FORMATS: { value: PosterFormat; label: string; hint: string }[] = [
 ];
 
 const AUDIENCES: { value: PosterAudience; label: string; hint: string }[] = [
-  { value: 'service', label: 'Suivi des réparations', hint: 'Ordres de travail notifiés dans l’app' },
+  { value: 'service', label: 'Suivi des réparations', hint: 'Avancement notifié dans l’app' },
   { value: 'boutique', label: 'Commandes en ligne', hint: 'Catalogue et commande dans l’app' },
 ];
 

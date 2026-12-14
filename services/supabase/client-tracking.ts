@@ -88,11 +88,11 @@ export async function validateTrackingToken(token: string): Promise<TrackingToke
       .select('business_id, businesses(name, logo_url)')
       .eq('id', data.service_order_id)
       .single();
-    if (serviceError || !serviceOrder) throw new Error('Ordre de service introuvable.');
+    if (serviceError || !serviceOrder) throw new Error('Travail introuvable.');
     businessId = serviceOrder.business_id;
     businesses = serviceOrder.businesses ?? businesses;
   } else {
-    throw new Error('Lien sans dossier ni ordre de service.');
+    throw new Error('Lien sans dossier ni travail.');
   }
 
   // Update last_viewed and view_count

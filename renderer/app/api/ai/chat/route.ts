@@ -22,7 +22,7 @@ const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const BUSINESS_TYPE_LABELS: Record<string, string> = {
   restaurant: 'restauration (menus, commandes salle/emporter, tickets)',
   retail: 'commerce de détail (produits, stocks, caisse, ventes)',
-  service: 'atelier de services (ordres de travail, réparations, techniciens)',
+  service: 'atelier de services (travaux, réparations, techniciens)',
   hotel: 'hôtellerie (chambres, réservations, séjours)',
   juridique: 'cabinet juridique (dossiers, honoraires, clients)',
   education: 'établissement scolaire (élèves, scolarité, classes)',
@@ -30,7 +30,7 @@ const BUSINESS_TYPE_LABELS: Record<string, string> = {
 
 const MODULE_LABELS: Record<string, string> = {
   view_pos: 'caisse/ventes',
-  view_services: 'ordres de travail',
+  view_services: 'travaux de l\'atelier',
   view_hotel: 'gestion hôtelière',
   view_honoraires: 'honoraires',
   view_dossiers: 'dossiers',

@@ -111,7 +111,7 @@ class _DemoTrackingRepository extends BoutiqueRepository {
       events: [
         TrackingEvent(label: 'Prise en charge par le technicien', actorName: 'Moussa', createdAt: now.subtract(const Duration(minutes: 40))),
         TrackingEvent(label: 'Acompte reçu : 10 000 FCFA', createdAt: now.subtract(const Duration(hours: 2, minutes: 50))),
-        TrackingEvent(label: 'Ordre de travail enregistré', createdAt: now.subtract(const Duration(hours: 3))),
+        TrackingEvent(label: 'Demande enregistrée', createdAt: now.subtract(const Duration(hours: 3))),
       ],
     );
   }

@@ -217,10 +217,10 @@ export function ServiceOrdersTab({
         ) : orders.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-40 text-content-secondary gap-3">
             <Wrench className="w-12 h-12 opacity-20" />
-            <p className="text-sm">Aucun ordre de travail</p>
+            <p className="text-sm">Aucun travail</p>
             {canCreateOrder && (
             <button onClick={onNewOrder} className="text-xs text-content-brand hover:underline flex items-center gap-1">
-              <Plus className="w-3.5 h-3.5" />Créer un OT
+              <Plus className="w-3.5 h-3.5" />Créer un travail
             </button>
             )}
           </div>
@@ -331,7 +331,7 @@ export function ServiceOrdersTab({
               <table className="min-w-full divide-y divide-surface-border text-sm">
                 <thead className="bg-surface-hover text-xs font-semibold uppercase text-content-secondary">
                   <tr>
-                    <th className="px-4 py-3 text-left">OT</th>
+                    <th className="px-4 py-3 text-left">N°</th>
                     <th className="px-4 py-3 text-left">Date</th>
                     <th className="px-4 py-3 text-left">Client</th>
                     <th className="px-4 py-3 text-left">Référence</th>

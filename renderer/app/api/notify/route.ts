@@ -25,7 +25,7 @@ function buildNotification(table: string, record: Record<string, unknown>) {
 
   if (table === 'service_orders' || ('order_number' in record && 'subject_ref' in record)) {
     return {
-      title: 'Nouvel ordre de travail',
+      title: 'Nouvelle demande de prestation',
       body: `Prestation pour ${(record.client_name as string) || 'un client'}${record.subject_ref ? ` (${record.subject_ref})` : ''}`,
       url: '/services',
     };

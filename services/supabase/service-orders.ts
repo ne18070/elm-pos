@@ -696,8 +696,8 @@ export async function updateTechnicianServiceOrderStatus(
   if (!res?.success) {
     const code = res?.error;
     if (code === 'invalid_transition') throw new Error('Transition non autorisée');
-    if (code === 'closed_order') throw new Error("Cet ordre de travail n'est plus modifiable");
-    if (code === 'not_assigned') throw new Error("Cet ordre de travail n'est plus assigné à ce technicien");
+    if (code === 'closed_order') throw new Error("Ce travail n'est plus modifiable");
+    if (code === 'not_assigned') throw new Error("Ce travail n'est plus assigné à ce technicien");
     throw new Error(code === 'expired_token' ? 'Lien expiré' : 'Action refusée');
   }
 }

@@ -293,7 +293,7 @@ export function useOnboarding(businessId: string | undefined, businessType?: str
         },
         {
           id: 'first_order',
-          label: 'Créer un ordre de travail',
+          label: 'Enregistrer un premier travail',
           description: 'Enregistrez la prise en charge d\'un client et suivez-la sur le tableau.',
           href: '/services',
           done: (serviceOrderCount ?? 0) > 0,

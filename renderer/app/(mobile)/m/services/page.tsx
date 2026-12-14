@@ -83,7 +83,7 @@ export default function MobileServicesPage() {
             <Wrench className="w-8 h-8 text-content-muted opacity-20" />
           </div>
           <p className="text-sm font-bold text-content-primary">
-            {tab === 'actifs' ? 'Aucun ordre actif' : 'Aucune prestation'}
+            {tab === 'actifs' ? 'Aucun travail en cours' : 'Aucune prestation'}
           </p>
         </div>
       ) : (

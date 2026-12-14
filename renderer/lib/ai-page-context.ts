@@ -18,8 +18,8 @@ const PAGE_MAP: Array<[string, PageInfo]> = [
     actions: 'Ajouter/modifier un client, consulter les points de fidélité, voir l\'historique d\'achats, exporter la liste.',
   }],
   ['/services', {
-    name: 'Ordres de travail',
-    actions: 'Créer un ordre de travail, ajouter des articles/pièces, changer le statut (en attente → en cours → terminé → payé), encaisser, imprimer le reçu de service.',
+    name: 'Travaux de l\'atelier',
+    actions: 'Créer un travail, ajouter des articles/pièces, changer le statut (en attente → en cours → terminé → payé), encaisser, imprimer le reçu de service.',
   }],
   ['/analytics', {
     name: 'Analytiques',

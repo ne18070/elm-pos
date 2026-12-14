@@ -355,7 +355,7 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
           title: const Text('Masquer cette prestation ?'),
           content: const Text(
             'Elle ne sera plus proposée sur votre vitrine ni au comptoir. '
-            'Les ordres déjà enregistrés ne changent pas. Vous pourrez la remettre en ligne à tout moment.',
+            'Les travaux déjà enregistrés ne changent pas. Vous pourrez la remettre en ligne à tout moment.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annuler')),

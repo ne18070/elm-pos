@@ -13,7 +13,7 @@ const DATA_TYPES = [
   { id: 'orders',     label: 'Commandes & ventes',        description: 'Historique des transactions' },
   { id: 'stock',      label: 'Stock & produits',          description: 'Catalogue et inventaire' },
   { id: 'contracts',  label: 'Contrats & locations',      description: 'Contrats et véhicules' },
-  { id: 'services',   label: 'Ordres de travail',         description: 'Prestations et interventions' },
+  { id: 'services',   label: 'Travaux et réparations',    description: 'Prestations et interventions' },
   { id: 'dossiers',   label: 'Dossiers juridiques',       description: 'Affaires et honoraires' },
   { id: 'staff',      label: 'Données d\'équipe',         description: 'Membres et historique d\'activité' },
 ];

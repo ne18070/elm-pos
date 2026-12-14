@@ -101,7 +101,7 @@ export function CatalogTab({
     <div className="flex-1 overflow-hidden p-6">
       <p className="text-xs text-content-secondary mb-4 flex items-center gap-1.5">
         <Package2 className="w-3.5 h-3.5 flex-shrink-0" />
-        Définissez ici toutes vos prestations avec leur prix. Elles apparaîtront dans le formulaire de création d'un OT.
+        Définissez ici toutes vos prestations avec leur prix. Elles apparaîtront dans le formulaire « Nouveau travail ».
       </p>
       <div className="flex gap-5 h-[calc(100%-2rem)] max-w-4xl">
 

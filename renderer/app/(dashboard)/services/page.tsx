@@ -155,7 +155,7 @@ export default function ServicesPage() {
       const fresh = await getServiceOrderById(selectedOrder.id);
       if (fresh) setSelectedOrder(fresh);
     } catch {
-      notifError('Impossible de rafraîchir le détail de cet OT');
+      notifError('Impossible de rafraîchir le détail de ce travail');
     }
   }
 
@@ -188,7 +188,7 @@ export default function ServicesPage() {
           </div>
           <div>
             <h1 className="text-lg font-bold text-content-primary">Prestations de service</h1>
-            <p className="text-xs text-content-secondary">Gérez vos ordres de travail et votre catalogue</p>
+            <p className="text-xs text-content-secondary">Gérez vos travaux et votre catalogue</p>
           </div>
         </div>
         <div className="flex w-full items-center gap-2 sm:w-auto">
@@ -211,7 +211,7 @@ export default function ServicesPage() {
               <button
                 onClick={() => { if (!staleCount && !unpaidTerminatedCount) setShowNewOT(true); }}
                 disabled={staleCount > 0 || unpaidTerminatedCount > 0}
-                title={staleCount > 0 ? `${staleCount} OT en cours depuis +${staleDays} j — clôturez-les avant d'en créer un nouveau` : unpaidTerminatedCount > 0 ? `${unpaidTerminatedCount} OT terminé(s) non encaissé(s) — payez-les avant d'en créer un nouveau` : undefined}
+                title={staleCount > 0 ? `${staleCount} ${staleCount > 1 ? 'travaux' : 'travail'} en cours depuis +${staleDays} j — clôturez-les avant d'en créer un nouveau` : unpaidTerminatedCount > 0 ? `${unpaidTerminatedCount} ${unpaidTerminatedCount > 1 ? 'travaux terminés non encaissés' : 'travail terminé non encaissé'} — encaissez-les avant d'en créer un nouveau` : undefined}
                 className={cn(
                   'flex flex-1 items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold shadow-sm transition-colors',
                   staleCount > 0 || unpaidTerminatedCount > 0
@@ -219,7 +219,7 @@ export default function ServicesPage() {
                     : 'bg-brand-500 hover:bg-brand-600 text-white',
                 )}
               >
-                <Plus className="w-4 h-4" />Nouvel OT
+                <Plus className="w-4 h-4" />Nouveau travail
                 {(staleCount > 0 || unpaidTerminatedCount > 0) && <span className="ml-1 rounded-full bg-status-warning text-white text-[10px] font-bold px-1.5 py-0.5">{staleCount + unpaidTerminatedCount}</span>}
               </button>
               {/* Gear to configure the stale-days threshold */}
@@ -234,7 +234,7 @@ export default function ServicesPage() {
                 {showStaleCfg && (
                   <div className="absolute right-0 top-full mt-1 z-30 w-60 rounded-xl border border-surface-border bg-surface-card shadow-lg p-3">
                     <p className="text-xs font-semibold text-content-primary mb-1">Seuil de blocage</p>
-                    <p className="text-xs text-content-muted mb-2">Bloquer si un OT « en cours » n'est pas mis à jour depuis :</p>
+                    <p className="text-xs text-content-muted mb-2">Bloquer si un travail « en cours » n'est pas mis à jour depuis :</p>
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
@@ -267,8 +267,8 @@ export default function ServicesPage() {
         <div className="bg-status-warning/10 border-b border-status-warning/30 px-4 py-2 flex items-center gap-2 text-status-warning text-xs font-medium shrink-0">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>
-            <strong>{staleCount} OT « en cours »</strong> n'ont pas été mis à jour depuis plus de {staleDays} jours.
-            Clôturez-les avant de créer un nouvel OT.
+            <strong>{staleCount} {staleCount > 1 ? 'travaux' : 'travail'} « en cours »</strong> sans mise à jour depuis plus de {staleDays} jours.
+            Clôturez-les avant de créer un nouveau travail.
           </span>
         </div>
       )}
@@ -276,8 +276,8 @@ export default function ServicesPage() {
         <div className="bg-status-warning/10 border-b border-status-warning/30 px-4 py-2 flex items-center gap-2 text-status-warning text-xs font-medium shrink-0">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>
-            <strong>{unpaidTerminatedCount} OT « terminé »</strong> non encaissé{unpaidTerminatedCount > 1 ? 's' : ''}.
-            Payez-les avant de créer un nouvel OT.
+            <strong>{unpaidTerminatedCount} {unpaidTerminatedCount > 1 ? 'travaux' : 'travail'} « terminé »</strong> non encaissé{unpaidTerminatedCount > 1 ? 's' : ''}.
+            Encaissez-les avant de créer un nouveau travail.
           </span>
         </div>
       )}
@@ -285,7 +285,7 @@ export default function ServicesPage() {
       {/* Tab bar */}
       <div className="flex items-center gap-1 overflow-x-auto px-4 py-1 bg-surface-card border-b border-surface-border shrink-0 md:px-4">
         {([
-          { key: 'orders',    icon: Wrench,          label: 'Ordres de travail', short: 'OT',         desc: 'Créer & suivre les bons de prestation' },
+          { key: 'orders',    icon: Wrench,          label: 'Travaux',            short: 'Travaux',    desc: 'Créer & suivre les travaux des clients' },
           { key: 'rendezvous', icon: CalendarClock,  label: 'Rendez-vous',        short: 'RDV',        desc: 'Demandes des clients depuis l’app' },
           { key: 'catalog',  icon: Package2,         label: 'Catalogue',          short: 'Catalogue',  desc: 'Prestations types & tarifs' },
           { key: 'subjects', icon: History,          label: 'Historique',         short: 'Historique', desc: 'Par véhicule, appareil ou client' },

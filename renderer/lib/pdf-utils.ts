@@ -229,7 +229,7 @@ export async function generateServiceOrderPdf(
   // Infos OT
   const otRef = `OT-${String(order.order_number).padStart(4, '0')}`;
   const d = new Date(order.created_at);
-  line(9, `Ordre de service ${otRef}`, W / 2, 'center', true);
+  line(9, `Prestation ${otRef}`, W / 2, 'center', true);
   row('Date',   d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }));
   row('Statut', STATUS_LABELS[order.status] ?? order.status);
   if (order.client_name)  row('Client',  order.client_name);

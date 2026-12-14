@@ -53,7 +53,7 @@ type AssistantContext = {
 const WELCOME_BY_TYPE: Record<string, string> = {
   restaurant: "Bonjour ! Je peux analyser vos commandes, ventes du jour, menus et performance de votre restaurant.",
   retail: "Bonjour ! Je peux analyser vos ventes, niveaux de stock, produits et clients de votre commerce.",
-  service: "Bonjour ! Je peux analyser vos ordres de travail, réparations en cours, chiffre d'affaires et clients de votre atelier.",
+  service: "Bonjour ! Je peux analyser vos travaux et réparations en cours, chiffre d'affaires et clients de votre atelier.",
   hotel: "Bonjour ! Je peux analyser vos réservations, disponibilité des chambres et revenus de votre hôtel.",
   juridique: "Bonjour ! Je peux analyser vos dossiers, honoraires, clients et activité de votre cabinet.",
   education: "Bonjour ! Je peux analyser vos élèves, scolarités, classes et activité de votre établissement.",
@@ -82,9 +82,9 @@ const SUGGESTIONS_BY_TYPE: Record<string, string[]> = {
     "Donne-moi 5 actions prioritaires",
   ],
   service: [
-    "Ordres de travail en cours",
+    "Travaux en cours",
     "Encaissements du jour",
-    "Ordres en attente depuis plus de 3 jours",
+    "Travaux en attente depuis plus de 3 jours",
     "Chiffre d'affaires des 30 derniers jours",
   ],
   hotel: [

@@ -103,7 +103,7 @@ export function buildAppPosterHtml(o: AppPosterOptions): string {
       ];
 
   const trust = o.audience === 'service'
-    ? 'Application officielle ELM. Nous ne vous enverrons jamais de lien pour payer ou vous connecter : l’avancement de vos ordres arrive uniquement dans l’app.'
+    ? 'Application officielle ELM. Nous ne vous enverrons jamais de lien pour payer ou vous connecter : l’avancement de vos demandes arrive uniquement dans l’app.'
     : 'Application officielle ELM. Nous ne vous enverrons jamais de lien pour payer ou vous connecter.';
 
   const logo = o.logoUrl

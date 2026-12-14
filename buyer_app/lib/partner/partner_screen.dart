@@ -1414,7 +1414,7 @@ class _SubscriptionExpired extends StatelessWidget {
     final next = !isOwner
         ? 'Demandez au propriétaire de le renouveler pour continuer à gérer la boutique.'
         : _canLinkToBilling
-            ? 'Renouvelez-le pour continuer à gérer vos produits, commandes et ordres de travail.'
+            ? 'Renouvelez-le pour continuer à gérer vos produits, commandes et travaux.'
             : 'Renouvelez-le depuis votre espace ELM sur ordinateur, puis revenez ici.';
     return Center(
       child: SingleChildScrollView(

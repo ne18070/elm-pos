@@ -119,7 +119,8 @@ export function PayModal({ order, currency, onClose, onPaid }: {
       // 2. Enregistrer le paiement (atomique)
       const payResult = balanceAfterLoyalty === 0
         ? await payServiceOrder(order.id, loyaltyDiscount, 'loyalty', { userId: user?.id, userName: user?.full_name })
-        : await payServiceOrder(order.id, parsedAmount, method, { userId: user?.id, userName: user?.full_name });
+        // Le montant dû, pas le montant tendu : la monnaie rendue n'entre pas en caisse
+        : await payServiceOrder(order.id, balanceAfterLoyalty > 0 ? Math.min(parsedAmount, balanceAfterLoyalty) : parsedAmount, method, { userId: user?.id, userName: user?.full_name });
 
       if (hasDelay && delayNote.trim()) {
         await saveDelayNote(order.id, delayNote);
@@ -158,7 +159,7 @@ export function PayModal({ order, currency, onClose, onPaid }: {
                 <AlertTriangle className="w-4 h-4 text-status-warning shrink-0 mt-0.5" />
                 <p className="text-xs text-status-warning leading-relaxed">
                   <strong>Paiement en retard.</strong>{' '}
-                  Cet OT est terminé depuis{' '}
+                  Ce travail est terminé depuis{' '}
                   {paymentDelayDays === 1 ? 'hier' : `${paymentDelayDays} jours`}.
                 </p>
               </div>
@@ -192,7 +193,7 @@ export function PayModal({ order, currency, onClose, onPaid }: {
             {order.paid_amount > 0 && (
               <>
                 <div className="flex justify-between text-sm">
-                  <span className="text-content-secondary">Total OT</span>
+                  <span className="text-content-secondary">Total</span>
                   <span className="font-medium text-content-primary">{formatCurrency(order.total, currency)}</span>
                 </div>
                 <div className="flex justify-between text-sm">

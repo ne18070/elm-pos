@@ -26,7 +26,7 @@ const STATUS_NOTIF: Record<string, { title: string; body: (ref: string, biz: str
     body:  (ref, biz) => `${ref} est prêt ! Vous pouvez passer récupérer votre objet chez ${biz}.`,
   },
   annule: {
-    title: '❌ Ordre annulé',
+    title: '❌ Demande annulée',
     body:  (ref, biz) => `${ref} a été annulé par ${biz}. Contactez-les pour plus d'informations.`,
   },
   paye: {
@@ -43,7 +43,7 @@ const STATUS_NOTIF: Record<string, { title: string; body: (ref: string, biz: str
  * remis en attente plus tard ne redit jamais « enregistré ».
  */
 const CREATED_NOTIF = {
-  title: '📋 Ordre de travail enregistré',
+  title: '📋 Demande enregistrée',
   body:  (ref: string, biz: string) => `${biz} a enregistré ${ref}. Vous serez prévenu à chaque étape.`,
 };
 const CREATED_WINDOW_MS = 15 * 60 * 1000;

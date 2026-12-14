@@ -29,10 +29,10 @@ Ta tâche : générer UN message WhatsApp court, naturel et chaleureux en franç
 Variables disponibles à utiliser dans le message (utilise uniquement celles qui sont pertinentes) :
 - {prenom} → le prénom du client
 - {nom} → le nom complet du client
-- {reference} → le numéro de l'ordre de travail (ex: OT-0042)
+- {reference} → le numéro du travail (ex: OT-0042)
 - {service} → la prestation réalisée (ex: Vidange moteur)
 - {montant} → le montant total (ex: 25 000 FCFA)
-- {statut} → le statut de l'OT (ex: Terminé)
+- {statut} → le statut du travail (ex: Terminé)
 - {business} → le nom de l'établissement
 - {date} → la date du jour
 

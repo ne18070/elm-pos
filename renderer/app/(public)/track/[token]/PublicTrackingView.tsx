@@ -436,7 +436,7 @@ export default function PublicTrackingView() {
           <div className="p-6 bg-brand-600 text-white flex justify-between items-start">
             <div className="space-y-1">
               <p className="text-[10px] font-black uppercase tracking-[0.2em] opacity-70">
-                {type === 'dossier' ? 'Référence Dossier' : 'Ordre de Travail'}
+                {type === 'dossier' ? 'Référence Dossier' : 'Numéro de suivi'}
               </p>
               <h2 className="text-2xl font-black font-mono tracking-tight">
                 {type === 'dossier' ? dossier!.reference : `OT-${String(service!.order_number).padStart(4, '0')}`}
@@ -746,7 +746,7 @@ export default function PublicTrackingView() {
                 <div className="space-y-2">
                   <h4 className="text-2xl font-black text-content-primary">{statusInfo?.label}</h4>
                   <p className="text-content-secondary leading-relaxed max-w-sm mx-auto">
-                    {service!.status === 'attente'  && "Votre ordre de travail est en attente de prise en charge."}
+                    {service!.status === 'attente'  && "Votre demande est en attente de prise en charge."}
                     {service!.status === 'en_cours' && "Nous effectuons actuellement les travaux demandés."}
                     {service!.status === 'termine'  && "Les travaux sont terminés. Vous pouvez passer récupérer votre bien."}
                     {service!.status === 'paye'     && "Service terminé et facturé. Merci de votre confiance !"}

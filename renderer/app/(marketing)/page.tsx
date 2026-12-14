@@ -108,7 +108,7 @@ const SECTOR_CHOICES = [
       "Prestations et demandes de rendez-vous en ligne",
     ],
     shot: "/screenshots/34-atelier.webp",
-    alt: "Suivi des ordres de travail de l'atelier",
+    alt: "Suivi des travaux de l'atelier",
   },
   {
     id: "hotel",

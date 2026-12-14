@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
 
   const result = await sendFcm(device.fcm_token, {
     title: '✅ App liée',
-    body: `Vous recevrez ici l'avancement de vos ordres de travail chez ${business?.name || 'votre prestataire'}.`,
+    body: `Vous recevrez ici l'avancement de vos demandes chez ${business?.name || 'votre prestataire'}.`,
     // Pas de lien : le toucher ouvre simplement l'app
     url: '',
     tag: `link-${link.id}`,

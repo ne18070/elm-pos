@@ -70,11 +70,11 @@ const ACTION_CONFIG: Record<string, { label: string; Icon: React.ElementType; co
   'honoraire.added':               { label: 'Honoraire ajouté',       Icon: Receipt,         color: 'text-status-success' },
   'honoraire.paid':                { label: 'Honoraire encaissé',     Icon: CreditCard,      color: 'text-status-success' },
   // Ordres de travail (Prestations)
-  'service_order.created':         { label: 'OT créé',                Icon: Wrench,          color: 'text-status-success' },
-  'service_order.updated':         { label: 'OT modifié',             Icon: Pencil,          color: 'text-status-warning' },
-  'service_order.status_updated':  { label: 'Statut OT mis à jour',   Icon: RefreshCw,       color: 'text-content-brand' },
-  'service_order.paid':            { label: 'OT encaissé',            Icon: CreditCard,      color: 'text-status-success' },
-  'service_order.cancelled':       { label: 'OT annulé',              Icon: XCircle,         color: 'text-status-error' },
+  'service_order.created':         { label: 'Travail créé',            Icon: Wrench,          color: 'text-status-success' },
+  'service_order.updated':         { label: 'Travail modifié',         Icon: Pencil,          color: 'text-status-warning' },
+  'service_order.status_updated':  { label: 'Statut du travail modifié',Icon: RefreshCw,       color: 'text-content-brand' },
+  'service_order.paid':            { label: 'Travail encaissé',        Icon: CreditCard,      color: 'text-status-success' },
+  'service_order.cancelled':       { label: 'Travail annulé',          Icon: XCircle,         color: 'text-status-error' },
   // Voitures
   'voiture.created':               { label: 'Véhicule ajouté',        Icon: Car,             color: 'text-status-success' },
   'voiture.updated':               { label: 'Véhicule modifié',       Icon: Pencil,          color: 'text-status-warning' },
@@ -87,7 +87,7 @@ const ACTION_CONFIG: Record<string, { label: string; Icon: React.ElementType; co
 };
 
 const ENTITY_LABELS: Record<string, string> = {
-  service_order:    'OT / Prestation',
+  service_order:    'Travail / Prestation',
   order:            'Commande',
   product:          'Produit',
   stock:            'Stock',

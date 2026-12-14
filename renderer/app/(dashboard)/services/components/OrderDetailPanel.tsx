@@ -114,6 +114,10 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
   }, [order.id, order.client_phone, order.status]);
 
   const balance = order.total - order.paid_amount;
+  // À rendre si l'ordre est annulé (les points fidélité ne sont pas de l'argent)
+  const moneyReceived = order.payments
+    ? order.payments.filter((p) => p.method !== 'loyalty').reduce((s, p) => s + Number(p.amount), 0)
+    : order.paid_amount;
   const typeCfg = subjectTypeCfg(order.subject_type);
   const canEditOrder = can('edit_service_order');
   const canUpdateStatus = can('update_service_status');
@@ -210,7 +214,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
     if (!canShareOrder) { deny(); return; }
     if (!business) return;
     if (!order.assigned_to) {
-      notifError('Aucun technicien assigné à cet OT');
+      notifError('Aucun technicien assigné à ce travail');
       return;
     }
     const tech = staffList.find((s) => s.id === order.assigned_to);
@@ -229,10 +233,10 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
         : '';
       const message =
         `Bonjour ${tech.name},\n\n` +
-        `Vous avez des ordres de travail assignés chez ${business.name}.\n` +
+        `Vous avez des travaux assignés chez ${business.name}.\n` +
         `Lien sécurisé technicien : ${url}\n\n` +
-        `OT concerné : ${orderRef}${subject}\n\n` +
-        `Depuis ce lien, vous pouvez voir votre liste d'OT et mettre à jour l'avancement.`;
+        `Travail concerné : ${orderRef}${subject}\n\n` +
+        `Depuis ce lien, vous pouvez voir vos travaux et mettre à jour l'avancement.`;
       triggerWhatsAppShare(tech.phone, message);
       success('Message WhatsApp préparé pour le technicien');
     } catch (e: any) {
@@ -653,18 +657,18 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
                 )}
                 {canUpdateStatus && order.status === 'en_cours' && (
                   <>
-                    <button onClick={() => setShowConfirm({ status: 'pause', title: 'Mettre en pause', msg: 'Voulez-vous mettre cet ordre de travail en pause ?' })} disabled={busy}
+                    <button onClick={() => setShowConfirm({ status: 'pause', title: 'Mettre en pause', msg: 'Voulez-vous mettre ce travail en pause ?' })} disabled={busy}
                       className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-status-orange/30 text-status-orange text-sm font-semibold hover:bg-badge-orange disabled:opacity-40">
                       Mettre en pause
                     </button>
-                    <button onClick={() => setShowConfirm({ status: 'termine', title: 'Terminer l\'OT', msg: 'Voulez-vous marquer cette prestation comme terminée ?' })} disabled={busy}
+                    <button onClick={() => setShowConfirm({ status: 'termine', title: 'Terminer le travail', msg: 'Voulez-vous marquer cette prestation comme terminée ?' })} disabled={busy}
                       className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-status-success hover:opacity-90 text-white text-sm font-semibold disabled:opacity-40">
                       <CheckCircle2 className="w-4 h-4" />Terminer
                     </button>
                   </>
                 )}
                 {canUpdateStatus && order.status === 'termine' && (
-                  <button onClick={() => setShowConfirm({ status: 'en_cours', title: 'Reprendre le travail', msg: 'Voulez-vous ré-ouvrir cet ordre de travail et repasser en cours ?' })} disabled={busy}
+                  <button onClick={() => setShowConfirm({ status: 'en_cours', title: 'Reprendre le travail', msg: 'Voulez-vous ré-ouvrir ce travail et le repasser en cours ?' })} disabled={busy}
                     className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl border border-surface-border text-content-secondary text-sm font-semibold hover:bg-surface-hover disabled:opacity-40">
                     <Wrench className="w-4 h-4" />Reprendre
                   </button>
@@ -782,8 +786,8 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
 
       {showCancelConfirm && (
         <ConfirmModal
-          title="Annuler l'ordre de travail"
-          message="Êtes-vous sûr de vouloir annuler cet ordre de travail ? Cette action est irréversible."
+          title="Annuler ce travail"
+          message={`${moneyReceived > 0 ? `Rendez au client les ${formatCurrency(moneyReceived, currency)} déjà versés : la caisse les compte comme rendus. ` : ''}Êtes-vous sûr de vouloir annuler ce travail ? Cette action est irréversible.`}
           confirmLabel="Oui, annuler"
           cancelLabel="Non, garder"
           type="danger"

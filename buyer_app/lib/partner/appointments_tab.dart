@@ -63,7 +63,7 @@ class _PartnerWorkshopTabState extends State<PartnerWorkshopTab> {
             child: SegmentedButton<bool>(
               showSelectedIcon: false,
               segments: [
-                const ButtonSegment(value: false, label: Text('Ordres de travail')),
+                const ButtonSegment(value: false, label: Text('Travaux')),
                 ButtonSegment(
                   value: true,
                   label: Row(

@@ -187,7 +187,7 @@ export default function TechnicianServiceWorkspace() {
           }
           if (payload.eventType === 'INSERT' && soundEnabledRef.current) {
             playStatusChime('attente');
-            showNotice('Nouvel OT assigné');
+            showNotice('Nouveau travail assigné');
           }
         },
       )
@@ -215,9 +215,9 @@ export default function TechnicianServiceWorkspace() {
     try {
       await updateTechnicianServiceOrderStatus(tokenValue, order.id, status);
       showNotice(
-        status === 'en_cours' ? 'OT démarré' :
-        status === 'pause'    ? 'OT mis en pause' :
-                                'OT marqué comme terminé',
+        status === 'en_cours' ? 'Travail démarré' :
+        status === 'pause'    ? 'Travail mis en pause' :
+                                'Travail marqué comme terminé',
       );
       await load();
       void notifyServiceOrderClient(order.id, tokenValue);
@@ -235,7 +235,7 @@ export default function TechnicianServiceWorkspace() {
       <div className="min-h-screen bg-surface flex items-center justify-center p-6">
         <div className="text-center space-y-3">
           <Loader2 className="w-10 h-10 animate-spin mx-auto text-content-brand" />
-          <p className="text-sm text-content-secondary">Chargement de vos OT...</p>
+          <p className="text-sm text-content-secondary">Chargement de vos travaux...</p>
         </div>
       </div>
     );
@@ -265,7 +265,7 @@ export default function TechnicianServiceWorkspace() {
         <div>
           <p className="text-sm font-bold text-content-primary">{data?.technician.name}</p>
           <p className="text-xs text-content-secondary">
-            {data?.orders.length ?? 0} ordre{(data?.orders.length ?? 0) !== 1 ? 's' : ''} assigné{(data?.orders.length ?? 0) !== 1 ? 's' : ''}
+            {data?.orders.length ?? 0} {(data?.orders.length ?? 0) > 1 ? 'travaux assignés' : 'travail assigné'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -296,7 +296,7 @@ export default function TechnicianServiceWorkspace() {
         {data?.orders.length === 0 && (
           <div className="p-10 text-center space-y-3">
             <Wrench className="w-10 h-10 mx-auto opacity-30 text-content-secondary" />
-            <p className="text-sm text-content-secondary">Aucun OT assigné</p>
+            <p className="text-sm text-content-secondary">Aucun travail assigné</p>
           </div>
         )}
         {data?.orders.map((order) => {
@@ -352,7 +352,7 @@ export default function TechnicianServiceWorkspace() {
             </button>
             <div className="min-w-0 flex-1">
               <p className="font-mono text-xs font-bold text-content-brand">{orderRef(selected.order_number)}</p>
-              <h2 className="text-base font-bold truncate">{selected.subject_ref || 'Ordre de travail'}</h2>
+              <h2 className="text-base font-bold truncate">{selected.subject_ref || 'Travail'}</h2>
             </div>
             <span className={cn('shrink-0 rounded-full border px-3 py-1 text-xs font-bold', STATUS_STYLE[selected.status])}>
               {STATUS_LABEL[selected.status] ?? selected.status}
@@ -473,7 +473,7 @@ export default function TechnicianServiceWorkspace() {
                   onClick={() => setShowConfirm({
                     order: selected, status: 'pause',
                     title: 'Mettre en pause',
-                    msg: 'Voulez-vous mettre cet OT en pause ?',
+                    msg: 'Voulez-vous mettre ce travail en pause ?',
                   })}
                   disabled={busy}
                   className="flex-1 h-12 rounded-xl border border-status-orange/30 bg-badge-orange text-status-orange font-bold flex items-center justify-center gap-2 hover:opacity-80 disabled:opacity-50"
@@ -484,8 +484,8 @@ export default function TechnicianServiceWorkspace() {
                 <button
                   onClick={() => setShowConfirm({
                     order: selected, status: 'termine',
-                    title: 'Terminer l\'OT',
-                    msg: 'Voulez-vous marquer cet OT comme terminé ?',
+                    title: 'Terminer le travail',
+                    msg: 'Voulez-vous marquer ce travail comme terminé ?',
                   })}
                   disabled={busy}
                   className="flex-1 h-12 rounded-xl bg-status-success text-white font-bold flex items-center justify-center gap-2 hover:opacity-90 disabled:opacity-50"
@@ -505,8 +505,8 @@ export default function TechnicianServiceWorkspace() {
                 <button
                   onClick={() => setShowConfirm({
                     order: selected, status: 'en_cours',
-                    title: 'Ré-ouvrir l\'OT',
-                    msg: 'Voulez-vous ré-ouvrir cet OT ?',
+                    title: 'Ré-ouvrir le travail',
+                    msg: 'Voulez-vous ré-ouvrir ce travail ?',
                   })}
                   disabled={busy}
                   className="w-full h-11 rounded-xl border border-surface-border text-content-secondary font-semibold flex items-center justify-center gap-2 hover:bg-surface-hover disabled:opacity-50"
@@ -528,7 +528,7 @@ export default function TechnicianServiceWorkspace() {
       ) : (
         <div className="flex-1 flex flex-col items-center justify-center p-10 text-content-secondary">
           <Wrench className="w-12 h-12 opacity-20 mb-4" />
-          <p className="text-sm">Sélectionnez un OT dans la liste</p>
+          <p className="text-sm">Sélectionnez un travail dans la liste</p>
         </div>
       )}
     </section>

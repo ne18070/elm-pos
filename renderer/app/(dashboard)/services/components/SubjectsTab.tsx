@@ -576,7 +576,7 @@ export function SubjectsTab({ businessId, currency }: { businessId: string; curr
                       <>
                         <th className="px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wider text-content-muted">Type</th>
                         <th className="px-3 py-2.5 text-left text-[10px] font-bold uppercase tracking-wider text-content-muted">Référence</th>
-                        <SortTh label="OT"       sortKey="visits"      current={sortKey} dir={sortDir} onSort={handleSort} />
+                        <SortTh label="Travaux"  sortKey="visits"      current={sortKey} dir={sortDir} onSort={handleSort} />
                         <SortTh label="CA Total" sortKey="total_spent" current={sortKey} dir={sortDir} onSort={handleSort} />
                         <SortTh label="Dernière intervention" sortKey="lastDate" current={sortKey} dir={sortDir} onSort={handleSort} />
                       </>
