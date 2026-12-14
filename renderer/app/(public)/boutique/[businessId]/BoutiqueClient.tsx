@@ -7,12 +7,16 @@ import {
   Search, MapPin, Phone, Loader2, AlertCircle,
   ChevronLeft, Store, Truck, CreditCard, Banknote,
   MessageCircle, Check, LayoutGrid, List, ArrowUpDown,
-  SlidersHorizontal, Eye, EyeOff,
+  SlidersHorizontal, Eye, EyeOff, Navigation,
 } from 'lucide-react';
 import {
   getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, boutiqueDeliveryFee,
+  deliveryDistance, deliveryZoneFor, hasDeliveryZones, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
+import { shopDirectionsUrl } from '@/lib/shop-location';
+import { readCurrentPosition } from '@/lib/current-position';
+import { distanceLabel } from '@/lib/order-delivery';
 import { formatCurrency } from '@/lib/utils';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
 import { PRODUCT_PARAM, boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
@@ -369,6 +373,9 @@ export default function BoutiquePage() {
   const [customerPhone,   setCustomerPhone]   = useState('');
   const [deliveryType,    setDeliveryType]    = useState<DeliveryType>('pickup');
   const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [location, setLocation] = useState<DeliveryLocation | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [paymentMethod,   setPaymentMethod]   = useState<PaymentMethod>('cash');
   const [notes,           setNotes]           = useState('');
   const [submitting,      setSubmitting]      = useState(false);
@@ -449,7 +456,11 @@ export default function BoutiquePage() {
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
   // null : frais non indiqués par la boutique (ou retrait)
-  const deliveryFee = info && deliveryType === 'delivery' ? boutiqueDeliveryFee(info, cartTotal) : null;
+  const deliveryFee = info && deliveryType === 'delivery' ? boutiqueDeliveryFee(info, cartTotal, location) : null;
+  // Frais selon la distance (migration 216) : la position de livraison les détermine
+  const byDistance  = !!info && deliveryType === 'delivery' && hasDeliveryZones(info);
+  const distance    = info && byDistance ? deliveryDistance(info, location) : null;
+  const inZone      = !!info && byDistance && !!deliveryZoneFor(info, location);
   const orderTotal  = cartTotal + (deliveryFee ?? 0);
 
   const addToCart = useCallback((product: BoutiqueProduct, variant?: BoutiqueVariant) => {
@@ -479,6 +490,22 @@ export default function BoutiquePage() {
     return cart.find((i) => i.key === cartKey(productId, variantId))?.quantity ?? 0;
   }
 
+  /** Position de l'appareil = lieu de livraison ; trop vague, elle fausserait les frais */
+  async function locate() {
+    setLocating(true);
+    setLocationError(null);
+    const position = await readCurrentPosition();
+    setLocating(false);
+    if (!position) {
+      setLocationError('Position introuvable. Activez la localisation et autorisez-la pour ce site, puis réessayez.');
+    } else if (position.accuracy > 500) {
+      setLocationError('Position trop imprécise pour calculer vos frais. Réessayez depuis un téléphone, GPS activé.');
+    } else {
+      // 6 décimales, comme le point enregistré : la distance doit être celle du serveur
+      setLocation({ latitude: Number(position.latitude.toFixed(6)), longitude: Number(position.longitude.toFixed(6)) });
+    }
+  }
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (!info || cart.length === 0) return;
@@ -493,6 +520,7 @@ export default function BoutiquePage() {
         delivery_type:    deliveryType,
         payment_method:   paymentMethod,
         delivery_fee:     deliveryType === 'delivery' ? (deliveryFee ?? 0) : undefined,
+        delivery_location: byDistance && location ? location : undefined,
         items:            cart.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, name: i.name, price: i.price, quantity: i.quantity })),
         notes:            notes.trim() || undefined,
       });
@@ -565,6 +593,11 @@ export default function BoutiquePage() {
                   <p className="text-xs text-content-muted truncate flex items-center gap-1">
                     <MapPin className="w-3 h-3 shrink-0" />{info.address}
                   </p>
+                )}
+                {shopDirectionsUrl(info) && (
+                  <a href={shopDirectionsUrl(info)!} target="_blank" rel="noreferrer" className="text-xs text-content-brand font-semibold flex items-center gap-1 hover:underline shrink-0">
+                    <Navigation className="w-3 h-3 shrink-0" />M&apos;y rendre
+                  </a>
                 )}
                 {info.phone && (
                   <a href={`tel:${info.phone}`} className="text-xs text-content-muted flex items-center gap-1 hover:text-brand-500 transition-colors shrink-0">
@@ -1079,6 +1112,38 @@ export default function BoutiquePage() {
                       className="w-full px-4 py-3 bg-surface-input border border-surface-border rounded-xl text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-brand-500" />
                   </div>
                 )}
+                {byDistance && (
+                  <div className="rounded-xl border border-surface-border p-3 space-y-2">
+                    <p className="text-sm font-medium text-content-primary">Frais selon la distance</p>
+                    <p className="text-xs text-content-muted">
+                      Jusqu&apos;à {info.delivery_zones!.map((z) => `${String(z.km).replace('.', ',')} km : ${z.fee > 0 ? formatCurrency(z.fee, info.currency) : 'gratuit'}`).join(' · ')}
+                    </p>
+                    {location ? (
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="text-content-secondary">
+                          Livraison {distanceLabel(distance ?? 0)} de la boutique{inZone ? '' : ', au-delà de ces distances'}
+                        </span>
+                        <button type="button" onClick={() => setLocation(null)}
+                          className="min-h-[44px] px-2 shrink-0 text-xs font-medium text-content-brand hover:underline">
+                          Retirer
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <button type="button" onClick={locate} disabled={locating}
+                          className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-surface-border text-sm font-medium text-content-primary hover:bg-surface-hover disabled:opacity-60">
+                          {locating ? <Loader2 className="w-4 h-4 animate-spin" /> : <MapPin className="w-4 h-4" />}
+                          Je suis à l&apos;adresse de livraison
+                        </button>
+                        <p className="text-xs text-content-muted">
+                          Utilise votre position actuelle. Vous êtes ailleurs ? Laissez vide, ou commandez dans
+                          l&apos;application ELM Boutique pour choisir le point sur la carte.
+                        </p>
+                      </>
+                    )}
+                    {locationError && <p className="text-xs text-status-error" role="alert">{locationError}</p>}
+                  </div>
+                )}
               </section>
 
               <section className="space-y-3">
@@ -1127,7 +1192,7 @@ export default function BoutiquePage() {
                         {deliveryFee == null ? 'À voir avec la boutique' : deliveryFee === 0 ? 'Gratuite' : formatCurrency(deliveryFee, info.currency)}
                       </span>
                     </div>
-                    {info.delivery_free_from != null && deliveryFee !== 0 && (
+                    {info.delivery_free_from != null && deliveryFee !== 0 && (!byDistance || inZone) && (
                       <p className="text-xs text-content-muted mt-0.5">
                         Plus que {formatCurrency(Number(info.delivery_free_from) - cartTotal, info.currency)} d&apos;achats pour la livraison gratuite.
                       </p>

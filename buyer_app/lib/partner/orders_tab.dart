@@ -741,6 +741,20 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ],
               ),
             ],
+            if (order.handoverPlaceLabel != null) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(Icons.place_outlined, size: 20, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(order.handoverPlaceLabel!)),
+                  TextButton(
+                    onPressed: () => openExternal(context, Uri.parse(order.handoverLocation!.mapsLink)),
+                    child: const Text('Voir'),
+                  ),
+                ],
+              ),
+            ],
             if ((order.notes ?? '').trim().isNotEmpty) ...[
               const SizedBox(height: 14),
               Card(

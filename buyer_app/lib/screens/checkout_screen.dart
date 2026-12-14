@@ -8,6 +8,7 @@ import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/delivery_point.dart';
+import '../models/delivery_pricing.dart';
 import '../models/my_order.dart';
 import '../partner/partner_session.dart';
 import '../services/crash_reporting.dart';
@@ -64,7 +65,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   /// Frais ajoutés au total ; null = retrait, ou frais non indiqués par la boutique
   double? get _deliveryFee =>
-      _delivery == DeliveryType.delivery ? _info.deliveryFeeFor(widget.cart.total) : null;
+      _delivery == DeliveryType.delivery ? _info.deliveryPricing.feeFor(widget.cart.total, _point) : null;
 
   double get _total => widget.cart.total + (_deliveryFee ?? 0);
 
@@ -451,6 +452,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   currency: currency,
                   isDelivery: _delivery == DeliveryType.delivery,
                   deliveryFee: _deliveryFee,
+                  awaitingLocation: _info.deliveryPricing.byDistance && _point == null,
                 ),
                 const SizedBox(height: 24),
                 const SectionTitle('Vos coordonnées'),
@@ -518,7 +520,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
                 if (_delivery == DeliveryType.delivery) ...[
                   const SizedBox(height: 12),
-                  DeliveryFeeNotice(info: _info, subtotal: widget.cart.total),
+                  DeliveryFeeNotice(info: _info, subtotal: widget.cart.total, point: _point),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _address,
@@ -537,6 +539,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   _LocationField(
                     point: _point,
                     fromLastOrder: _savedPointAddress != null,
+                    setsFee: _info.deliveryPricing.byDistance,
                     onPick: _submitting ? null : _pickLocation,
                     onRemove: _submitting
                         ? null
@@ -648,12 +651,16 @@ class _LocationField extends StatelessWidget {
     required this.onPick,
     required this.onRemove,
     this.fromLastOrder = false,
+    this.setsFee = false,
   });
 
   final DeliveryPoint? point;
 
   /// Point repris de la dernière commande (retiré si l'adresse change)
   final bool fromLastOrder;
+
+  /// Les frais dépendent de la distance (migration 216)
+  final bool setsFee;
   final VoidCallback? onPick;
   final VoidCallback? onRemove;
 
@@ -673,7 +680,9 @@ class _LocationField extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Recommandé : le livreur arrive directement à votre porte.',
+            setsFee
+                ? 'Pour connaître vos frais de livraison et guider le livreur.'
+                : 'Recommandé : le livreur arrive directement à votre porte.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
@@ -797,18 +806,38 @@ class _ChoiceTile extends StatelessWidget {
 /// Frais de livraison annoncés dès que le client choisit « Livraison », avec ce
 /// qu'il lui manque pour la livraison gratuite.
 class DeliveryFeeNotice extends StatelessWidget {
-  const DeliveryFeeNotice({super.key, required this.info, required this.subtotal});
+  const DeliveryFeeNotice({super.key, required this.info, required this.subtotal, this.point});
 
   final BoutiqueInfo info;
   final double subtotal;
+
+  /// Position de livraison choisie : le tarif peut en dépendre (migration 216)
+  final DeliveryPoint? point;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fee = info.deliveryFeeFor(subtotal);
-    final freeFrom = info.deliveryFreeFrom;
-    final missing = freeFrom == null || fee == 0 ? null : freeFrom - subtotal;
+    final pricing = info.deliveryPricing;
+    final fee = pricing.feeFor(subtotal, point);
+    final freeFrom = pricing.freeFrom;
+    final distance = pricing.byDistance ? pricing.distanceTo(point) : null;
+    final tooFar = distance != null && pricing.zoneFor(point) == null;
+    // Livraison gratuite promise seulement là où elle s'applique
+    final eligible = !pricing.byDistance || (distance != null && !tooFar);
+    final missing = freeFrom == null || fee == 0 || !eligible ? null : freeFrom - subtotal;
+    final details = [
+      if (pricing.byDistance && distance == null) ...[
+        if (fee != null) 'Indiquez votre position sur la carte : le tarif dépend de la distance.',
+        pricing.zonesLabel(info.currency),
+      ],
+      if (distance != null)
+        tooFar
+            ? 'Livraison ${distanceLabel(distance)} de la boutique, au-delà de ${kmLabel(pricing.zones.last.km)}.'
+            : 'Livraison ${distanceLabel(distance)} de la boutique.',
+      if (missing != null && missing > 0)
+        'Plus que ${formatCurrency(missing, info.currency)} d’achats pour la livraison gratuite.',
+    ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -820,17 +849,17 @@ class DeliveryFeeNotice extends StatelessWidget {
             children: [
               Text(
                 switch (fee) {
+                  null when pricing.byDistance && distance == null =>
+                    'Frais selon la distance : indiquez votre position sur la carte.',
+                  null when tooFar => 'Frais de livraison : à voir avec la boutique.',
                   null => 'Frais de livraison non indiqués : à voir avec la boutique.',
                   <= 0 => 'Livraison gratuite',
                   final f => 'Frais de livraison : ${formatCurrency(f, info.currency)}',
                 },
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              if (missing != null && missing > 0)
-                Text(
-                  'Plus que ${formatCurrency(missing, info.currency)} d’achats pour la livraison gratuite.',
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
+              for (final line in details)
+                Text(line, style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
             ],
           ),
         ),
@@ -845,6 +874,7 @@ class _CartSummary extends StatelessWidget {
     required this.currency,
     required this.isDelivery,
     required this.deliveryFee,
+    this.awaitingLocation = false,
   });
 
   final Cart cart;
@@ -853,6 +883,9 @@ class _CartSummary extends StatelessWidget {
 
   /// null : pas indiqués par la boutique
   final double? deliveryFee;
+
+  /// Frais selon la distance, position pas encore indiquée
+  final bool awaitingLocation;
 
   @override
   Widget build(BuildContext context) {
@@ -903,7 +936,7 @@ class _CartSummary extends StatelessWidget {
                     const Text('Livraison'),
                     const Spacer(),
                     Text(switch (deliveryFee) {
-                      null => 'À voir avec la boutique',
+                      null => awaitingLocation ? 'Selon la distance' : 'À voir avec la boutique',
                       <= 0 => 'Gratuite',
                       final fee => formatCurrency(fee, currency),
                     }),

@@ -214,6 +214,9 @@ export interface Order {
    *  handover_note), ou code jamais demandé. null : pas livrée, ou sans code. */
   handover_check?: 'code' | 'no_code' | 'unchecked' | null;
   handover_note?: string | null;
+  /** Où était le livreur à « Livrée » (migration 215) et distance au point du client */
+  handover_location?: { latitude: number; longitude: number; accuracy?: number } | null;
+  handover_distance_m?: number | null;
   delivery_type?: 'pickup' | 'delivery' | null;
   delivery_address?: string | null;
   delivery_location?: { latitude: number; longitude: number; name?: string; address?: string } | null;

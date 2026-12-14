@@ -1025,6 +1025,9 @@ export type Database = {
           phone2: string | null
           delivery_fee: number | null
           delivery_free_from: number | null
+          delivery_zones: Json | null
+          latitude: number | null
+          longitude: number | null
           public_slug: string
           receipt_footer: string | null
           rib: string | null
@@ -1060,6 +1063,9 @@ export type Database = {
           phone2?: string | null
           delivery_fee?: number | null
           delivery_free_from?: number | null
+          delivery_zones?: Json | null
+          latitude?: number | null
+          longitude?: number | null
           public_slug: string
           receipt_footer?: string | null
           rib?: string | null
@@ -1095,6 +1101,9 @@ export type Database = {
           phone2?: string | null
           delivery_fee?: number | null
           delivery_free_from?: number | null
+          delivery_zones?: Json | null
+          latitude?: number | null
+          longitude?: number | null
           public_slug?: string
           receipt_footer?: string | null
           rib?: string | null
@@ -3700,6 +3709,8 @@ export type Database = {
           delivery_fee: number
           handover_check: string | null
           handover_note: string | null
+          handover_location: Json | null
+          handover_distance_m: number | null
           delivered_at: string | null
           delivered_by: string | null
           delivery_address: string | null
@@ -3745,6 +3756,8 @@ export type Database = {
           delivery_fee?: number
           handover_check?: string | null
           handover_note?: string | null
+          handover_location?: Json | null
+          handover_distance_m?: number | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -3790,6 +3803,8 @@ export type Database = {
           delivery_fee?: number
           handover_check?: string | null
           handover_note?: string | null
+          handover_location?: Json | null
+          handover_distance_m?: number | null
           delivered_at?: string | null
           delivered_by?: string | null
           delivery_address?: string | null
@@ -8044,12 +8059,15 @@ export type Database = {
       list_directory_businesses: {
         Args: {
           p_kind?: string
+          p_lat?: number
           p_limit?: number
+          p_lng?: number
           p_offset?: number
           p_search?: string
         }
         Returns: {
           address: string
+          distance_m: number
           has_products: boolean
           has_services: boolean
           id: string
@@ -8158,6 +8176,10 @@ export type Database = {
       complete_order_payment: {
         Args: { p_amount: number; p_method: string; p_order_id: string }
         Returns: undefined
+      }
+      record_handover_location: {
+        Args: { p_accuracy_m?: number; p_latitude: number; p_longitude: number; p_order_id: string }
+        Returns: boolean
       }
       confirm_order_handover: {
         Args: { p_code?: string; p_no_code_reason?: string; p_order_id: string }

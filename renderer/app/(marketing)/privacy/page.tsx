@@ -83,6 +83,15 @@ export default function PrivacyPage() {
                 heure de connexion, type d&apos;appareil, journaux d&apos;activité (actions critiques).
               </li>
               <li>
+                <span className="text-content-primary font-medium">Position :</span> seulement si vous l&apos;autorisez et pendant l&apos;utilisation. « Près de moi »
+                envoie une position arrondie à environ 100 m pour trier les boutiques, sans l&apos;enregistrer. Le
+                point de livraison que vous indiquez est gardé avec votre commande et transmis à la
+                boutique et au livreur. La position qu&apos;une boutique place sur la carte est publique. Un livreur
+                peut choisir d&apos;enregistrer sa position au moment où il marque une commande livrée, jamais pendant
+                le trajet : elle est gardée avec la commande, visible de la boutique et d&apos;ELM, comme preuve de
+                livraison.
+              </li>
+              <li>
                 <span className="text-content-primary font-medium">Rapports de plantage (application mobile ELM
                 Boutique) :</span> modèle et système du téléphone, version de l&apos;application et trace technique
                 de l&apos;erreur — sans nom, numéro de téléphone ni contenu de commande.

@@ -16,6 +16,7 @@ import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
 import 'checkout_screen.dart';
 import '../widgets/review_widgets.dart';
+import '../widgets/shop_location.dart';
 
 enum _SortKey {
   standard('Par défaut'),
@@ -859,15 +860,24 @@ class _ShopHeader extends StatelessWidget {
             details: [
               if ((info.address ?? '').isNotEmpty) info.address!,
               productCount == 1 ? '1 produit' : '$productCount produits',
-              if (deliveryFeeLabel(info.deliveryFee, info.deliveryFreeFrom, info.currency) case final label?) label,
+              if (info.deliveryPricing.label(info.currency) case final label?) label,
             ],
           ),
-          if (hasPhone) ...[
+          if (hasPhone || info.location != null) ...[
             const SizedBox(height: 14),
-            OutlinedButton.icon(
-              onPressed: () => callShop(context, info.phone, info.phone2),
-              icon: const Icon(Icons.call_outlined, size: 18),
-              label: const Text('Appeler la boutique'),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                if (hasPhone)
+                  OutlinedButton.icon(
+                    onPressed: () => callShop(context, info.phone, info.phone2),
+                    icon: const Icon(Icons.call_outlined, size: 18),
+                    label: const Text('Appeler la boutique'),
+                  ),
+                if (info.location != null)
+                  ShopLocationButton(name: info.name, point: info.location!, address: info.address),
+              ],
             ),
           ],
         ],

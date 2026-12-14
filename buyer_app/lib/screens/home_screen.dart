@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
+import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
@@ -14,6 +15,7 @@ import '../widgets/common.dart';
 import '../widgets/client_drawer.dart';
 import '../widgets/contact_sheet.dart';
 import '../widgets/moderation.dart';
+import '../services/location_service.dart';
 import '../services/push_service.dart';
 import 'notifications_screen.dart';
 import '../services/update_service.dart';
@@ -63,6 +65,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   /// Boutiques bloquées sur ce téléphone : masquées de l'annuaire et des récents
   Set<String> _blockedIds = {};
 
+  /// « Près de moi » : position approximative qui trie l'annuaire ; null = éteint
+  DeliveryPoint? _near;
+  bool _locating = false;
+
   /// Liens https://www.elm-app.click/boutique|services/… (QR codes, WhatsApp) :
   /// le flux émet aussi le lien qui a lancé l'app.
   StreamSubscription<Uri>? _linkSubscription;
@@ -72,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     super.initState();
     _loadRecents();
     _loadBlocked();
+    _restoreNear();
     sendPendingBlockReports(widget.repository, widget.store);
     _linkSubscription = AppLinks().uriLinkStream.listen(_handleIncomingLink);
     // Toucher d'une notification de suivi → écran de suivi
@@ -106,6 +113,56 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         _recents = recents;
         _favorites = favorites;
       });
+    }
+  }
+
+  /// Choix gardé d'une ouverture à l'autre, seulement si la position se lit sans
+  /// rien demander : jamais de demande d'autorisation au lancement
+  Future<void> _restoreNear() async {
+    if (!await widget.store.nearMe()) return;
+    await _refreshNear();
+  }
+
+  Future<void> _refreshNear() async {
+    try {
+      if (!await LocationService.isReady()) return;
+      final point = await LocationService.nearbyPosition();
+      // Éteint pendant la mesure : ne pas le rallumer
+      if (mounted && await widget.store.nearMe() && mounted) setState(() => _near = point);
+    } catch (_) {
+      // Annuaire habituel, ou dernière position de cette ouverture
+    }
+  }
+
+  Future<void> _toggleNear() async {
+    if (_locating) return;
+    if (_near != null) {
+      setState(() => _near = null);
+      await widget.store.setNearMe(false);
+      return;
+    }
+    setState(() => _locating = true);
+    try {
+      final point = await LocationService.nearbyPosition();
+      await widget.store.setNearMe(true);
+      if (mounted) setState(() => _near = point);
+    } on LocationProblem catch (problem) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(problem.message),
+          action: problem.settings == LocationSettingsTarget.none
+              ? null
+              : SnackBarAction(
+                  label: 'Réglages',
+                  onPressed: () => LocationService.openSettings(problem.settings),
+                ),
+        ));
+    } catch (_) {
+      if (mounted) _showMessage('Position introuvable pour le moment. Réessayez.');
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
   }
 
@@ -423,7 +480,13 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           recents: _query.isEmpty ? _visibleRecents : const [],
                           favorites: _query.isEmpty ? _visibleFavorites : const [],
                           onUnfavorite: _unfavorite,
-                          onRefreshRecents: _loadRecents,
+                          near: _near,
+                          locating: _locating,
+                          onToggleNear: _toggleNear,
+                          onRefreshRecents: () async {
+                            await _loadRecents();
+                            if (_near != null) await _refreshNear();
+                          },
                           onOpenRecent: (visit) => _open(visit.id, visit.kind),
                           onForgetRecent: _forget,
                           onOpenEntry: _openEntry,
@@ -455,6 +518,9 @@ class _DirectoryPage extends StatefulWidget {
     required this.recents,
     required this.favorites,
     required this.onUnfavorite,
+    required this.near,
+    required this.locating,
+    required this.onToggleNear,
     required this.onRefreshRecents,
     required this.onOpenRecent,
     required this.onForgetRecent,
@@ -473,6 +539,11 @@ class _DirectoryPage extends StatefulWidget {
   final List<RecentBoutique> recents;
   final List<RecentBoutique> favorites;
   final ValueChanged<RecentBoutique> onUnfavorite;
+
+  /// « Près de moi » : les plus proches de ce point d'abord
+  final DeliveryPoint? near;
+  final bool locating;
+  final VoidCallback onToggleNear;
   final Future<void> Function() onRefreshRecents;
   final ValueChanged<RecentBoutique> onOpenRecent;
   final ValueChanged<RecentBoutique> onForgetRecent;
@@ -498,6 +569,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
 
   /// Recherche des résultats affichés (ou en cours de chargement)
   String? _loadedQuery;
+  DeliveryPoint? _loadedNear;
 
   @override
   bool get wantKeepAlive => true;
@@ -512,15 +584,25 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
   void didUpdateWidget(covariant _DirectoryPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     // Onglet affiché dont la recherche a changé (frappe ici, ou faite sur un autre onglet)
-    if (widget.active && widget.query != _loadedQuery) _reload();
+    if (widget.active && (widget.query != _loadedQuery || widget.near != _loadedNear)) _reload();
   }
 
   List<DirectoryEntry> get _visibleEntries =>
       _entries.where((e) => !widget.blockedIds.contains(e.id)).toList();
 
+  /// « Près de moi » sans aucune distance : le dire, plutôt qu'une liste qui semble triée.
+  /// Les boutiques situées viennent en premier : la première suffit.
+  bool get _noneLocated =>
+      widget.near != null &&
+      !_loading &&
+      _offlineSince == null &&
+      _entries.isNotEmpty &&
+      _entries.first.distanceMeters == null;
+
   Future<void> _reload() async {
     final id = ++_requestId;
     _loadedQuery = widget.query;
+    final near = _loadedNear = widget.near;
     final browsing = widget.query.trim().isEmpty;
     setState(() {
       _loading = true;
@@ -538,12 +620,13 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
           _entries = cached.value;
           _cachedAt = cached.savedAt;
           _hasMore = false; // pas de page suivante tant que le réseau n'a pas répondu
-          _loading = false;
+          // « Près de moi » : la liste gardée n'est pas triée, elle ne sert que sans réseau
+          _loading = near != null;
         });
       }
     }
     try {
-      final page = await widget.repository.directory(search: widget.query, kind: widget.kind);
+      final page = await widget.repository.directory(search: widget.query, kind: widget.kind, near: near);
       if (id != _requestId || !mounted) return;
       setState(() {
         _entries = page;
@@ -571,6 +654,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
         search: widget.query,
         kind: widget.kind,
         offset: _entries.length,
+        near: _loadedNear,
       );
       if (id != _requestId || !mounted) return;
       setState(() {
@@ -629,8 +713,37 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
               sliver: SliverToBoxAdapter(
-                child: SectionTitle(
-                  widget.query.isEmpty ? 'Toutes les boutiques' : 'Résultats pour « ${widget.query} »',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SectionTitle(
+                      widget.query.isNotEmpty
+                          ? 'Résultats pour « ${widget.query} »'
+                          : widget.near != null
+                              ? 'Près de vous'
+                              : 'Toutes les boutiques',
+                      trailing: FilterChip(
+                        avatar: widget.locating
+                            ? const CircularProgressIndicator(strokeWidth: 2)
+                            : const Icon(Icons.near_me_outlined),
+                        showCheckmark: false,
+                        label: const Text('Près de moi'),
+                        selected: widget.near != null,
+                        onSelected: widget.locating ? null : (_) => widget.onToggleNear(),
+                      ),
+                    ),
+                    if (_noneLocated)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          'Aucune de ces boutiques n’a encore indiqué sa position sur la carte.',
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -1029,11 +1142,21 @@ class _DirectoryTile extends StatelessWidget {
                     const Spacer(),
                     Row(
                       children: [
-                        Icon(_offerIcon, size: 14, color: scheme.primary),
+                        Icon(
+                          entry.distanceMeters == null ? _offerIcon : Icons.near_me_outlined,
+                          size: 14,
+                          color: scheme.primary,
+                        ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            (entry.address ?? '').isNotEmpty ? entry.address! : _offer,
+                            [
+                              if (entry.distanceMeters != null) distanceLabel(entry.distanceMeters!),
+                              if ((entry.address ?? '').isNotEmpty)
+                                entry.address!
+                              else if (entry.distanceMeters == null)
+                                _offer,
+                            ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),

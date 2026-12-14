@@ -6,9 +6,13 @@ import { useNotificationStore } from '@/store/notifications';
 import {
   updateBusiness, uploadBusinessLogo, deleteBusinessLogo,
   getBusinessDescription, setBusinessDescription, getDeliveryFees, setDeliveryFees, BUSINESS_DESCRIPTION_MAX,
+  getDeliveryZones, setDeliveryZones,
 } from '@services/supabase/business';
 import { normalizeSlug, isValidUrl } from './settings-utils';
 import { toUserError } from '@/lib/user-error';
+import { parseCoordinates } from '@/lib/shop-location';
+import { MAX_DELIVERY_ZONES, parseDeliveryZones, type ZoneRow } from '@/lib/delivery-zones';
+import { getBusinessLocation, setBusinessLocation } from '@services/supabase/business';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
 
 const DEFAULT_ECHEANCE_RULES: EcheanceRule[] = [
@@ -85,6 +89,51 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     setFeesDirty(true);
     setIsDirty(true);
   };
+
+  // Frais par distance (migration 216), même principe ; [] = montant unique
+  const [zones, setZones] = useState<ZoneRow[] | undefined>(undefined);
+  const [zonesDirty, setZonesDirty] = useState(false);
+
+  useEffect(() => {
+    if (!business?.id) return;
+    let cancelled = false;
+    setZones(undefined);
+    setZonesDirty(false);
+    getDeliveryZones(business.id)
+      .then((value) => {
+        if (!cancelled && value) setZones(value.map((z) => ({ km: String(z.km), fee: String(z.fee) })));
+      })
+      .catch(() => { /* champs cachés plutôt qu'un état faux */ });
+    return () => { cancelled = true; };
+  }, [business?.id]);
+
+  const changeZones = (next: ZoneRow[]) => {
+    setZones(next);
+    setZonesDirty(true);
+    setIsDirty(true);
+  };
+
+  // Position sur la carte (migration 214), même principe ; saisie « latitude, longitude »
+  const [coords, setCoords] = useState<string | undefined>(undefined);
+  const [savedCoords, setSavedCoords] = useState<string | undefined>(undefined);
+  const point = parseCoordinates(coords ?? '');
+  // Sans position de la boutique, pas de distance : montant unique
+  const byDistance = !!zones?.length && !!point;
+
+  useEffect(() => {
+    if (!business?.id) return;
+    let cancelled = false;
+    setCoords(undefined);
+    getBusinessLocation(business.id)
+      .then((value) => {
+        if (cancelled || value === undefined) return;
+        const text = value ? `${value.latitude}, ${value.longitude}` : '';
+        setCoords(text);
+        setSavedCoords(text);
+      })
+      .catch(() => { /* champ caché plutôt qu'un état faux */ });
+    return () => { cancelled = true; };
+  }, [business?.id]);
 
   const [echeanceEnabled, setEcheanceEnabled] = useState<boolean>(
     (business?.brand_config?.echeance_enabled as boolean | undefined) ?? false
@@ -166,6 +215,11 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     if (fee !== null && !(fee >= 0)) { notifError('Frais de livraison invalides'); return; }
     if (freeFrom !== null && !(freeFrom > 0)) { notifError('Montant de la livraison gratuite invalide : indiquez un montant ou laissez vide'); return; }
     
+    const parsedZones = byDistance ? parseDeliveryZones(zones ?? [], fee) : { zones: [] };
+    if ('error' in parsedZones) { notifError(parsedZones.error); return; }
+
+    if (coords?.trim() && !point) { notifError('Position invalide : copiez les deux nombres depuis Google Maps, ex. 14.69280, -17.44670'); return; }
+
     setSaving(true);
     try {
       const brand_config = {
@@ -187,9 +241,20 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         setDescription(description.trim());
       }
 
+      if (coords !== undefined && coords.trim() !== savedCoords) {
+        await setBusinessLocation(business.id, point);
+        setSavedCoords(coords.trim());
+      }
+
       if (fees && feesDirty) {
         await setDeliveryFees(business.id, { delivery_fee: fee, delivery_free_from: freeFrom });
         setFeesDirty(false);
+      }
+
+      // Boutique retirée de la carte : les distances réglées sont gardées telles quelles
+      if (zones && zonesDirty && (byDistance || zones.length === 0)) {
+        await setDeliveryZones(business.id, parsedZones.zones);
+        setZonesDirty(false);
       }
 
       setBusiness({
@@ -334,6 +399,42 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         />
       </div>
 
+      {coords !== undefined && (
+        <div>
+          <label htmlFor="business-location" className="label">Position sur la carte</label>
+          <input
+            id="business-location"
+            type="text"
+            value={coords}
+            onChange={(e) => { setCoords(e.target.value); setIsDirty(true); }}
+            className="input"
+            placeholder="Ex : 14.69280, -17.44670"
+            aria-invalid={!!coords.trim() && !point}
+          />
+          {coords.trim() && !point ? (
+            <p className="mt-1 text-xs text-status-error" role="alert">
+              Copiez les deux nombres depuis Google Maps, ex. 14.69280, -17.44670.
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-content-muted">
+              Dans Google Maps, clic droit sur votre boutique, puis clic sur les chiffres pour les copier. Plus simple :
+              « Ma boutique » dans l&apos;app ELM Boutique. Visible par tous vos clients, dans « Près de moi ».
+              {point && (
+                <>
+                  {' '}
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${point.latitude},${point.longitude}`}
+                    target="_blank" rel="noreferrer" className="text-content-brand hover:underline"
+                  >
+                    Vérifier le point
+                  </a>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+      )}
+
       {description !== undefined && (
         <div>
           <label htmlFor="business-description" className="label">Description de la boutique</label>
@@ -353,11 +454,66 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         </div>
       )}
 
+      {fees && zones && (
+        <div className="space-y-2">
+          <p className="label">Frais de livraison selon la distance</p>
+          {!point ? (
+            <p className="text-xs text-content-muted">
+              Indiquez d&apos;abord la position de votre boutique, plus haut : la distance se compte depuis elle.
+            </p>
+          ) : (
+            <>
+              {zones.map((zone, i) => {
+                const change = (patch: Partial<ZoneRow>) => changeZones(zones.map((z, j) => (j === i ? { ...z, ...patch } : z)));
+                return (
+                  <div key={i} className="flex items-center gap-2 text-sm text-content-secondary">
+                    <label htmlFor={`zone-km-${i}`} className="shrink-0">Jusqu&apos;à</label>
+                    <input
+                      id={`zone-km-${i}`} type="number" min="0" step="any" inputMode="decimal"
+                      value={zone.km} onChange={(e) => change({ km: e.target.value })}
+                      className="input w-20" placeholder="3"
+                    />
+                    <label htmlFor={`zone-fee-${i}`} className="shrink-0">km :</label>
+                    <input
+                      id={`zone-fee-${i}`} type="number" min="0" step="any" inputMode="decimal"
+                      value={zone.fee} onChange={(e) => change({ fee: e.target.value })}
+                      className="input flex-1 min-w-0 max-w-40" placeholder="1000"
+                    />
+                    <span className="shrink-0">{form.currency}</span>
+                    <button
+                      type="button" onClick={() => changeZones(zones.filter((_, j) => j !== i))}
+                      aria-label="Retirer cette distance"
+                      className="h-11 w-11 shrink-0 flex items-center justify-center rounded-lg text-content-muted hover:text-status-error hover:bg-badge-error"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
+              {zones.length < MAX_DELIVERY_ZONES && (
+                <button
+                  type="button" onClick={() => changeZones([...zones, { km: '', fee: '' }])}
+                  className="min-h-[44px] flex items-center gap-1.5 text-sm font-medium text-content-brand hover:underline"
+                >
+                  <Plus className="w-4 h-4" /> Ajouter une distance
+                </button>
+              )}
+              <p className="text-xs text-content-muted">
+                Le client voit son tarif en donnant sa position. Distances en ligne droite : la route est souvent plus
+                longue d&apos;un tiers environ.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
       {fees && (
         <div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="delivery-fee" className="label">Frais de livraison ({form.currency})</label>
+              <label htmlFor="delivery-fee" className="label">
+                {byDistance ? 'Plus loin, ou sans position' : 'Frais de livraison'} ({form.currency})
+              </label>
               <input
                 id="delivery-fee"
                 type="number" min="0" step="any" inputMode="decimal"
@@ -380,7 +536,9 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
             </div>
           </div>
           <p className="mt-1 text-xs text-content-muted">
-            Ajoutés au total des commandes en ligne à livrer. 0 = livraison gratuite ; vide = « à voir avec la boutique ».
+            {byDistance
+              ? 'Appliqués au-delà de vos distances et aux clients qui ne donnent pas leur position ; vide = « à voir avec la boutique ». La livraison gratuite ne vaut que dans vos distances.'
+              : 'Ajoutés au total des commandes en ligne à livrer. 0 = livraison gratuite ; vide = « à voir avec la boutique ».'}
           </p>
         </div>
       )}
@@ -592,6 +750,7 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
                 setEcheanceEnabled((business.brand_config?.echeance_enabled as boolean | undefined) ?? false);
                 setEcheanceRules((business.brand_config?.echeance_rules as EcheanceRule[] | undefined) ?? DEFAULT_ECHEANCE_RULES);
                 setDescription(savedDescription);
+                setCoords(savedCoords);
                 setIsDirty(false);
               }
             }}

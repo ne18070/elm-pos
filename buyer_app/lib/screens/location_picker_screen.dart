@@ -6,12 +6,24 @@ import '../models/delivery_point.dart';
 import '../services/location_service.dart';
 import '../widgets/delivery_map.dart';
 
-/// Choix du point de livraison sur la carte : le repère reste au centre, le
+/// Choix d'un point sur la carte (livraison, position de la boutique) : le repère reste au centre, le
 /// client déplace la carte dessous. « Ma position » centre la carte sur le
 /// téléphone (permission demandée à ce moment-là). Renvoie le [DeliveryPoint]
 /// choisi, ou null si le client revient sans confirmer.
 class LocationPickerScreen extends StatefulWidget {
-  const LocationPickerScreen({super.key, this.initial});
+  const LocationPickerScreen({
+    super.key,
+    this.initial,
+    this.title = 'Point de livraison',
+    this.confirmLabel = 'Livrer ici',
+    this.target = 'votre porte',
+  });
+
+  final String title;
+  final String confirmLabel;
+
+  /// Où placer le repère : « Déplacez la carte pour placer le repère sur … »
+  final String target;
 
   /// Point déjà choisi (modification) ; sans point, la carte cherche la
   /// position du téléphone dès l'ouverture
@@ -89,7 +101,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     final approximate = _accuracy != null && _accuracy! > 80;
     final problem = _problem;
     return Scaffold(
-      appBar: AppBar(title: const Text('Point de livraison')),
+      appBar: AppBar(title: Text(widget.title)),
       body: Stack(
         children: [
           FlutterMap(
@@ -144,8 +156,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             child: problem == null
                 ? _Hint(
                     text: approximate
-                        ? 'Position approximative (± ${_accuracy!.round()} m) : déplacez la carte pour placer le repère sur votre porte.'
-                        : 'Déplacez la carte pour placer le repère sur votre porte.',
+                        ? 'Position approximative (± ${_accuracy!.round()} m) : déplacez la carte pour placer le repère sur ${widget.target}.'
+                        : 'Déplacez la carte pour placer le repère sur ${widget.target}.',
                   )
                 : _Hint(
                     text: problem.message,
@@ -180,7 +192,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
           child: FilledButton.icon(
             onPressed: _ready ? _confirm : null,
             icon: const Icon(Icons.check_rounded),
-            label: const Text('Livrer ici'),
+            label: Text(widget.confirmLabel),
           ),
         ),
       ),

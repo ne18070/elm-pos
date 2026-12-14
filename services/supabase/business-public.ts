@@ -9,12 +9,15 @@ export interface PublicBusinessInfo {
   address: string | null;
   /** Présentation saisie par le partenaire (migration 181) — absente avant */
   description?: string | null;
+  /** Position sur la carte (migration 214) ; null = pas indiquée */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export async function getPublicBusinessInfo(businessRef: string): Promise<PublicBusinessInfo | null> {
   return findPublicBusinessWithOptional<PublicBusinessInfo>(
     businessRef,
     'id, name, logo_url, currency, phone, address',
-    ['description'],
+    ['description', 'latitude, longitude'],
   );
 }

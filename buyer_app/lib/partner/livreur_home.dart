@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/local_store.dart';
+import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
+import 'handover_location.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
@@ -64,6 +67,13 @@ class _LivreurHomeState extends State<LivreurHome> {
   String? _error;
   String? _busyId;
 
+  /// Position enregistrée à « Livrée » (migration 215) : choix du livreur, null =
+  /// pas encore demandé. [_askLocation] : carte affichée (pas encore choisi, ou
+  /// autorisation expirée, « seulement cette fois »).
+  bool? _recordLocation;
+  bool _askLocation = false;
+  bool _locationBusy = false;
+
   /// Retour dans l'app : livraisons relues (attribuées ou retirées entre-temps)
   AppLifecycleListener? _lifecycle;
 
@@ -85,7 +95,11 @@ class _LivreurHomeState extends State<LivreurHome> {
     super.initState();
     _load();
     _registerAlerts();
-    _lifecycle = AppLifecycleListener(onResume: () => _load(silent: true, quiet: true));
+    _checkLocation();
+    _lifecycle = AppLifecycleListener(onResume: () {
+      _load(silent: true, quiet: true);
+      _checkLocation();
+    });
     _alerts = PushService.instance.foregroundLinks
         .where((link) => link.path.startsWith('/partenaire/'))
         .listen((_) => _load(silent: true, quiet: true));
@@ -98,6 +112,75 @@ class _LivreurHomeState extends State<LivreurHome> {
     _phoneDebounce?.cancel();
     _searchField.dispose();
     super.dispose();
+  }
+
+  Future<void> _checkLocation() async {
+    final userId = widget.repository.userId;
+    if (userId == null) return;
+    final choice = await LocalStore.handoverLocation(userId);
+    var ready = false;
+    if (choice == true) {
+      try {
+        ready = await LocationService.isReady();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _recordLocation = choice;
+      _askLocation = choice == null || (choice && !ready);
+    });
+  }
+
+  Future<void> _setRecordLocation(bool value) async {
+    final userId = widget.repository.userId;
+    if (userId == null || _locationBusy) return;
+    setState(() => _locationBusy = true);
+    try {
+      if (value) await LocationService.allowHandover();
+      await LocalStore.setHandoverLocation(userId, value);
+      if (!mounted) return;
+      setState(() {
+        _recordLocation = value;
+        _askLocation = false;
+      });
+      showPartnerToast(
+        context,
+        value
+            ? 'Activé : votre position est enregistrée à « Livrée » seulement'
+            : 'Votre position n’est pas enregistrée. Vous pouvez l’activer dans le menu ⋮',
+      );
+    } on LocationProblem catch (problem) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(problem.message),
+          action: problem.settings == LocationSettingsTarget.none
+              ? null
+              : SnackBarAction(
+                  label: 'Réglages',
+                  onPressed: () => LocationService.openSettings(problem.settings),
+                ),
+        ));
+    } catch (_) {
+      if (mounted) showPartnerToast(context, 'Activation impossible pour le moment. Réessayez.');
+    } finally {
+      if (mounted) setState(() => _locationBusy = false);
+    }
+  }
+
+  /// « Livrée » : la position est lue au moment du tap, pendant la saisie du code, et
+  /// envoyée une fois la commande livrée, sans faire attendre le livreur
+  Future<bool> _deliver(PartnerOrder order) async {
+    final repository = widget.repository;
+    final position = _recordLocation == true ? LocationService.handoverPosition() : null;
+    final delivered = await deliverWithCode(context, repository, order.id);
+    if (delivered && position != null) {
+      unawaited(position.then((p) async {
+        if (p != null) await repository.recordHandoverLocation(order.id, p.point, p.accuracy);
+      }));
+    }
+    return delivered;
   }
 
   void _onSearch(String value) {
@@ -345,11 +428,18 @@ class _LivreurHomeState extends State<LivreurHome> {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'notifications') _openNotifications();
+              if (value == 'location') _setRecordLocation(_recordLocation != true);
               if (value == 'signout') widget.onSignOut();
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'notifications', child: Text('Notifications')),
-              PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
+              PopupMenuItem(
+                value: 'location',
+                child: Text(_recordLocation == true
+                    ? 'Ne plus enregistrer ma position à « Livrée »'
+                    : 'Enregistrer ma position à « Livrée »'),
+              ),
+              const PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
             ],
           ),
         ],
@@ -427,6 +517,14 @@ class _LivreurHomeState extends State<LivreurHome> {
                                   textAlign: TextAlign.center,
                                 ),
                               ),
+                            if (_askLocation && active.isNotEmpty) ...[
+                              HandoverLocationCard(
+                                busy: _locationBusy,
+                                onAccept: () => _setRecordLocation(true),
+                                onDecline: () => _setRecordLocation(false),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
                             for (final order in active) ...[
                               _DeliveryCard(
                                 order: order,
@@ -440,7 +538,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                                 onCollect: () => _collect(order),
                                 onDelivered: () => _run(
                                   order,
-                                  () => deliverWithCode(context, widget.repository, order.id),
+                                  () => _deliver(order),
                                   'Commande livrée ✓',
                                 ),
                               ),

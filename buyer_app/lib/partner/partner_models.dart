@@ -1,6 +1,7 @@
 // Modèles de l'espace partenaire — colonnes de public.products / categories.
 
 import '../models/delivery_point.dart';
+import '../models/delivery_pricing.dart';
 import '../utils/format.dart';
 
 double _toDouble(Object? value) =>
@@ -236,6 +237,9 @@ class PartnerOrder {
     this.claimName,
     this.handoverCheck,
     this.handoverNote,
+    this.handoverLocation,
+    this.handoverAccuracy,
+    this.handoverDistance,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -265,6 +269,10 @@ class PartnerOrder {
         claimName: (json['claim'] is Map) ? (json['claim'] as Map)['name'] as String? : null,
         handoverCheck: json['handover_check'] as String?,
         handoverNote: json['handover_note'] as String?,
+        handoverLocation: DeliveryPoint.fromJson(json['handover_location']),
+        handoverAccuracy:
+            (json['handover_location'] is Map) ? _toIntOrNull((json['handover_location'] as Map)['accuracy']) : null,
+        handoverDistance: _toIntOrNull(json['handover_distance_m']),
       );
 
   final String id;
@@ -274,6 +282,23 @@ class PartnerOrder {
   /// unchecked (code jamais demandé) ; null : pas livrée, ou commande sans code
   final String? handoverCheck;
   final String? handoverNote;
+
+  /// Où était le livreur à « Livrée » (migration 215), précision en mètres et distance
+  /// au point choisi par le client ; null : pas activée, GPS absent, ou pas de point
+  final DeliveryPoint? handoverLocation;
+  final int? handoverAccuracy;
+  final int? handoverDistance;
+
+  /// Même texte que le web (handoverPlaceLabel, renderer/lib/order-delivery.ts)
+  String? get handoverPlaceLabel {
+    if (handoverLocation == null) return null;
+    final distance = handoverDistance;
+    final accuracy = handoverAccuracy ?? 0;
+    final place = distance == null
+        ? 'Lieu de livraison enregistré'
+        : 'Livrée ${distanceLabel(distance)} du point indiqué par le client';
+    return accuracy > 100 ? '$place (GPS peu précis : ± $accuracy m)' : place;
+  }
 
   String? get handoverLabel => switch (handoverCheck) {
         'code' => 'Livraison confirmée par le code du client',
@@ -630,6 +655,10 @@ class ShopProfile {
     this.deliveryFee,
     this.deliveryFreeFrom,
     this.deliveryFeeSupported = true,
+    this.location,
+    this.locationSupported = true,
+    this.deliveryZones = const [],
+    this.deliveryZonesSupported = true,
   });
 
   factory ShopProfile.fromJson(
@@ -637,6 +666,8 @@ class ShopProfile {
     bool descriptionSupported = true,
     bool phone2Supported = true,
     bool deliveryFeeSupported = true,
+    bool locationSupported = true,
+    bool deliveryZonesSupported = true,
   }) =>
       ShopProfile(
         name: (json['name'] as String?) ?? '',
@@ -651,6 +682,10 @@ class ShopProfile {
         descriptionSupported: descriptionSupported,
         phone2Supported: phone2Supported,
         deliveryFeeSupported: deliveryFeeSupported,
+        location: DeliveryPoint.fromJson(json),
+        locationSupported: locationSupported,
+        deliveryZones: DeliveryZone.listFromJson(json['delivery_zones']),
+        deliveryZonesSupported: deliveryZonesSupported,
       );
 
   /// Limite de businesses.description (migration 181)
@@ -681,6 +716,21 @@ class ShopProfile {
   /// false tant que la migration 212 n'est pas appliquée : les champs sont cachés
   final bool deliveryFeeSupported;
 
+  /// Position sur la carte (migration 214) ; null = pas indiquée
+  final DeliveryPoint? location;
+
+  /// false tant que la migration 214 n'est pas appliquée : le champ est caché
+  final bool locationSupported;
+
+  /// Frais par distance (migration 216) ; vide = montant unique
+  final List<DeliveryZone> deliveryZones;
+
+  /// false tant que la migration 216 n'est pas appliquée : le choix est caché
+  final bool deliveryZonesSupported;
+
+  DeliveryPricing get deliveryPricing =>
+      DeliveryPricing(fee: deliveryFee, freeFrom: deliveryFreeFrom, zones: deliveryZones, shop: location);
+
   ShopProfile copyWith({String? logoUrl, bool clearLogo = false, bool? directoryListed}) => ShopProfile(
         name: name,
         phone: phone,
@@ -694,6 +744,10 @@ class ShopProfile {
         descriptionSupported: descriptionSupported,
         phone2Supported: phone2Supported,
         deliveryFeeSupported: deliveryFeeSupported,
+        location: location,
+        locationSupported: locationSupported,
+        deliveryZones: deliveryZones,
+        deliveryZonesSupported: deliveryZonesSupported,
       );
 }
 

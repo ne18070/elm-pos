@@ -197,6 +197,25 @@ class LocalStore {
   static const _myOrdersMax = 50;
   static const _hiddenOrdersKey = 'hidden_orders';
   static const _appointmentsKey = 'my_appointments';
+  static const _nearMeKey = 'directory_near_me';
+
+  /// « Près de moi » choisi dans l'annuaire : le choix est gardé, jamais la position
+  Future<bool> nearMe() async => (await SharedPreferences.getInstance()).getBool(_nearMeKey) ?? false;
+
+  Future<void> setNearMe(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_nearMeKey, value);
+  }
+
+  /// Livreur : position enregistrée à « Livrée » (migration 215). Choix par compte,
+  /// ce téléphone peut servir à plusieurs livreurs ; null : pas encore demandé.
+  static Future<bool?> handoverLocation(String userId) async =>
+      (await SharedPreferences.getInstance()).getBool('livreur_handover_location_$userId');
+
+  static Future<void> setHandoverLocation(String userId, bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('livreur_handover_location_$userId', value);
+  }
 
   Future<int> acceptedTermsVersion() async {
     final prefs = await SharedPreferences.getInstance();

@@ -11,7 +11,9 @@ import { supabase } from '@/lib/supabase';
 import { getPaidAmount, getRemainingAmount } from '@/lib/order-payment';
 import { deliveryStatusBadge, isCashOnDelivery } from '@/lib/order-delivery';
 import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
-import { completeOrderPayment, getMyDeliveries } from '@services/supabase/orders';
+import { readCurrentPosition } from '@/lib/current-position';
+import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handover-location';
+import { completeOrderPayment, getMyDeliveries, recordHandoverLocation } from '@services/supabase/orders';
 import {
   claimOrderDelivery, getClaimableOrders, releaseOrderClaim, startOrderDelivery, type ClaimableOrder,
 } from '@services/supabase/livreurs';
@@ -75,6 +77,38 @@ export default function MesLivraisonsPage() {
 
   const { deliver, codeDialog } = useDeliveryCode();
 
+  // Position enregistrée à « Livrée » (migration 215) : choix du livreur, null = pas
+  // encore demandé, undefined = pas encore lu
+  const [recordLocation, setRecordLocation] = useState<boolean | null | undefined>(undefined);
+  const [locating, setLocating] = useState(false);
+  useEffect(() => { if (user?.id) setRecordLocation(handoverLocationChoice(user.id)); }, [user?.id]);
+
+  async function chooseLocation(on: boolean) {
+    if (!user) return;
+    if (on) {
+      // Le navigateur demande l'autorisation maintenant, pas devant le client
+      setLocating(true);
+      const position = await readCurrentPosition();
+      setLocating(false);
+      if (!position) {
+        notifError('Position introuvable. Activez la localisation et autorisez-la pour ce site, puis réessayez.');
+        return;
+      }
+      success('Activé : votre position est enregistrée à « Livrée » seulement');
+    }
+    setHandoverLocationChoice(user.id, on);
+    setRecordLocation(on);
+  }
+
+  // Position lue au moment du clic, pendant la saisie du code, et envoyée une fois la
+  // commande livrée, sans faire attendre le livreur
+  async function deliverHere(orderId: string, userId: string): Promise<boolean> {
+    const position = recordLocation ? readCurrentPosition() : null;
+    const delivered = await deliver(orderId, userId);
+    if (delivered) void position?.then((p) => (p ? recordHandoverLocation(orderId, p) : undefined));
+    return delivered;
+  }
+
   // fn renvoie false si l'action a été abandonnée (code du client non saisi)
   async function act(orderId: string, fn: () => Promise<void | boolean>, message: string) {
     setBusy(orderId);
@@ -123,11 +157,26 @@ export default function MesLivraisonsPage() {
           />
         ) : (
           <div className="max-w-xl space-y-3">
+            {recordLocation === null && active.length > 0 && (
+              <div className="card p-4 space-y-3">
+                <div>
+                  <p className="font-semibold text-content-primary">Montrez que vous étiez sur place</p>
+                  <p className="text-sm text-content-secondary">
+                    Votre position est enregistrée au moment où vous touchez « Livrée », jamais pendant le
+                    trajet. La boutique et ELM la voient : elle vous aide si un client dit n&apos;avoir rien reçu.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button className="h-11 flex-1" loading={locating} onClick={() => chooseLocation(true)}>Activer</Button>
+                  <Button variant="ghost" className="h-11" disabled={locating} onClick={() => chooseLocation(false)}>Non merci</Button>
+                </div>
+              </div>
+            )}
             {active.map((o) => (
               <DeliveryCard key={o.id} order={o} fmt={fmt} busy={busy === o.id}
                 onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Livraison démarrée : le client est prévenu')}
                 onCollect={(method) => act(o.id, () => completeOrderPayment({ orderId: o.id, method, amount: getRemainingAmount(o) }), 'Paiement encaissé')}
-                onDelivered={() => user && act(o.id, () => deliver(o.id, user.id), 'Commande livrée ✓')}
+                onDelivered={() => user && act(o.id, () => deliverHere(o.id, user.id), 'Commande livrée ✓')}
               />
             ))}
             {claimable.length > 0 && (
@@ -164,6 +213,12 @@ export default function MesLivraisonsPage() {
                   </div>
                 ))}
               </>
+            )}
+            {recordLocation != null && (
+              <Button variant="ghost" className="w-full min-h-[44px]" loading={locating}
+                onClick={() => chooseLocation(!recordLocation)}>
+                {recordLocation ? 'Ne plus enregistrer ma position à « Livrée »' : 'Enregistrer ma position à « Livrée »'}
+              </Button>
             )}
           </div>
         )}

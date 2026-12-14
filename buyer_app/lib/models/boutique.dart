@@ -1,6 +1,8 @@
 // Modèles de la vitrine — miroir de services/supabase/boutique.ts (renderer web).
 
 import '../utils/format.dart';
+import 'delivery_point.dart';
+import 'delivery_pricing.dart';
 
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
@@ -18,6 +20,8 @@ class BoutiqueInfo {
     this.phone2,
     this.deliveryFee,
     this.deliveryFreeFrom,
+    this.deliveryZones = const [],
+    this.location,
     this.address,
     this.description,
   });
@@ -31,6 +35,8 @@ class BoutiqueInfo {
         phone2: phoneOrNull(json['phone2'] as String?),
         deliveryFee: json['delivery_fee'] == null ? null : _toDouble(json['delivery_fee']),
         deliveryFreeFrom: json['delivery_free_from'] == null ? null : _toDouble(json['delivery_free_from']),
+        deliveryZones: DeliveryZone.listFromJson(json['delivery_zones']),
+        location: DeliveryPoint.fromJson(json),
         address: json['address'] as String?,
         description: (json['description'] as String?)?.trim(),
       );
@@ -50,13 +56,15 @@ class BoutiqueInfo {
   /// Livraison gratuite à partir de ce sous-total
   final double? deliveryFreeFrom;
 
-  /// Frais pour ce panier, même règle que _boutique_delivery_fee côté serveur ;
-  /// null = la boutique ne les a pas indiqués
-  double? deliveryFeeFor(double subtotal) {
-    final freeFrom = deliveryFreeFrom;
-    return freeFrom != null && subtotal >= freeFrom ? 0 : deliveryFee;
-  }
+  /// Tarifs par distance (migration 216) ; vide = montant unique
+  final List<DeliveryZone> deliveryZones;
+
+  DeliveryPricing get deliveryPricing =>
+      DeliveryPricing(fee: deliveryFee, freeFrom: deliveryFreeFrom, zones: deliveryZones, shop: location);
   final String? address;
+
+  /// Position sur la carte (migration 214) ; null = pas indiquée
+  final DeliveryPoint? location;
 
   /// Présentation saisie par le partenaire (migration 181)
   final String? description;

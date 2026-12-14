@@ -8,6 +8,7 @@ import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import 'invite_clients_screen.dart';
 import 'partner_drawer.dart';
+import 'delivery_zones_field.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -15,6 +16,11 @@ import '../models/review.dart';
 import '../utils/format.dart';
 import '../widgets/review_widgets.dart';
 import 'partner_reviews_screen.dart';
+import '../models/delivery_point.dart';
+import '../models/delivery_pricing.dart';
+import '../screens/location_picker_screen.dart';
+import '../services/location_service.dart';
+import '../widgets/delivery_map.dart';
 
 /// Onglet « Ma boutique » : ce que les clients voient (logo, nom, contact, adresse),
 /// présence dans l'annuaire de l'app, liens et QR à partager. Le compte
@@ -319,11 +325,16 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
                             if (profile.phone2 != null)
                               _InfoLine(icon: Icons.call_outlined, text: profile.phone2, missing: ''),
                             _InfoLine(icon: Icons.place_outlined, text: profile.address, missing: 'Pas d’adresse'),
+                            if (profile.locationSupported)
+                              _InfoLine(
+                                icon: Icons.map_outlined,
+                                text: profile.location == null ? null : 'Placée sur la carte',
+                                missing: 'Pas sur la carte : absente de « Près de moi »',
+                              ),
                             if (profile.deliveryFeeSupported && _business.sellsProducts)
                               _InfoLine(
                                 icon: Icons.local_shipping_outlined,
-                                text: deliveryFeeLabel(
-                                    profile.deliveryFee, profile.deliveryFreeFrom, _business.currency),
+                                text: profile.deliveryPricing.label(_business.currency),
                                 missing: 'Frais de livraison pas indiqués',
                               ),
                           ],
@@ -526,10 +537,32 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
   late final _phone2 = TextEditingController(text: widget.profile.phone2);
   late final _deliveryFee = TextEditingController(text: amountInput(widget.profile.deliveryFee));
   late final _freeFrom = TextEditingController(text: amountInput(widget.profile.deliveryFreeFrom));
+  late final _zones = DeliveryZonesController(widget.profile.deliveryZones);
   late final _address = TextEditingController(text: widget.profile.address);
   late final _description = TextEditingController(text: widget.profile.description);
+  late DeliveryPoint? _location = widget.profile.location;
   bool _saving = false;
   String? _error;
+
+  Future<void> _pickLocation() async {
+    final point = await Navigator.of(context).push<DeliveryPoint>(
+      MaterialPageRoute(
+        builder: (_) => LocationPickerScreen(
+          initial: _location,
+          title: 'Position de la boutique',
+          confirmLabel: 'Ma boutique est ici',
+          target: 'votre boutique',
+        ),
+      ),
+    );
+    if (point == null || !mounted) return;
+    setState(() => _location = point);
+    if (_address.text.trim().isNotEmpty) return;
+    final address = await LocationService.addressOf(point.latitude, point.longitude);
+    // Adresse tapée entre-temps : jamais écrasée
+    if (!mounted || address == null || _address.text.trim().isNotEmpty) return;
+    _address.text = address;
+  }
 
   @override
   void dispose() {
@@ -538,6 +571,7 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
     _phone2.dispose();
     _deliveryFee.dispose();
     _freeFrom.dispose();
+    _zones.dispose();
     _address.dispose();
     _description.dispose();
     super.dispose();
@@ -545,6 +579,15 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
 
   /// Frais de livraison : seulement pour une boutique qui vend des produits
   bool get _withDeliveryFee => widget.profile.deliveryFeeSupported && widget.business.sellsProducts;
+
+  bool get _withDeliveryZones => _withDeliveryFee && widget.profile.deliveryZonesSupported;
+
+  /// Distances affichées et prises en compte ; boutique retirée de la carte : montant
+  /// unique, mais les distances réglées sont gardées
+  bool get _byDistance => _withDeliveryZones && _zones.enabled && _location != null;
+
+  List<DeliveryZone> get _zonesToSave =>
+      _withDeliveryZones && _location != null ? _zones.zones : widget.profile.deliveryZones;
 
   String? _validateAmount(String? value, {bool positive = false}) {
     if ((value ?? '').trim().isEmpty) return null;
@@ -573,6 +616,10 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
         deliveryFee: parseAmount(_deliveryFee.text),
         deliveryFreeFrom: parseAmount(_freeFrom.text),
         withDeliveryFee: _withDeliveryFee,
+        location: _location,
+        withLocation: widget.profile.locationSupported,
+        deliveryZones: _zonesToSave,
+        withDeliveryZones: _withDeliveryZones,
       );
       if (!mounted) return;
       String? clean(String v) => v.trim().isEmpty ? null : v.trim();
@@ -586,6 +633,10 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
           deliveryFee: _withDeliveryFee ? parseAmount(_deliveryFee.text) : p.deliveryFee,
           deliveryFreeFrom: _withDeliveryFee ? parseAmount(_freeFrom.text) : p.deliveryFreeFrom,
           deliveryFeeSupported: p.deliveryFeeSupported,
+          location: _location,
+          locationSupported: p.locationSupported,
+          deliveryZones: _zonesToSave,
+          deliveryZonesSupported: p.deliveryZonesSupported,
           address: clean(_address.text),
           logoUrl: p.logoUrl,
           description: p.descriptionSupported ? clean(_description.text) : p.description,
@@ -655,21 +706,66 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                 helperText: 'Vos clients vous trouvent aussi en cherchant le quartier',
               ),
             ),
-            if (_withDeliveryFee) ...[
+            if (widget.profile.locationSupported) ...[
               const SizedBox(height: 14),
-              TextFormField(
-                controller: _deliveryFee,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'Frais de livraison (optionnel)',
-                  hintText: 'Ex : 1500',
-                  suffixText: currencyLabel(widget.business.currency),
-                  helperText: 'Ajoutés au total des commandes à livrer. 0 = livraison gratuite. '
-                      'Vide = « à voir avec la boutique ».',
-                  helperMaxLines: 3,
+              if (_location == null)
+                OutlinedButton.icon(
+                  onPressed: _pickLocation,
+                  icon: const Icon(Icons.add_location_alt_outlined),
+                  label: const Text('Placer ma boutique sur la carte'),
+                )
+              else ...[
+                DeliveryMapPreview(point: _location!, onTap: _pickLocation),
+                Row(
+                  children: [
+                    TextButton(onPressed: _pickLocation, child: const Text('Modifier le point')),
+                    TextButton(
+                      onPressed: () => setState(() => _location = null),
+                      style: TextButton.styleFrom(foregroundColor: scheme.error),
+                      child: const Text('Retirer'),
+                    ),
+                  ],
                 ),
-                validator: _validateAmount,
+              ],
+              const SizedBox(height: 4),
+              Text(
+                'Visible par tous vos clients : ils vous trouvent dans « Près de moi » et peuvent venir avec '
+                'l’itinéraire. Vous travaillez chez vous ? Ne l’indiquez que si cela vous convient.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+            if (_withDeliveryFee) ...[
+              if (_withDeliveryZones) ...[
+                const SizedBox(height: 14),
+                DeliveryZonesField(
+                  controller: _zones,
+                  currency: widget.business.currency,
+                  hasLocation: _location != null,
+                ),
+              ],
+              const SizedBox(height: 14),
+              ListenableBuilder(
+                listenable: _zones,
+                builder: (context, _) => TextFormField(
+                  controller: _deliveryFee,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: _byDistance ? 'Plus loin, ou sans position (optionnel)' : 'Frais de livraison (optionnel)',
+                    hintText: 'Ex : 1500',
+                    suffixText: currencyLabel(widget.business.currency),
+                    helperText: _byDistance
+                        ? 'Appliqué au-delà de vos distances et aux clients qui ne donnent pas leur position. '
+                            'Vide = « à voir avec la boutique ».'
+                        : 'Ajoutés au total des commandes à livrer. 0 = livraison gratuite. '
+                            'Vide = « à voir avec la boutique ».',
+                    helperMaxLines: 4,
+                    errorMaxLines: 4,
+                  ),
+                  validator: (v) =>
+                      _validateAmount(v) ??
+                      (_byDistance ? _zones.validateFallback(parseAmount(v ?? ''), widget.business.currency) : null),
+                ),
               ),
               const SizedBox(height: 14),
               TextFormField(
@@ -680,6 +776,8 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                   labelText: 'Livraison gratuite à partir de (optionnel)',
                   hintText: 'Ex : 20000',
                   suffixText: currencyLabel(widget.business.currency),
+                  helperText: _withDeliveryZones ? 'Montant d’articles. Seulement dans vos distances, si vous en avez réglé.' : null,
+                  helperMaxLines: 2,
                 ),
                 validator: (v) => _validateAmount(v, positive: true),
               ),

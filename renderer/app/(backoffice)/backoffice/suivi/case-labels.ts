@@ -1,5 +1,5 @@
 import type { BadgeTone } from '@/components/ui/Badge';
-import { DELIVERY_STATUS_LABEL } from '@/lib/order-delivery';
+import { DELIVERY_STATUS_LABEL, handoverPlaceLabel } from '@/lib/order-delivery';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import type { ActorKind, CaseEvent, CaseType } from '@services/supabase/support-cases';
 
@@ -130,6 +130,20 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
       if (d.check === 'code') return { title: 'Remise prouvée : code du client saisi', lines, tone: 'success' };
       if (d.check === 'no_code') return { title: 'Livrée sans le code du client', lines, tone: 'warning' };
       return { title: 'Livrée sans que le code soit demandé', lines, tone: 'warning' };
+    }
+    case 'handover_location': {
+      const location = { latitude: Number(d.latitude), longitude: Number(d.longitude), accuracy: Number(d.accuracy ?? 0) };
+      return {
+        title: 'Position du livreur à « Livrée »',
+        lines: [
+          handoverPlaceLabel({
+            handover_location: location,
+            handover_distance_m: d.distance_m == null ? null : Number(d.distance_m),
+          }),
+          `${location.latitude}, ${location.longitude}`,
+        ],
+        tone: 'info',
+      };
     }
     case 'handover_wrong_code':
       return { title: `Code de livraison incorrect (essai ${d.attempt})`, lines: [], tone: 'error' };

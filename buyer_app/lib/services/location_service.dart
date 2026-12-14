@@ -18,18 +18,22 @@ class LocationProblem implements Exception {
   String toString() => message;
 }
 
+/// Position du livreur et sa précision en mètres, selon le téléphone
+typedef HandoverPosition = ({DeliveryPoint point, double accuracy});
+
 enum LocationSettingsTarget { none, app, location }
 
-/// Position du téléphone pour choisir le point de livraison. La permission est
-/// demandée ici, au moment où le client touche « Ma position » (jamais au
-/// lancement de l'appli).
+/// Position du téléphone : point sur la carte, boutiques « Près de moi ». La
+/// permission est demandée ici, au moment où la personne touche le bouton (jamais
+/// au lancement de l'appli).
 class LocationService {
   LocationService._();
 
-  static Future<Position> currentPosition() async {
+  /// [otherwise] : que faire sans la position, à la fin des messages
+  static Future<void> _ensureAllowed(String otherwise) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
-      throw const LocationProblem(
-        'La localisation est désactivée sur ce téléphone. Activez-la, ou déplacez la carte jusqu’à votre adresse.',
+      throw LocationProblem(
+        'La localisation est désactivée sur ce téléphone. Activez-la, ou $otherwise.',
         settings: LocationSettingsTarget.location,
       );
     }
@@ -38,14 +42,86 @@ class LocationService {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied) {
-      throw const LocationProblem('Position non autorisée : déplacez la carte jusqu’à votre adresse.');
+      throw LocationProblem('Position non autorisée : $otherwise.');
     }
     if (permission == LocationPermission.deniedForever) {
-      throw const LocationProblem(
-        'La position est refusée pour ELM Boutique. Autorisez-la dans les réglages, ou déplacez la carte jusqu’à votre adresse.',
+      throw LocationProblem(
+        'La position est refusée pour ELM Boutique. Autorisez-la dans les réglages, ou $otherwise.',
         settings: LocationSettingsTarget.app,
       );
     }
+  }
+
+  /// Déjà autorisée et activée : la lire n'affichera aucune demande
+  static Future<bool> isReady() async {
+    final permission = await Geolocator.checkPermission();
+    return (permission == LocationPermission.whileInUse || permission == LocationPermission.always) &&
+        await Geolocator.isLocationServiceEnabled();
+  }
+
+  /// Position approximative pour trier les boutiques par distance : la dernière
+  /// connue si elle est récente, sinon une mesure rapide. Arrondie à ~100 m : assez
+  /// pour trier, et le point exact du client ne quitte pas le téléphone.
+  static Future<DeliveryPoint> nearbyPosition() async {
+    const otherwise = 'cherchez votre quartier dans la barre de recherche';
+    await _ensureAllowed(otherwise);
+    final last = await Geolocator.getLastKnownPosition();
+    Position position;
+    if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 10)) {
+      position = last;
+    } else {
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 15),
+          ),
+        );
+      } on TimeoutException {
+        if (last == null) {
+          throw const LocationProblem('Position introuvable pour le moment. Réessayez, ou $otherwise.');
+        }
+        position = last;
+      }
+    }
+    return DeliveryPoint(latitude: position.latitude, longitude: position.longitude).approximate;
+  }
+
+  /// Livreur : autorise la position pour « Livrée » (migration 215)
+  static Future<void> allowHandover() => _ensureAllowed('continuez sans : vous pouvez livrer normalement');
+
+  /// Où est le livreur quand il touche « Livrée ». null si elle manque, sans rien
+  /// demander ni lever : la livraison n'attend jamais le GPS.
+  static Future<HandoverPosition?> handoverPosition() async {
+    try {
+      if (!await isReady()) return null;
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            timeLimit: Duration(seconds: 20),
+          ),
+        );
+      } on TimeoutException {
+        // Seulement si elle est toute fraîche : plus vieille, c'est le trajet
+        final last = await Geolocator.getLastKnownPosition();
+        if (last != null && DateTime.now().difference(last.timestamp).abs() < const Duration(minutes: 2)) {
+          position = last;
+        }
+      }
+      if (position == null || !DeliveryPoint.isValid(position.latitude, position.longitude)) return null;
+      return (
+        point: DeliveryPoint(latitude: position.latitude, longitude: position.longitude),
+        accuracy: position.accuracy,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<Position> currentPosition() async {
+    await _ensureAllowed('déplacez la carte jusqu’à votre adresse');
     try {
       return await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(

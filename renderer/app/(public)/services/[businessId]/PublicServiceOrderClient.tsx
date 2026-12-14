@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import {
   Wrench, User, FileText, Loader2, AlertCircle, Check,
   Clock, Package2, MessageCircle, Plus, Minus, ShoppingCart,
-  ChevronRight, Trash2, X, Star, Phone, ArrowLeft,
+  ChevronRight, Trash2, X, Star, Phone, ArrowLeft, Navigation,
 } from 'lucide-react';
 import { getPublicBusinessInfo, type PublicBusinessInfo } from '@services/supabase/business-public';
 import { getPublicServiceCatalog, createPublicServiceOrder } from '@services/supabase/services-public';
@@ -13,6 +13,7 @@ import { formatCurrency, cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
 import { SERVICE_PARAM } from '@/lib/boutique-routes';
+import { shopDirectionsUrl } from '@/lib/shop-location';
 
 type CatalogItem = {
   id: string; name: string; description?: string; price: number;
@@ -365,6 +366,12 @@ export default function PublicServiceOrderPage() {
                 <a href={`tel:${info.phone}`}
                   className="flex items-center gap-1 text-sky-300 text-xs mt-0.5 hover:text-white transition-colors">
                   <Phone className="w-3 h-3" /> {info.phone}
+                </a>
+              )}
+              {shopDirectionsUrl(info) && (
+                <a href={shopDirectionsUrl(info)!} target="_blank" rel="noreferrer"
+                  className="flex items-center gap-1 text-sky-300 text-xs mt-1 hover:text-white transition-colors">
+                  <Navigation className="w-3 h-3" /> M&apos;y rendre
                 </a>
               )}
             </div>

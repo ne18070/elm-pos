@@ -677,6 +677,23 @@ export async function confirmOrderHandover(
   return { ok: true };
 }
 
+/**
+ * Où était le livreur à « Livrée » (migration 215), envoyé après la livraison. Un plus :
+ * un échec (réseau, migration absente) ne remet pas la livraison en cause.
+ */
+export async function recordHandoverLocation(
+  orderId: string, position: { latitude: number; longitude: number; accuracy: number },
+): Promise<void> {
+  try {
+    await supabase.rpc('record_handover_location', {
+      p_order_id:   orderId,
+      p_latitude:   position.latitude,
+      p_longitude:  position.longitude,
+      p_accuracy_m: position.accuracy,
+    });
+  } catch { /* la commande est déjà livrée */ }
+}
+
 // ─── Paiement complémentaire (solde acompte) ─────────────────────────────────
 
 export interface CompletePaymentInput {

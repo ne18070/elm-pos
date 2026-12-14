@@ -153,6 +153,14 @@ String withCountryCode(String phone) {
 /// Numéro reçu du serveur : indicatif ajouté ([withCountryCode]), null s'il est vide
 String? phoneOrNull(String? phone) => (phone ?? '').trim().isEmpty ? null : withCountryCode(phone!);
 
+/// Distance à vol d'oiseau : « à moins de 100 m », « à 450 m », « à 1,2 km », « à 23 km »
+String distanceLabel(int meters) {
+  if (meters < 100) return 'à moins de 100 m';
+  if (meters < 975) return 'à ${(meters / 50).round() * 50} m';
+  final km = meters / 1000;
+  return 'à ${km < 9.95 ? km.toStringAsFixed(1).replaceAll('.', ',').replaceAll(',0', '') : km.round()} km';
+}
+
 /// Numéro pour wa.me : chiffres seuls, indicatif 221 ajouté à un numéro local
 /// (même règle que normalizeWhatsAppPhone côté web).
 String whatsAppNumber(String phone) {

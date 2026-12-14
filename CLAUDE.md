@@ -161,13 +161,29 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 ### Delivery fees of online orders (migration 212)
 
 - Shop settings: `businesses.delivery_fee` (NULL = not set, « à voir avec la boutique »; 0 = free) and `delivery_free_from` (free from this subtotal), edited in the app (« Ma boutique ») and on the web (Settings). `orders.delivery_fee` is INCLUDED in `orders.total` (`subtotal - discount + tax + delivery_fee`): anything that recomputes or breaks down an order total must handle it (receipts, `update_pending_order`, accounting → account 706).
-- Same rule in three places: `_boutique_delivery_fee` (SQL), `BoutiqueInfo.deliveryFeeFor` (app), `boutiqueDeliveryFee` (web). The client sends the fee it DISPLAYED; the server recomputes and refuses a mismatch (`FRAIS_LIVRAISON_MODIFIES`). No `delivery_fee` in the payload (old app versions) = no fee charged.
+- Same rule in three places: `_boutique_delivery_fee` (SQL), `DeliveryPricing.feeFor` (app), `boutiqueDeliveryFee` (web). The client sends the fee it DISPLAYED; the server recomputes and refuses a mismatch (`FRAIS_LIVRAISON_MODIFIES`). No `delivery_fee` in the payload (old app versions) = no fee charged.
 
 ### Delivery code of online orders (migration 213)
 
 - Each online delivery order gets a 4-digit code (`order_delivery_codes`, RLS without policy: never readable by the shop or the livreur), shown to the client only: `get_boutique_order` (`delivery_code`, app order detail / confirmation + web confirmation, kept on the phone for offline) and the « Commande en route » push. Say « code de livraison », never « code de remise » (a buyer reads « discount »).
 - « Livrée » goes through `confirm_order_handover(order, code, no_code_reason)` (app `deliverWithCode`, web `useDeliveryCode`): a wrong code is RETURNED, not raised (raising would roll back the try counter), 5 tries, then only « sans le code » with a reason (the client is told by push). `confirm_order_delivery` still works without code (old app versions, bulk delivery, pickups) and is recorded as `unchecked`.
 - Proof: `orders.handover_check` (`code` / `no_code` / `unchecked`) + `handover_note` for the shop, `support_events` `handover` / `handover_wrong_code` for disputes, both written by trigger `trg_orders_record_handover`.
+
+### Shop location and « Près de moi » (migration 214)
+
+- `businesses.latitude` / `longitude` (both or none, PUBLIC like the address), set on the map in the app (« Ma boutique », `LocationPickerScreen`) or pasted on the web (Settings, `parseCoordinates`). Shown as « Voir sur la carte » / « M'y rendre » (`ShopLocationButton`, web `shopDirectionsUrl`).
+- `list_directory_businesses(…, p_lat, p_lng)` sorts by straight-line distance (`distance_m`), shops without a location last. The client position is rounded to ~100 m on the phone (`LocationService.nearbyPosition`), used for sorting only: never store or log it, never ask for the permission at launch, never write a distance-sorted page to the offline cache.
+
+### Livreur position at « Livrée » (migration 215)
+
+- One position per delivery, taken when the ASSIGNED livreur taps « Livrée » in his own space (`LivreurHome`, web `/mes-livraisons`), sent AFTER the delivery by `record_handover_location` (same user, once, < 5 min): it must never delay or block a delivery, and there is no tracking on the way. Never take it from the shop's screens (it would record the shop's position).
+- Opt-in by the livreur, per account and per device (`HandoverLocationCard`, `LocalStore.handoverLocation`, web `renderer/lib/handover-location.ts`), never asked in front of the client.
+- `orders.handover_location` `{latitude, longitude, accuracy?}` + `handover_distance_m` (to the client's map point) for the shop; `support_events` `handover_location` for disputes. Same wording in `handoverPlaceLabel` (app + web). The GPS is declared by the phone: evidence, not proof.
+
+### Delivery fees by distance (migration 216)
+
+- `businesses.delivery_zones` `[{km, fee}]` (1–6, ascending, NULL = flat `delivery_fee`), straight-line distance from the shop location (214) to the client's point. With zones, `delivery_fee` = « plus loin, ou sans position » (the UIs require it ≥ the highest zone fee, otherwise hiding one's position is cheaper) and `delivery_free_from` applies only inside the zones. Shop without a location → flat fee.
+- Same rule in three places, same rounding (meters, point at 6 decimals): `_boutique_delivery_fee(id, subtotal, point)` (SQL), `DeliveryPricing` (app), `boutiqueDeliveryFee` (web). Clients that know zones send `delivery_fee_by_distance: true`; without it the server checks the flat fee, otherwise every order from an old app version would be refused.
 
 ### Service layer pattern
 

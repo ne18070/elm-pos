@@ -14,6 +14,7 @@ class DirectoryEntry {
     this.coverUrl,
     this.ratingAverage,
     this.ratingCount = 0,
+    this.distanceMeters,
   });
 
   factory DirectoryEntry.fromJson(Map<String, dynamic> json) => DirectoryEntry(
@@ -33,6 +34,7 @@ class DirectoryEntry {
             ? (json['rating_avg'] as num).toDouble()
             : double.tryParse('${json['rating_avg'] ?? ''}'),
         ratingCount: json['rating_count'] is num ? (json['rating_count'] as num).toInt() : 0,
+        distanceMeters: (json['distance_m'] as num?)?.toInt(),
       );
 
   final String id;
@@ -52,6 +54,10 @@ class DirectoryEntry {
   /// Note moyenne des avis vérifiés (migration 192 — null / 0 avant ou sans avis)
   final double? ratingAverage;
   final int ratingCount;
+
+  /// Distance à vol d'oiseau (migration 214) ; null hors « Près de moi », ou si la
+  /// boutique n'a pas indiqué sa position
+  final int? distanceMeters;
 }
 
 /// Filtre de l'annuaire (valeur envoyée en p_kind).

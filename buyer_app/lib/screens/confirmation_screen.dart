@@ -6,6 +6,7 @@ import '../models/boutique.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
+import '../widgets/shop_location.dart';
 
 const _statusLabels = {
   'pending': 'En attente',
@@ -216,6 +217,14 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          if (!order.isDelivery && widget.info.location != null) ...[
+            ShopLocationButton(
+              name: widget.info.name,
+              point: widget.info.location!,
+              address: widget.info.address,
+            ),
+            const SizedBox(height: 8),
+          ],
           if ((widget.info.phone ?? '').isNotEmpty) ...[
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),

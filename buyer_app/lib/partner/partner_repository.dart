@@ -11,6 +11,8 @@ import 'business_header_client.dart';
 import 'partner_models.dart';
 import '../models/review.dart';
 import '../utils/format.dart';
+import '../models/delivery_point.dart';
+import '../models/delivery_pricing.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
 /// que la page Produits du web (services/supabase/products.ts, storage.ts).
@@ -327,9 +329,14 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
-  /// Colonnes arrivées avec une migration (211, 212), dans l'ordre : tant qu'elle
+  /// Colonnes arrivées avec une migration (211 à 215), dans l'ordre : tant qu'elle
   /// n'est pas appliquée, la colonne manque (42703) et on relit sans elle.
-  static const _recentOrderColumns = ['customer_phone2', 'delivery_fee', 'handover_check, handover_note'];
+  static const _recentOrderColumns = [
+    'customer_phone2',
+    'delivery_fee',
+    'handover_check, handover_note',
+    'handover_location, handover_distance_m',
+  ];
   static int _recentOrderCount = _recentOrderColumns.length;
 
   Future<T> _readOrders<T>(Future<T> Function(String columns) read) async {
@@ -457,6 +464,22 @@ class PartnerRepository {
       await confirmHandOver(orderId);
       return const HandoverResult(done: true);
     }
+  }
+
+  /// Compte connecté (choix gardés par livreur sur le téléphone)
+  String? get userId => _db.auth.currentUser?.id;
+
+  /// Où était le livreur à « Livrée » (record_handover_location, migration 215).
+  /// Un plus : un échec (réseau, migration absente) ne remet pas la livraison en cause.
+  Future<void> recordHandoverLocation(String orderId, DeliveryPoint point, double accuracy) async {
+    try {
+      await _db.rpc('record_handover_location', params: {
+        'p_order_id': orderId,
+        'p_latitude': point.latitude,
+        'p_longitude': point.longitude,
+        'p_accuracy_m': accuracy,
+      });
+    } catch (_) {}
   }
 
   // ── Livraison (migration 204) ──────────────────────────────────────────────
@@ -777,8 +800,14 @@ class PartnerRepository {
   /// migration 181 (colonne description absente, 42703), relu sans la description.
   Future<ShopProfile> shopProfile(String businessId) async {
     const base = 'name, phone, address, logo_url, directory_listed';
-    // Migrations 181, 211, 212 : relu sans les colonnes qui manquent encore
-    const recent = ['description', 'phone2', 'delivery_fee, delivery_free_from'];
+    // Migrations 181, 211, 212, 214, 216 : relu sans les colonnes qui manquent encore
+    const recent = [
+      'description',
+      'phone2',
+      'delivery_fee, delivery_free_from',
+      'latitude, longitude',
+      'delivery_zones',
+    ];
     for (var count = recent.length;; count--) {
       try {
         final row = await _db
@@ -791,6 +820,8 @@ class PartnerRepository {
           descriptionSupported: count >= 1,
           phone2Supported: count >= 2,
           deliveryFeeSupported: count >= 3,
+          locationSupported: count >= 4,
+          deliveryZonesSupported: count >= 5,
         );
       } on PostgrestException catch (e) {
         if (e.code != '42703' || count == 0) rethrow;
@@ -812,6 +843,10 @@ class PartnerRepository {
     double? deliveryFee,
     double? deliveryFreeFrom,
     bool withDeliveryFee = false,
+    DeliveryPoint? location,
+    bool withLocation = false,
+    List<DeliveryZone> deliveryZones = const [],
+    bool withDeliveryZones = false,
   }) async {
     await _ensureActive(businessId);
     String? clean(String? v) => (v ?? '').trim().isEmpty ? null : v!.trim();
@@ -822,6 +857,12 @@ class PartnerRepository {
       'address': clean(address),
       if (withDescription) 'description': clean(description),
       if (withDeliveryFee) ...{'delivery_fee': deliveryFee, 'delivery_free_from': deliveryFreeFrom},
+      if (withDeliveryZones)
+        'delivery_zones': deliveryZones.isEmpty ? null : [for (final z in deliveryZones) z.toJson()],
+      if (withLocation) ...{
+        'latitude': location?.toJson()['latitude'],
+        'longitude': location?.toJson()['longitude'],
+      },
     };
     final rows = await _db.from('businesses').update(patch).eq('id', businessId).select('id');
     if (rows.isEmpty) {

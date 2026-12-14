@@ -1,3 +1,4 @@
+import type { DeliveryZone } from './boutique';
 import { supabase } from './client';
 import type { TablesInsert } from './database.types';
 import type { Business, Organization, UserRole, BusinessType } from '../../types';
@@ -333,6 +334,47 @@ export async function getDeliveryFees(businessId: string): Promise<DeliveryFeeSe
 
 export async function setDeliveryFees(businessId: string, fees: DeliveryFeeSettings): Promise<void> {
   await updateBusiness(businessId, fees as unknown as Partial<Business>);
+}
+
+/** Frais par distance (migration 216), [] = montant unique ; `undefined` = colonne absente. */
+export async function getDeliveryZones(businessId: string): Promise<DeliveryZone[] | undefined> {
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('delivery_zones')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (error) {
+    if (/column .* does not exist/i.test(error.message) || error.code === '42703') return undefined;
+    throw new Error(error.message);
+  }
+  return (data?.delivery_zones ?? []) as unknown as DeliveryZone[];
+}
+
+export async function setDeliveryZones(businessId: string, zones: DeliveryZone[]): Promise<void> {
+  await updateBusiness(businessId, { delivery_zones: zones.length ? zones : null } as unknown as Partial<Business>);
+}
+
+export interface BusinessLocation { latitude: number; longitude: number }
+
+/** Position sur la carte (migration 214), null = pas indiquée ; `undefined` = colonnes absentes. */
+export async function getBusinessLocation(businessId: string): Promise<BusinessLocation | null | undefined> {
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('latitude, longitude')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (error) {
+    if (/column .* does not exist/i.test(error.message) || error.code === '42703') return undefined;
+    throw new Error(error.message);
+  }
+  return data?.latitude != null && data.longitude != null
+    ? { latitude: data.latitude, longitude: data.longitude } : null;
+}
+
+export async function setBusinessLocation(businessId: string, location: BusinessLocation | null): Promise<void> {
+  await updateBusiness(businessId, {
+    latitude: location?.latitude ?? null, longitude: location?.longitude ?? null,
+  } as unknown as Partial<Business>);
 }
 
 /** Basculer vers un autre établissement (met à jour le contexte RLS) */

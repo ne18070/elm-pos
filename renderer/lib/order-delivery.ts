@@ -94,3 +94,21 @@ export function handoverLabel(order: Pick<Order, 'handover_check' | 'handover_no
     default:          return '';
   }
 }
+
+/** « à 450 m », « à 1,2 km » — même règle que l'appli (distanceLabel) */
+export function distanceLabel(meters: number): string {
+  if (meters < 100) return 'à moins de 100 m';
+  if (meters < 975) return `à ${Math.round(meters / 50) * 50} m`;
+  const km = meters / 1000;
+  return `à ${km < 9.95 ? km.toFixed(1).replace('.0', '').replace('.', ',') : Math.round(km)} km`;
+}
+
+/** Où était le livreur à « Livrée » (migration 215), vide si sa position manque */
+export function handoverPlaceLabel(order: Pick<Order, 'handover_location' | 'handover_distance_m'>): string {
+  if (!order.handover_location) return '';
+  const accuracy = order.handover_location.accuracy ?? 0;
+  const place = order.handover_distance_m == null
+    ? 'Lieu de livraison enregistré'
+    : `Livrée ${distanceLabel(order.handover_distance_m)} du point indiqué par le client`;
+  return accuracy > 100 ? `${place} (GPS peu précis : ± ${accuracy} m)` : place;
+}

@@ -65,10 +65,16 @@ class BoutiqueRepository {
 
   static const _baseInfoColumns = 'id, name, logo_url, currency, phone, address';
 
-  /// Colonnes arrivées avec une migration (181, 211, 212), dans l'ordre : tant
+  /// Colonnes arrivées avec une migration (181, 211, 212, 214, 216), dans l'ordre : tant
   /// qu'elle n'est pas appliquée, la colonne manque (42703) et on relit sans les
   /// plus récentes plutôt que casser la vitrine.
-  static const _recentInfoColumns = ['description', 'phone2', 'delivery_fee, delivery_free_from'];
+  static const _recentInfoColumns = [
+    'description',
+    'phone2',
+    'delivery_fee, delivery_free_from',
+    'latitude, longitude',
+    'delivery_zones',
+  ];
   static int _recentInfoCount = _recentInfoColumns.length;
   static String get _infoColumns => [_baseInfoColumns, ..._recentInfoColumns.take(_recentInfoCount)].join(', ');
 
@@ -133,23 +139,34 @@ class BoutiqueRepository {
 
   static const directoryPageSize = 30;
 
-  /// Annuaire public (RPC list_directory_businesses, migration 156).
+  /// Annuaire public (RPC list_directory_businesses, migration 156). [near] : les
+  /// plus proches de ce point d'abord (migration 214).
   Future<List<DirectoryEntry>> directory({
     String search = '',
     DirectoryKind kind = DirectoryKind.all,
     int offset = 0,
+    DeliveryPoint? near,
   }) async {
-    final rows = await _db.rpc(
-      'list_directory_businesses',
-      params: {
-        'p_search': search.trim().isEmpty ? null : search.trim(),
-        'p_kind': kind.apiValue,
-        'p_limit': directoryPageSize,
-        'p_offset': offset,
-      },
-    );
+    final params = {
+      'p_search': search.trim().isEmpty ? null : search.trim(),
+      'p_kind': kind.apiValue,
+      'p_limit': directoryPageSize,
+      'p_offset': offset,
+    };
+    final Object? rows;
+    try {
+      rows = await _db.rpc(
+        'list_directory_businesses',
+        params: near == null ? params : {...params, 'p_lat': near.latitude, 'p_lng': near.longitude},
+      );
+    } on PostgrestException catch (e) {
+      // Migration 214 absente : liste habituelle, sans distance
+      if (near == null || e.code != 'PGRST202') rethrow;
+      return directory(search: search, kind: kind, offset: offset);
+    }
     final list = (rows as List).whereType<Map>().map((r) => Map<String, dynamic>.from(r)).toList();
-    if (offset == 0 && search.trim().isEmpty) await cache?.write(_directoryKey(kind), list);
+    // Le tri par distance ne vaut que pour l'endroit où il a été fait
+    if (offset == 0 && search.trim().isEmpty && near == null) await cache?.write(_directoryKey(kind), list);
     return list.map(DirectoryEntry.fromJson).toList();
   }
 
@@ -196,7 +213,11 @@ class BoutiqueRepository {
           'delivery_type': deliveryType.apiValue,
           // Frais affichés au client (migration 212) : le serveur refuse la commande
           // (FRAIS_LIVRAISON_MODIFIES) si la boutique les a changés entre-temps
-          if (deliveryFee != null) 'delivery_fee': deliveryFee,
+          if (deliveryFee != null) ...{
+            'delivery_fee': deliveryFee,
+            // Cette version connaît les tarifs par distance (migration 216)
+            'delivery_fee_by_distance': true,
+          },
           'payment_method': paymentMethod.apiValue,
           'notes': notes,
           'items': items,

@@ -21,7 +21,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
 import { getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
-import { handoverLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
+import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
@@ -455,6 +455,19 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
             <p className={`text-xs rounded-lg px-3 py-2 ${order.handover_check === 'code' ? 'bg-badge-success text-status-success' : 'bg-badge-warning text-status-warning'}`}>
               {handoverLabel(order)}
             </p>
+          )}
+
+          {order.handover_location && (
+            <div className="text-xs rounded-lg px-3 bg-surface-input text-content-secondary flex items-center justify-between gap-3">
+              <span className="py-2">{handoverPlaceLabel(order)}</span>
+              <a
+                href={`https://maps.google.com/?q=${order.handover_location.latitude},${order.handover_location.longitude}`}
+                target="_blank" rel="noreferrer"
+                className="shrink-0 min-h-[44px] px-2 flex items-center font-medium text-content-brand hover:underline"
+              >
+                Voir
+              </a>
+            </div>
           )}
 
           {/* Client (acompte) */}

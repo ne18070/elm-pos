@@ -17,12 +17,12 @@ String plain(String s) => s.replaceAll(RegExp(r'[  ]'), ' ');
 
 void main() {
   test('frais selon le panier : même règle que le serveur', () {
-    expect(shop().deliveryFeeFor(5000), isNull);
-    expect(shop(fee: 1500).deliveryFeeFor(5000), 1500);
-    expect(shop(fee: 0).deliveryFeeFor(5000), 0);
-    expect(shop(fee: 1500, freeFrom: 20000).deliveryFeeFor(19999), 1500);
-    expect(shop(fee: 1500, freeFrom: 20000).deliveryFeeFor(20000), 0);
-    expect(shop(freeFrom: 20000).deliveryFeeFor(5000), isNull);
+    expect(shop().deliveryPricing.feeFor(5000, null), isNull);
+    expect(shop(fee: 1500).deliveryPricing.feeFor(5000, null), 1500);
+    expect(shop(fee: 0).deliveryPricing.feeFor(5000, null), 0);
+    expect(shop(fee: 1500, freeFrom: 20000).deliveryPricing.feeFor(19999, null), 1500);
+    expect(shop(fee: 1500, freeFrom: 20000).deliveryPricing.feeFor(20000, null), 0);
+    expect(shop(freeFrom: 20000).deliveryPricing.feeFor(5000, null), isNull);
   });
 
   test('montants saisis', () {

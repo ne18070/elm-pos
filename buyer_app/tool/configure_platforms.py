@@ -287,7 +287,11 @@ def configure_ios() -> None:
     )
     # Commande en livraison : « Ma position » sur la carte (geolocator) — sans ce
     # texte, iOS refuse la demande de position
-    location_text = 'Indiquez votre position sur la carte pour que le livreur arrive directement à votre porte.'
+    location_text = (
+        'Trouvez les boutiques proches de vous, indiquez votre position sur la carte '
+        'pour être livré à votre porte et, si vous êtes livreur, enregistrez le lieu de '
+        'chaque livraison.'
+    )
     info['NSLocationWhenInUseUsageDescription'] = location_text
     # Jamais demandée (position « en cours d'utilisation » seulement), mais le plugin
     # référence l'API : App Store Connect signale l'envoi sans ce texte (ITMS-90683)

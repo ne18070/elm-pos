@@ -15,6 +15,7 @@ import '../widgets/moderation.dart';
 import 'appointment_screens.dart';
 import 'service_request_screen.dart';
 import '../widgets/review_widgets.dart';
+import '../widgets/shop_location.dart';
 
 /// Catalogue de prestations d'une entreprise — équivalent de /services/[businessId] sur le web.
 class ServiceScreen extends StatefulWidget {
@@ -411,10 +412,18 @@ class _ServiceScreenState extends State<ServiceScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: OutlinedButton.icon(
-              onPressed: _openAppointment,
-              icon: const Icon(Icons.event_available_outlined),
-              label: const Text('Prendre rendez-vous'),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _openAppointment,
+                  icon: const Icon(Icons.event_available_outlined, size: 18),
+                  label: const Text('Prendre rendez-vous'),
+                ),
+                if (_info!.location != null)
+                  ShopLocationButton(name: _info!.name, point: _info!.location!, address: _info!.address),
+              ],
             ),
           ),
           if (categories.isNotEmpty)

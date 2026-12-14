@@ -1,4 +1,5 @@
-/// Point GPS de livraison choisi sur la carte au moment de commander.
+/// Point GPS choisi sur la carte : livraison au moment de commander, ou position
+/// de la boutique (migration 214).
 ///
 /// Même forme que `orders.delivery_location` lu par le web (migration 003) :
 /// `{ latitude, longitude, address? }` — gardé par create_boutique_order
@@ -30,10 +31,22 @@ class DeliveryPoint {
     return DeliveryPoint(latitude: latitude, longitude: longitude, address: text.isEmpty ? null : text);
   }
 
+  /// Arrondi à 3 décimales (~100 m)
+  DeliveryPoint get approximate => DeliveryPoint(
+        latitude: double.parse(latitude.toStringAsFixed(3)),
+        longitude: double.parse(longitude.toStringAsFixed(3)),
+      );
+
+  /// Tel qu'envoyé et enregistré : 6 décimales ≈ 10 cm, bien assez pour une porte
+  DeliveryPoint get rounded => DeliveryPoint(
+        latitude: double.parse(latitude.toStringAsFixed(6)),
+        longitude: double.parse(longitude.toStringAsFixed(6)),
+        address: address,
+      );
+
   Map<String, Object?> toJson() => {
-        // 6 décimales ≈ 10 cm : bien assez pour une porte
-        'latitude': double.parse(latitude.toStringAsFixed(6)),
-        'longitude': double.parse(longitude.toStringAsFixed(6)),
+        'latitude': rounded.latitude,
+        'longitude': rounded.longitude,
         if (address != null) 'address': address,
       };
 
