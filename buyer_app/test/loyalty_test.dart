@@ -30,7 +30,7 @@ void main() {
     String label(String type, int points) => LoyaltyMove(type: type, points: points, createdAt: DateTime(2026)).label;
     expect(label('redeem', -400), 'Points utilisés');
     expect(label('adjust', 400), 'Points rendus');
-    expect(label('adjust', -400), 'Ajustement');
+    expect(label('adjust', -400), 'Points repris');
   });
 
   test('seuil atteint', () {

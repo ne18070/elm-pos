@@ -11,12 +11,13 @@ import { printReceipt } from '@/lib/ipc';
 import { generateInvoiceLink } from '@/lib/share-invoice';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
-import { cancelOrder, refundOrder, getRefundsForOrder, completeOrderPayment, updatePendingOrder } from '@services/supabase/orders';
+import { cancelOrder, OrderChangedError, refundOrder, getRefundsForOrder, completeOrderPayment, updatePendingOrder } from '@services/supabase/orders';
 import { getProducts } from '@services/supabase/products';
 import type { Product } from '@pos-types';
 import { logAction } from '@services/supabase/logger';
 import { useAuthStore } from '@/store/auth';
 import { useCan } from '@/hooks/usePermission';
+import { usePointsToReturn } from '@/hooks/usePointsToReturn';
 import { useNotificationStore } from '@/store/notifications';
 import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
@@ -83,6 +84,7 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
   const partial          = isAcompte(order);
   const paidAmt          = getPaidAmount(order);
   const remaining        = getRemainingAmount(order);
+  const pointsToReturn   = usePointsToReturn('order_id', order.id, order.payments);
   // Commande en ligne (boutique, WhatsApp) : réglée chez le marchand, à la livraison ou au retrait.
   const onlineToCollect  = isOnlineToCollect(order);
   const toCollect        = partial || onlineToCollect;
@@ -332,16 +334,15 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
     const giveBack = received > 0
       ? `Rendez au client les ${fmt(received)} déjà versés : la caisse et la comptabilité les comptent comme rendus.\n\n`
       : '';
-    // Rendus par la base à l'annulation (migration 225)
-    const points = order.payments?.some((p) => p.method === 'loyalty')
-      ? 'Les points de fidélité utilisés sont rendus au client automatiquement.\n\n'
+    const points = pointsToReturn > 0
+      ? `Les ${pointsToReturn} points de fidélité utilisés sont rendus au client automatiquement.\n\n`
       : '';
     if (!(await confirmAsync(
       `Annuler cette commande ?\n\n${giveBack}${points}Le stock sera restauré et le coupon éventuellement appliqué sera annulé.`,
       { confirmLabel: 'Annuler la commande' },
     ))) return;
     try {
-      await cancelOrder(order.id);
+      await cancelOrder(order.id, paidAmt);
       logAction({
         business_id: order.business_id,
         action:      'order.cancelled',
@@ -356,6 +357,8 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
       onClose();
     } catch (err) {
       notifError(toUserError(err));
+      // Ce panneau n'est plus à jour : retour à la liste rechargée
+      if (err instanceof OrderChangedError) { await onRefresh(); onClose(); }
     }
   }
 

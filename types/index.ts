@@ -209,6 +209,9 @@ export interface Order {
   created_at: string;
   updated_at: string;
   source?: string;
+  order_channel?: 'salle' | 'emporter' | 'livraison' | 'room_service';
+  /** À emporter / livraison : prête à être remise (migration 228), null : en préparation */
+  ready_at?: string | null;
   // livraison
   delivery_status: DeliveryStatus;
   delivered_by?: string;

@@ -13,7 +13,7 @@ import { useCan } from '@/hooks/usePermission';
 import { useCashSessionStore } from '@/store/cashSession';
 import { toUserError } from '@/lib/user-error';
 import { 
-  updateServiceOrderStatus, notifyServiceOrderClient,
+  updateServiceOrderStatus, notifyServiceOrderClient, ServiceOrderChangedError,
   type ServiceOrder, 
   type ServiceOrderStatus 
 } from '@services/supabase/service-orders';
@@ -159,7 +159,10 @@ export function ServiceOrdersTab({
       success('Statut mis à jour');
       // Push notification client (fire-and-forget)
       if (order) void notifyServiceOrderClient(id);
-    } catch (err: any) { notifError(toUserError(err)); }
+    } catch (err) {
+      notifError(toUserError(err));
+      if (err instanceof ServiceOrderChangedError) refresh();
+    }
   }
 
   return (

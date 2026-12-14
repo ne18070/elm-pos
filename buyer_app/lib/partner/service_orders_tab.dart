@@ -292,7 +292,7 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('Annuler ${_order.reference} ?'),
-          // Bouton proposé seulement tant que rien n'est payé : rien à rendre au client
+          // Bouton proposé seulement tant que rien n'est payé, vérifié à l'enregistrement : rien à rendre
           content: const Text('Le client est prévenu de l’annulation.'),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Garder')),
@@ -312,6 +312,11 @@ class _PartnerServiceOrderScreenState extends State<PartnerServiceOrderScreen> {
       await widget.repository.setServiceOrderStatus(widget.business.id, _order, status);
       if (!mounted) return;
       showPartnerToast(context, '${_order.reference} : ${serviceStatusLabel(status).toLowerCase()}. Client prévenu.');
+      Navigator.of(context).pop();
+    } on ServiceOrderChanged catch (e) {
+      if (!mounted) return;
+      // Cet écran n'est plus à jour : retour à la liste, qui se recharge
+      showPartnerToast(context, e.message);
       Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;

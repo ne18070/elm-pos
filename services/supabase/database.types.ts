@@ -3804,6 +3804,7 @@ export type Database = {
           livreur_claimed_at: string | null
           requested_payment_method: string | null
           order_channel: string
+          ready_at: string | null
           order_type: string
           payment_token: string | null
           reseller_client_id: string | null
@@ -3859,6 +3860,7 @@ export type Database = {
           livreur_claimed_at?: string | null
           requested_payment_method?: string | null
           order_channel?: string
+          ready_at?: string | null
           order_type?: string
           payment_token?: string | null
           reseller_client_id?: string | null
@@ -3914,6 +3916,7 @@ export type Database = {
           livreur_claimed_at?: string | null
           requested_payment_method?: string | null
           order_channel?: string
+          ready_at?: string | null
           order_type?: string
           payment_token?: string | null
           reseller_client_id?: string | null
@@ -8217,7 +8220,10 @@ export type Database = {
         Returns: undefined
       }
       auto_snapshot_all_businesses: { Args: never; Returns: undefined }
-      cancel_order: { Args: { p_order_id: string }; Returns: undefined }
+      cancel_order: {
+        Args: { p_order_id: string; p_seen_paid?: number }
+        Returns: undefined
+      }
       check_email_exists: { Args: { p_email: string }; Returns: boolean }
       check_in_guest: { Args: { p_guest_id: string }; Returns: unknown }
       check_rate_limit: {
@@ -8827,6 +8833,7 @@ export type Database = {
         Returns: undefined
       }
       slugify_public_text: { Args: { value: string }; Returns: string }
+      mark_order_ready: { Args: { p_order_id: string }; Returns: undefined }
       start_order_picking: { Args: { p_order_id: string }; Returns: undefined }
       submit_service_order_feedback: {
         Args: { p_feedback?: string; p_rating: number; p_token: string }

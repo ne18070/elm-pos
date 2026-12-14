@@ -30,7 +30,7 @@ export interface ClientLoyalty {
   client_phone:   string | null;
   balance:        number;   // spendable points (earns minus redeems, expired excluded)
   total_earned:   number;   // lifetime points earned
-  total_redeemed: number;   // lifetime points redeemed
+  total_redeemed: number;   // lifetime points redeemed, minus those given back on cancellation
 }
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
@@ -150,6 +150,17 @@ export async function getClientBalance(businessId: string, clientName: string): 
   }, 0);
 }
 
+/** Points utilisés sur une vente ou un travail et pas encore rendus : ce que son annulation rendra (migration 225) */
+export async function getPointsToReturn(source: 'order_id' | 'service_order_id', id: string): Promise<number> {
+  const { data, error } = await supabase
+    .from('loyalty_transactions')
+    .select('points')
+    .eq(source, id)
+    .in('type', ['redeem', 'adjust']);
+  if (error) throw new Error(error.message);
+  return Math.max(0, -(data ?? []).reduce((sum, row) => sum + row.points, 0));
+}
+
 // ── Client history ────────────────────────────────────────────────────────────
 
 export async function getClientLoyaltyHistory(
@@ -187,7 +198,8 @@ export async function getAllClientsLoyalty(businessId: string): Promise<ClientLo
     const expired = row.type === 'earn' && !!row.expires_at && row.expires_at < today;
     if (!expired) e.balance += row.points;
     if (row.type === 'earn')   e.total_earned   += row.points;
-    if (row.type === 'redeem') e.total_redeemed += Math.abs(row.points);
+    // 'adjust' : points rendus à l'annulation (migration 225), même règle que get_public_loyalty
+    if (row.type === 'redeem' || row.type === 'adjust') e.total_redeemed -= row.points;
   }
   return Array.from(map.values());
 }

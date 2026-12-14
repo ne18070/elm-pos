@@ -25,8 +25,8 @@ class LoyaltyMove {
         'earn' => 'Points gagnés',
         'redeem' => 'Points utilisés',
         'expire' => 'Points expirés',
-        // Commande ou travail annulé (migration 225)
-        'adjust' when points > 0 => 'Points rendus',
+        // Commande ou travail annulé (migration 225), ou annulation levée
+        'adjust' => points > 0 ? 'Points rendus' : 'Points repris',
         _ => 'Ajustement',
       };
 }

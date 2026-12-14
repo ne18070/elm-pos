@@ -356,10 +356,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     }
   }
 
-  Future<void> _collect() async {
-    // Solde relu avant de l'afficher : un paiement a pu être encaissé ailleurs (web,
-    // caisse) depuis l'ouverture de la commande. Hors ligne : le serveur refusera de
-    // toute façon un montant supérieur au reste dû (migration 197).
+  /// Commande relue avant d'afficher un montant : un paiement a pu être encaissé ailleurs
+  /// (web, caisse) depuis son ouverture. Hors ligne : dernier état connu, le serveur refusera
+  /// de toute façon un montant qui a changé (migrations 197 et 228).
+  Future<void> _reload() async {
     setState(() => _busy = true);
     try {
       final fresh = await widget.repository.boutiqueOrder(_order.id);
@@ -369,6 +369,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _collect() async {
+    await _reload();
     if (!mounted) return;
     if (!_order.canCollect) {
       showPartnerToast(context, 'Cette commande est déjà réglée.');
@@ -561,6 +565,12 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       );
 
   Future<void> _cancel() async {
+    await _reload();
+    if (!mounted) return;
+    if (!_order.canCancel) {
+      showPartnerToast(context, 'Cette commande est déjà annulée.');
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -583,7 +593,7 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
       ),
     );
     if (confirmed != true) return;
-    await _run(() => widget.repository.cancelOrder(_order.id), 'Commande annulée');
+    await _run(() => widget.repository.cancelOrder(_order), 'Commande annulée');
   }
 
   @override

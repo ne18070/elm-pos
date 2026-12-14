@@ -7,12 +7,14 @@ import {
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
+import { usePointsToReturn } from '@/hooks/usePointsToReturn';
 import { useCashSessionStore } from '@/store/cashSession';
 import { cn, formatCurrency, fmtInTz } from '@/lib/utils';
 import { toUserError } from '@/lib/user-error';
 import {
   updateServiceOrderStatus, cancelServiceOrder, updateServiceOrder, notifyServiceOrderClient,
   getOrCreateServiceTechnicianToken, toggleServiceOrderCredit, hasClientApp, hasTrackingLink,
+  ServiceOrderChangedError,
   type ServiceOrder, type ServiceOrderStatus, type ServiceCatalogItem,
 } from '@services/supabase/service-orders';
 import { generateServiceOrderReceipt, printHtml } from '@/lib/invoice-templates';
@@ -118,8 +120,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
   const moneyReceived = order.payments
     ? order.payments.filter((p) => p.method !== 'loyalty').reduce((s, p) => s + Number(p.amount), 0)
     : order.paid_amount;
-  // Rendus par la base à l'annulation (migration 225)
-  const paidWithPoints = order.payments?.some((p) => p.method === 'loyalty') ?? false;
+  const pointsToReturn = usePointsToReturn('service_order_id', order.id, order.payments);
   const typeCfg = subjectTypeCfg(order.subject_type);
   const canEditOrder = can('edit_service_order');
   const canUpdateStatus = can('update_service_status');
@@ -136,6 +137,12 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
     notifError('Permission insuffisante');
   }
 
+  // Le travail a changé ailleurs : le panneau affiche aussitôt sa situation à jour
+  function showStatusError(e: unknown) {
+    notifError(toUserError(e));
+    if (e instanceof ServiceOrderChangedError) onRefresh();
+  }
+
   async function transition(newStatus: ServiceOrderStatus) {
     if (!canUpdateStatus) { deny(); return; }
     setBusy(true);
@@ -144,7 +151,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
       void notifyServiceOrderClient(order.id);
       onRefresh(); onClose();
     }
-    catch (e: any) { notifError(toUserError(e)); }
+    catch (e) { showStatusError(e); }
     finally { setBusy(false); }
   }
 
@@ -152,12 +159,12 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
     if (!canCancelOrder) { deny(); return; }
     setBusy(true);
     try {
-      await cancelServiceOrder(order.id, { userId: user?.id, userName: user?.full_name });
+      await cancelServiceOrder(order, { userId: user?.id, userName: user?.full_name });
       // Le client suivait peut-être l'ordre (lien, app liée) : il doit savoir qu'il est annulé
       void notifyServiceOrderClient(order.id);
       onRefresh(); onClose();
     }
-    catch (e: any) { notifError(toUserError(e)); }
+    catch (e) { showStatusError(e); }
     finally { setBusy(false); }
   }
 
@@ -790,7 +797,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
       {showCancelConfirm && (
         <ConfirmModal
           title="Annuler ce travail"
-          message={`${moneyReceived > 0 ? `Rendez au client les ${formatCurrency(moneyReceived, currency)} déjà versés : la caisse les compte comme rendus. ` : ''}${paidWithPoints ? 'Ses points de fidélité lui sont rendus automatiquement. ' : ''}Êtes-vous sûr de vouloir annuler ce travail ? Cette action est irréversible.`}
+          message={`${moneyReceived > 0 ? `Rendez au client les ${formatCurrency(moneyReceived, currency)} déjà versés : la caisse les compte comme rendus. ` : ''}${pointsToReturn > 0 ? `Ses ${pointsToReturn} points de fidélité lui sont rendus automatiquement. ` : ''}Êtes-vous sûr de vouloir annuler ce travail ? Cette action est irréversible.`}
           confirmLabel="Oui, annuler"
           cancelLabel="Non, garder"
           type="danger"

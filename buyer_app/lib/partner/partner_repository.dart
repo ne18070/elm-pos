@@ -626,9 +626,10 @@ class PartnerRepository {
     await _db.rpc('release_order_claim', params: {'p_order_id': orderId});
   }
 
-  /// Annulation : stock restitué, coupons libérés (cancel_order, migration 174).
-  Future<void> cancelOrder(String orderId) async {
-    await _db.rpc('cancel_order', params: {'p_order_id': orderId});
+  /// Annulation : stock restitué, coupons libérés (cancel_order, migration 174). Refusée si un
+  /// paiement a été enregistré depuis l'affichage de [order] (migration 228).
+  Future<void> cancelOrder(PartnerOrder order) async {
+    await _db.rpc('cancel_order', params: {'p_order_id': order.id, 'p_seen_paid': order.amountPaid});
   }
 
   // ── Catalogue de prestations (service_catalog / service_categories) ────────
@@ -755,7 +756,23 @@ class PartnerRepository {
   /// client (Web Push + app liée), comme OrderDetailPanel sur le web.
   Future<void> setServiceOrderStatus(String businessId, PartnerServiceOrder order, String status) async {
     await _ensureActive(businessId);
-    final rows = await _db.from('service_orders').update({'status': status}).eq('id', order.id).select('id');
+    var update = _db.from('service_orders').update({'status': status}).eq('id', order.id);
+    if (status == 'annule') {
+      // Seulement tel que l'écran l'a montré : un acompte encaissé entre-temps serait compté
+      // comme rendu au client sans que personne n'ait dit de le rendre
+      update = update.eq('status', order.status).eq('paid_amount', order.paidAmount);
+    }
+    final List<Map<String, dynamic>> rows;
+    try {
+      rows = await update.select('id');
+    } on PostgrestException catch (e) {
+      // Déjà payé ou annulé ailleurs (migration 227)
+      if (e.hint == 'service_order_closed') throw ServiceOrderChanged(e.message);
+      rethrow;
+    }
+    if (rows.isEmpty && status == 'annule') {
+      throw const ServiceOrderChanged('Ce travail vient de changer (paiement ou statut). Vérifiez-le puis recommencez.');
+    }
     if (rows.isEmpty) {
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cet établissement.');
     }
@@ -975,6 +992,11 @@ class PartnerRepository {
         })
         .then((_) {}, onError: (_) {});
   }
+}
+
+/// Le travail a changé depuis que l'écran l'a chargé : rien n'est enregistré
+class ServiceOrderChanged extends PartnerException {
+  const ServiceOrderChanged(super.message);
 }
 
 class PartnerException implements Exception {

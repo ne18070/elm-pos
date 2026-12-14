@@ -139,7 +139,7 @@ const SECTIONS: Section[] = [
       },
       {
         method: 'PATCH', path: '/api/v1/service-orders/:id', scope: 'write:services',
-        description: "Met à jour le statut ou les informations. Les timestamps (started_at, finished_at, paid_at) sont gérés automatiquement selon le statut.",
+        description: "Met à jour le statut ou les informations. Les timestamps (started_at, finished_at, paid_at) sont gérés automatiquement selon le statut. Le statut d'un travail payé ou annulé ne peut plus changer (erreur 409).",
         body: { status: 'termine' },
         response: { data: { id: 'uuid', status: 'termine', finished_at: '2024-01-15T14:00:00Z' } },
       },

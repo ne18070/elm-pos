@@ -581,6 +581,9 @@ export async function createServiceOrder(input: CreateServiceOrderInput): Promis
   } as unknown as ServiceOrder;
 }
 
+/** Le travail a changé depuis que l'écran l'a chargé : rien n'est enregistré, l'écran doit le relire. */
+export class ServiceOrderChangedError extends Error {}
+
 export async function updateServiceOrderStatus(
   id: string,
   status: ServiceOrderStatus,
@@ -596,6 +599,8 @@ export async function updateServiceOrderStatus(
     .eq('id', id)
     .select('id, business_id, order_number, status')
     .single();
+  // Déjà payé ou annulé ailleurs (migration 227)
+  if (error?.hint === 'service_order_closed') throw new ServiceOrderChangedError(error.message);
   if (error) throw new Error(error.message);
 
   if (order) {
@@ -886,24 +891,34 @@ export async function updateServiceOrder(
   }
 }
 
-export async function cancelServiceOrder(id: string, actor?: ServiceOrderActor): Promise<void> {
+/**
+ * Annule le travail tel que l'écran l'a montré (`seen`). Un versement encaissé entre-temps serait
+ * compté comme rendu au client sans que personne n'ait dit de le rendre.
+ */
+export async function cancelServiceOrder(
+  seen: Pick<ServiceOrder, 'id' | 'status' | 'paid_amount'>,
+  actor?: ServiceOrderActor
+): Promise<void> {
   const { data: order, error } = await supabase
     .from('service_orders')
     .update({ status: 'annule' })
-    .eq('id', id)
+    .eq('id', seen.id)
+    .eq('status', seen.status)
+    .eq('paid_amount', seen.paid_amount)
     .select('id, business_id, order_number, total')
-    .single();
+    .maybeSingle();
   if (error) throw new Error(error.message);
-
-  if (order) {
-    logAction({
-      business_id: order.business_id,
-      action:      'service_order.cancelled',
-      entity_type: 'service_order',
-      entity_id:   id,
-      user_id:     actor?.userId,
-      user_name:   actor?.userName,
-      metadata:    { order_number: order.order_number, total: order.total },
-    });
+  if (!order) {
+    throw new ServiceOrderChangedError('Ce travail vient de changer (paiement ou statut). Vérifiez-le puis recommencez.');
   }
+
+  logAction({
+    business_id: order.business_id,
+    action:      'service_order.cancelled',
+    entity_type: 'service_order',
+    entity_id:   order.id,
+    user_id:     actor?.userId,
+    user_name:   actor?.userName,
+    metadata:    { order_number: order.order_number, total: order.total },
+  });
 }

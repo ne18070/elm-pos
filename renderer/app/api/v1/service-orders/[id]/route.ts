@@ -84,6 +84,10 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       .select('*, items:service_order_items(*), payments:service_order_payments(*)')
       .single();
 
+    // Migration 227
+    if (error?.hint === 'service_order_closed') {
+      return apiError('This service order is paid or cancelled: its status can no longer change.', 409);
+    }
     if (error) return apiError(error.message, 502);
     return Response.json({ data }, { headers: corsHeaders() });
   } catch (err) {

@@ -426,8 +426,17 @@ export async function getOrderById(id: string): Promise<Order> {
 
 // ─── Annulation (restaure stock + coupon en transaction) ─────────────────────
 
-export async function cancelOrder(orderId: string): Promise<void> {
-  await q(supabase.rpc('cancel_order', { p_order_id: orderId }));
+/** Les paiements ont changé depuis que l'écran a chargé la commande : rien n'est enregistré, l'écran doit la relire. */
+export class OrderChangedError extends Error {}
+
+/**
+ * `seenPaid` : total déjà payé affiché à l'écran. Un versement encaissé entre-temps serait compté
+ * comme rendu au client sans que personne n'ait dit de le rendre (migration 228).
+ */
+export async function cancelOrder(orderId: string, seenPaid: number): Promise<void> {
+  const { error } = await supabase.rpc('cancel_order', { p_order_id: orderId, p_seen_paid: seenPaid });
+  if (error?.hint === 'order_changed') throw new OrderChangedError(error.message);
+  if (error) throw new Error(error.message);
 }
 
 // ─── Édition d'une commande NON encaissée (pending, 0 paiement) ──────────────
@@ -639,6 +648,32 @@ export async function getMyDeliveries(businessId: string, userId: string): Promi
       .order('created_at', { ascending: true })
       .limit(200) as never,
   );
+}
+
+/**
+ * Ventes de caisse « Emporter » / « Livraison » du jour (`today` : son début), hors annulées et
+ * remboursées, + celles de la veille pas encore remises, ou remises depuis minuit.
+ */
+export async function getTakeawayOrders(businessId: string, today: Date): Promise<Order[]> {
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const todayIso = today.toISOString();
+  return q<Order[]>(
+    supabase
+      .from('orders')
+      .select('*, items:order_items(*)')
+      .eq('business_id', businessId)
+      .in('order_channel', ['emporter', 'livraison'])
+      .in('status', ['paid', 'pending'])
+      .gte('created_at', yesterday.toISOString())
+      .or(`created_at.gte.${todayIso},delivery_status.neq.delivered,delivered_at.gte.${todayIso}`)
+      .order('created_at', { ascending: false }) as never,
+  );
+}
+
+/** Commande à emporter / en livraison prête à être remise (migration 228) */
+export async function markOrderReady(orderId: string): Promise<void> {
+  await q(supabase.rpc('mark_order_ready', { p_order_id: orderId }));
 }
 
 export async function startOrderPicking(orderId: string): Promise<void> {
