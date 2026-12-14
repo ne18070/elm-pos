@@ -3374,11 +3374,13 @@ export type Database = {
           id: number
           kind: string
           livreur_id: string | null
+          method: string | null
           note: string | null
           order_id: string | null
           order_label: string | null
           payment_id: string | null
           requalified_at: string | null
+          uid: string
           user_id: string | null
         }
         Insert: {
@@ -3390,11 +3392,13 @@ export type Database = {
           id?: number
           kind?: string
           livreur_id?: string | null
+          method?: string | null
           note?: string | null
           order_id?: string | null
           order_label?: string | null
           payment_id?: string | null
           requalified_at?: string | null
+          uid?: string
           user_id?: string | null
         }
         Update: {
@@ -3406,11 +3410,13 @@ export type Database = {
           id?: number
           kind?: string
           livreur_id?: string | null
+          method?: string | null
           note?: string | null
           order_id?: string | null
           order_label?: string | null
           payment_id?: string | null
           requalified_at?: string | null
+          uid?: string
           user_id?: string | null
         }
         Relationships: []
@@ -3427,6 +3433,7 @@ export type Database = {
           created_at: string
           id: string
           is_active: boolean
+          keeps_delivery_fee: boolean
           name: string
           notes: string | null
           phone: string
@@ -3437,6 +3444,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          keeps_delivery_fee?: boolean
           name: string
           notes?: string | null
           phone: string
@@ -3447,6 +3455,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          keeps_delivery_fee?: boolean
           name?: string
           notes?: string | null
           phone?: string
@@ -8315,7 +8324,11 @@ export type Database = {
       }
       livreurs_cash_balances: {
         Args: { p_business_id: string }
-        Returns: { livreur_id: string; name: string; balance: number; declared_7d: number }[]
+        Returns: { livreur_id: string; name: string; balance: number; declared_7d: number; keeps_delivery_fee: boolean }[]
+      }
+      pay_livreur: {
+        Args: { p_amount: number; p_balance: number; p_livreur_id: string; p_method: string }
+        Returns: number
       }
       requalify_livreur_payment: {
         Args: { p_entry_id: number }
@@ -8841,6 +8854,10 @@ export type Database = {
       }
       switch_business: { Args: { p_business_id: string }; Returns: undefined }
       sync_accounting: { Args: { p_business_id: string }; Returns: number }
+      sync_livreurs_accounting: {
+        Args: { p_business_id: string }
+        Returns: number
+      }
       sync_service_orders_accounting: {
         Args: { p_business_id: string }
         Returns: number

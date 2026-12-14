@@ -561,7 +561,7 @@ class PartnerRepository {
 
   // ── Argent à remettre par les livreurs (migration 219) ────────────────────
 
-  /// Boutique : livreurs qui ont déjà encaissé des espèces, avec ce qu'ils doivent
+  /// Boutique : livreurs actifs ou qui ont déjà encaissé, avec ce qu'ils doivent
   Future<List<LivreurCash>> livreursCash(String businessId) async {
     final rows = await _db.rpc('livreurs_cash_balances', params: {'p_business_id': businessId}) as List;
     return rows.whereType<Map>().map((r) => LivreurCash.fromJson(Map<String, dynamic>.from(r))).toList();
@@ -586,6 +586,26 @@ class PartnerRepository {
       'p_balance': cash.balance,
       'p_correction_reason': correctionReason,
     });
+  }
+
+  /// La boutique paie au livreur ce qu'elle lui doit (solde négatif, migration 229).
+  /// [method] : cash ou mobile_money. Refusé si le montant dû a changé depuis l'affichage.
+  Future<void> payLivreur(LivreurCash cash, double amount, String method) async {
+    await _db.rpc('pay_livreur', params: {
+      'p_livreur_id': cash.livreurId,
+      'p_amount': amount,
+      'p_balance': cash.balance,
+      'p_method': method,
+    });
+  }
+
+  /// Les frais de livraison reviennent à ce livreur (migration 229) ; responsables seulement (RLS)
+  Future<void> setLivreurKeepsFee(String livreurId, bool keeps) async {
+    final rows =
+        await _db.from('livreurs').update({'keeps_delivery_fee': keeps}).eq('id', livreurId).select('id');
+    if (rows.isEmpty) {
+      throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
+    }
   }
 
   /// Paiement déclaré hors espèces par le livreur, en réalité reçu en espèces :

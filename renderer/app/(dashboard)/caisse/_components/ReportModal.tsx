@@ -103,6 +103,7 @@ export function ReportModal({ data, onClose }: { data: ReportData; onClose: () =
               {data.totalRefunds > 0 && <RRow label="- Remboursements" value={fmt(data.totalRefunds)} />}
               {data.livreurCollected > 0 && <RRow label="- Encaissé par livreurs" value={`-${fmt(data.livreurCollected)}`} />}
               {data.livreurRemitted > 0 && <RRow label="+ Remis par livreurs" value={`+${fmt(data.livreurRemitted)}`} />}
+              {data.livreurRemitted < 0 && <RRow label="- Payé aux livreurs" value={fmt(data.livreurRemitted)} />}
               <RRow label="= ATTENDUES"       value={fmt(data.expectedCash)} bold />
             </div>
 

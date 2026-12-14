@@ -7,6 +7,7 @@ import 'data/boutique_repository.dart';
 import 'data/client_account.dart';
 import 'data/local_store.dart';
 import 'data/offline_cache.dart';
+import 'partner/partner_session.dart';
 import 'services/crash_reporting.dart';
 import 'services/push_service.dart';
 
@@ -29,6 +30,7 @@ Future<void> main() async {
   // qui lui transmettent le jeton FCM
   ClientAccount.instance = ClientAccount(Supabase.instance.client, store);
   await ClientAccount.instance.load();
+  await PartnerSession.loadLivreurOnly();
   // Sans configuration Firebase : no-op, l'app fonctionne sans notifications
   PushService.instance = PushService(repository, store, scaffoldMessengerKey);
   await PushService.instance.init();

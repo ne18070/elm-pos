@@ -16,7 +16,7 @@ export interface CashSession {
   total_orders: number | null;
   total_refunds: number | null;
   expected_cash: number | null;
-  /** Espèces encaissées par les livreurs / remises par eux (migration 219) */
+  /** Espèces encaissées par les livreurs / remises par eux, moins celles qui leur sont payées (219, 229) */
   livreur_collected?: number | null;
   livreur_remitted?: number | null;
   /** Acomptes et soldes reçus hors ventes de la session / rendus sur annulation (migration 222) */
@@ -37,7 +37,8 @@ export interface SessionLiveSummary {
   total_mobile: number;
   total_orders: number;
   total_refunds: number;
-  /** Espèces encaissées par les livreurs, comprises dans total_cash, et celles qu'ils ont remises (219) */
+  /** Espèces encaissées par les livreurs, comprises dans total_cash, et celles qu'ils ont remises (219)
+   *  moins celles qui leur ont été payées : peut être négatif (229) */
   livreur_collected?: number;
   livreur_remitted?: number;
   /** Espèces reçues sur une commande en attente ou d'une autre session, et celles rendues parce

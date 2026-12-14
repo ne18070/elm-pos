@@ -120,6 +120,7 @@ export function printReport(data: ReportData) {
     data.totalRefunds > 0 ? row('- Remboursements', `-${fmt(data.totalRefunds)}`) : '',
     data.livreurCollected > 0 ? row('- Encaissé par livreurs', `-${fmt(data.livreurCollected)}`) : '',
     data.livreurRemitted > 0 ? row('+ Remis par livreurs', `+${fmt(data.livreurRemitted)}`) : '',
+    data.livreurRemitted < 0 ? row('- Payé aux livreurs', fmt(data.livreurRemitted)) : '',
     row('= ESPÈCES ATTENDUES', fmt(data.expectedCash), true),
     ...(isZ && data.actualCash != null ? [
       hr,

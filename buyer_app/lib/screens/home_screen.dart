@@ -10,6 +10,7 @@ import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
+import '../partner/partner_session.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/client_drawer.dart';
@@ -76,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
+    PartnerSession.livreurOnly.addListener(_onLivreurOnly);
     _loadRecents();
     _loadBlocked();
     _restoreNear();
@@ -95,8 +97,19 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   AppLifecycleListener? _updateLifecycle;
 
+  /// Alerte touchée par un livreur : rouvre « Mes livraisons » sur la bonne boutique
+  PartnerAlert? _livreurAlert;
+
+  /// Livreur connecté ou déconnecté : l'accueil change, rien ne reste ouvert par-dessus
+  void _onLivreurOnly() {
+    if (!mounted) return;
+    setState(() => _livreurAlert = null);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   @override
   void dispose() {
+    PartnerSession.livreurOnly.removeListener(_onLivreurOnly);
     _updateLifecycle?.dispose();
     _linkSubscription?.cancel();
     _debounce?.cancel();
@@ -286,6 +299,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     // espace partenaire sur l'onglet concerné
     final partnerAlert = PartnerAlert.fromUri(uri);
     if (partnerAlert != null) {
+      if (PartnerSession.livreurOnly.value) {
+        setState(() => _livreurAlert = partnerAlert);
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
       await Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
           builder: (_) => PartnerScreen(alert: partnerAlert),
@@ -431,6 +449,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) {
+    // Livreur : « Mes livraisons » est l'accueil. Cet écran reste dessous pour les liens,
+    // les notifications et les mises à jour.
+    if (PartnerSession.livreurOnly.value) {
+      return PartnerScreen(key: ObjectKey(_livreurAlert), alert: _livreurAlert);
+    }
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     return AnnotatedRegion<SystemUiOverlayStyle>(

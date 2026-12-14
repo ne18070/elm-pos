@@ -241,11 +241,11 @@ async function claimAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: s
   };
 }
 
-/** Argent remis par le livreur et confirmé par la boutique, compte corrigé (migration 219), ou
- *  paiement déclaré hors espèces requalifié en espèces (migration 220) */
+/** Argent remis par le livreur et confirmé par la boutique, compte corrigé (migration 219),
+ *  livreur payé par la boutique (migration 229), ou paiement déclaré hors espèces requalifié en espèces (migration 220) */
 async function livreurCashAlert(admin: ReturnType<typeof getSupabaseAdmin>, entryId: number) {
   const { data } = await admin
-    .from('livreur_cash_entries').select('id, business_id, livreur_id, kind, amount, note, order_label').eq('id', entryId).maybeSingle();
+    .from('livreur_cash_entries').select('id, business_id, livreur_id, kind, method, amount, note, order_label').eq('id', entryId).maybeSingle();
   // « collected » n'est envoyé que pour une requalification : un encaissement normal n'alerte pas
   if (!data?.livreur_id || data.kind === 'declared') return null;
   const [{ data: biz }, { data: rec, error }] = await Promise.all([
@@ -262,12 +262,14 @@ async function livreurCashAlert(admin: ReturnType<typeof getSupabaseAdmin>, entr
   const shop = biz?.name || 'La boutique';
   const body = data.kind === 'remitted'
     ? `${shop} confirme avoir reçu ${amount} de votre part.`
-    : data.kind === 'collected'
-      ? `${shop} indique que ${amount} ont été encaissés en espèces${data.order_label ? ` (${data.order_label})` : ''} : somme ajoutée à ce que vous devez remettre.`
-      : `${shop} a retiré ${amount} de ce que vous devez remettre${data.note ? ` : ${data.note}` : ''}.`;
+    : data.kind === 'paid'
+      ? `${shop} indique vous avoir payé ${amount} en ${data.method === 'mobile_money' ? 'mobile money' : 'espèces'}.`
+      : data.kind === 'collected'
+        ? `${shop} indique que ${amount} ont été encaissés en espèces${data.order_label ? ` (${data.order_label})` : ''} : somme ajoutée à ce que vous devez remettre.`
+        : `${shop} a retiré ${amount} de ce que vous devez remettre${data.note ? ` : ${data.note}` : ''}.`;
   const alert: Alert = {
     businessId: data.business_id,
-    title: data.kind === 'remitted' ? '✅ Argent bien reçu' : '✏️ Compte corrigé',
+    title: data.kind === 'remitted' ? '✅ Argent bien reçu' : data.kind === 'paid' ? '💵 Paiement de la boutique' : '✏️ Compte corrigé',
     body,
     tag: `livreur-cash-${data.id}`,
     webUrl: null,

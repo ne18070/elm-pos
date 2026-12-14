@@ -34,7 +34,7 @@ export default function LivreursPage() {
   // Comptes de l'équipe au rôle Livreur (migration 204) — rattachables à une fiche
   const [accounts, setAccounts] = useState<User[]>([]);
   const [accountId, setAccountId] = useState('');
-  // Espèces à remettre, par fiche (migration 219 ; absente : rien n'est affiché)
+  // Espèces à remettre, par fiche (migration 219 ; absente : rien n'est affiché). Négatif : à lui payer
   const [cash, setCash] = useState<Record<string, LivreurCashBalance>>({});
   const [cashOf, setCashOf] = useState<string | null>(null);
 
@@ -62,7 +62,7 @@ export default function LivreursPage() {
 
   function openPanel(item: Livreur | null) {
     setForm(item
-      ? { name: item.name, phone: item.phone, is_active: item.is_active, notes: item.notes ?? '' }
+      ? { name: item.name, phone: item.phone, is_active: item.is_active, notes: item.notes ?? '', keeps_delivery_fee: item.keeps_delivery_fee }
       : EMPTY_FORM
     );
     setAccountId(item?.user_id ?? '');
@@ -92,8 +92,11 @@ export default function LivreursPage() {
   }
 
   async function remove(id: string) {
-    if ((cash[id]?.balance ?? 0) > 0) {
-      notifError('Ce livreur a encore de l\'argent à vous remettre : réglez son compte avant de le supprimer.');
+    const balance = cash[id]?.balance ?? 0;
+    if (balance !== 0) {
+      notifError(balance > 0
+        ? 'Ce livreur a encore de l\'argent à vous remettre : réglez son compte avant de le supprimer.'
+        : 'Vous devez encore de l\'argent à ce livreur : payez-le avant de le supprimer.');
       return;
     }
     if (!(await confirmAsync('Supprimer ce livreur ?'))) return;
@@ -181,6 +184,9 @@ export default function LivreursPage() {
                   ) : (
                     <p className="text-xs text-status-warning">Téléphone à compléter</p>
                   )}
+                  {l.keeps_delivery_fee && (
+                    <p className="text-xs text-content-secondary">Garde les frais de livraison</p>
+                  )}
                   {l.user_id && (
                     <p className="text-xs text-content-brand flex items-center gap-1">
                       <Smartphone className="w-3 h-3 shrink-0" />
@@ -194,7 +200,9 @@ export default function LivreursPage() {
                       <span>
                         {cash[l.id].balance > 0
                           ? <span className="font-semibold">{formatCurrency(cash[l.id].balance, business?.currency ?? 'XOF')} à recevoir</span>
-                          : 'Rien à recevoir : voir le détail'}
+                          : cash[l.id].balance < 0
+                            ? <span className="font-semibold">{formatCurrency(-cash[l.id].balance, business?.currency ?? 'XOF')} à lui payer</span>
+                            : 'Rien à recevoir : voir le détail'}
                         {cash[l.id].declared > 0 && (
                           <span className="block text-xs text-content-muted">
                             {formatCurrency(cash[l.id].declared, business?.currency ?? 'XOF')} déclarés hors espèces sur 7 jours, à vérifier
@@ -304,6 +312,22 @@ export default function LivreursPage() {
               }`} />
             </button>
           </div>
+          {(!panel?.item || form.keeps_delivery_fee !== undefined) && (
+            <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+              <input
+                type="checkbox" checked={!!form.keeps_delivery_fee}
+                onChange={(e) => setForm((f) => ({ ...f, keeps_delivery_fee: e.target.checked }))}
+                className="mt-0.5 w-5 h-5 shrink-0"
+              />
+              <span>
+                <span className="block text-sm font-medium text-content-primary">Les frais de livraison lui reviennent</span>
+                <span className="block text-xs text-content-muted">
+                  À chaque commande qu&apos;il livre, ils sont retirés de ce qu&apos;il doit vous remettre. Commande déjà payée :
+                  vous les lui devez. Laissez décoché s&apos;il a un salaire.
+                </span>
+              </span>
+            </label>
+          )}
           <div>
             <label className="label">Notes</label>
             <textarea

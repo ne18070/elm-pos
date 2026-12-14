@@ -12,6 +12,8 @@ export interface Livreur {
   notes?: string | null;
   /** Compte du personnel (rôle livreur) rattaché à cette fiche — migration 204. */
   user_id?: string | null;
+  /** Les frais des commandes qu'il livre lui reviennent (migration 229) ; absent : pas encore appliquée */
+  keeps_delivery_fee?: boolean;
   created_at: string;
 }
 
@@ -20,6 +22,7 @@ export type LivreurForm = {
   phone: string;
   is_active: boolean;
   notes?: string | null;
+  keeps_delivery_fee?: boolean;
 };
 
 export async function getLivreurs(businessId: string): Promise<Livreur[]> {

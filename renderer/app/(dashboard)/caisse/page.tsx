@@ -385,6 +385,9 @@ export default function CaissePage() {
                     {(summary.livreur_remitted ?? 0) > 0 && (
                       <div className="flex justify-between"><span className="text-content-secondary">+ Remis par les livreurs</span><span className="text-status-success">+{fmt(summary.livreur_remitted ?? 0)}</span></div>
                     )}
+                    {(summary.livreur_remitted ?? 0) < 0 && (
+                      <div className="flex justify-between"><span className="text-content-secondary">- Payé aux livreurs</span><span className="text-status-error">{fmt(summary.livreur_remitted ?? 0)}</span></div>
+                    )}
                     <div className="flex justify-between font-bold border-t border-surface-border pt-2">
                       <span className="text-content-primary">Total attendu</span>
                       <span className="text-content-brand">{fmt(expectedCashOf(session, summary))}</span>

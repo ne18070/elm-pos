@@ -32,6 +32,54 @@ void main() {
     expect(cash.entries.any((e) => e.requalifiable), isFalse);
   });
 
+  test('frais de livraison gardés par le livreur (migration 229)', () {
+    final owed = LivreurCash.fromJson({
+      'livreur_id': 'l1',
+      'balance': -200,
+      'entries': [
+        {'kind': 'paid', 'method': 'cash', 'amount': 100, 'note': 'Payé au livreur', 'actor_name': 'Awa'},
+        {'kind': 'paid', 'method': 'mobile_money', 'amount': 100},
+        {'kind': 'fee', 'amount': 200, 'note': 'Frais de livraison gardés', 'order_label': '#ABCDEF12 · Fatou'},
+      ],
+    });
+    expect((owed.toPay, owed.due, owed.keepsFees, owed.accountTitle), (true, 200.0, true, 'Argent à recevoir'));
+    expect(owed.entries.map((e) => '${e.sign}${e.label}'), [
+      '+ Payé au livreur en espèces · par Awa',
+      '+ Payé au livreur en mobile money',
+      '− Frais de livraison gardés · #ABCDEF12 · Fatou',
+    ]);
+    expect((cash.toPay, cash.due, cash.keepsFees, cash.accountTitle), (false, 10000.0, false, 'Argent à remettre'));
+  });
+
+  testWidgets('payer le livreur : tout par défaut, jamais plus que dû', (tester) async {
+    ({double amount, String method})? result;
+    const owed = LivreurCash(livreurId: 'l1', name: 'Modou', balance: -200);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => TextButton(
+          onPressed: () async => result = await showDialog(
+            context: context,
+            builder: (_) => const PayLivreurDialog(cash: owed, currency: 'XOF'),
+          ),
+          child: const Text('ouvrir'),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('ouvrir'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '201');
+    await tester.pump();
+    await tester.tap(find.text('Confirmer'));
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    await tester.enterText(find.byType(TextField), '150');
+    await tester.tap(find.text('Mobile money'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirmer'));
+    await tester.pumpAndSettle();
+    expect(result, (amount: 150.0, method: 'mobile_money'));
+  });
+
   Future<({double amount, String? reason})?> settle(
     WidgetTester tester, {
     String? amount,

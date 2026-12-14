@@ -125,7 +125,7 @@ export interface JournalEntry {
   entry_date: string;
   reference: string | null;
   description: string;
-  source: 'manual' | 'order' | 'stock' | 'refund' | 'adjustment' | 'hotel' | 'rental' | 'honoraires' | 'voiture' | 'service_order';
+  source: 'manual' | 'order' | 'stock' | 'refund' | 'adjustment' | 'hotel' | 'rental' | 'honoraires' | 'voiture' | 'service_order' | 'livreur';
   source_id: string | null;
   created_at: string;
   lines: JournalLine[];
@@ -1243,6 +1243,19 @@ export async function syncHonorairesAccounting(businessId: string): Promise<numb
     if (ok) count++;
   }
   return count;
+}
+
+// --- Synchronisation du compte des livreurs ----------------------------------
+//
+// Calcul en base (migration 229) : frais de livraison gardés par le livreur (612) et
+// paiements au livreur en mobile money. Les espèces remises ou payées ne sortent pas du 571.
+
+export async function syncLivreursAccounting(businessId: string): Promise<number> {
+  const { data, error } = await rpc('sync_livreurs_accounting', { p_business_id: businessId });
+  // Migration 229 pas encore appliquée : rien à synchroniser
+  if (error?.code === 'PGRST202') return 0;
+  if (error) throw new Error(error.message);
+  return Number(data ?? 0);
 }
 
 // --- Synchronisation des travaux de l'atelier (prestations) ------------------

@@ -187,8 +187,8 @@ export default function MesLivraisonsPage() {
           <button onClick={() => setShowCash(true)}
             className="card max-w-xl w-full p-4 mb-3 flex items-center gap-3 text-left min-h-[44px] hover:bg-surface-hover">
             <Banknote className="w-5 h-5 text-content-brand shrink-0" />
-            <span className="flex-1 text-sm text-content-secondary">Espèces à remettre à la boutique</span>
-            <span className="font-bold text-content-primary">{fmt(cashDue)}</span>
+            <span className="flex-1 text-sm text-content-secondary">{cashDue < 0 ? 'La boutique vous doit' : 'Espèces à remettre à la boutique'}</span>
+            <span className="font-bold text-content-primary">{fmt(Math.abs(cashDue))}</span>
           </button>
         )}
         {loading ? (

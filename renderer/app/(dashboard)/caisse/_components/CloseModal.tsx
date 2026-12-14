@@ -89,6 +89,7 @@ export function CloseModal({
           {summary.total_refunds > 0 && <div className="flex justify-between"><span className="text-content-secondary">Remboursements (Espèces)</span><span className="text-status-error">-{fmt(summary.total_refunds)}</span></div>}
           {(summary.livreur_collected ?? 0) > 0 && <div className="flex justify-between"><span className="text-content-secondary">Encaissé par les livreurs</span><span className="text-content-primary">-{fmt(summary.livreur_collected ?? 0)}</span></div>}
           {(summary.livreur_remitted ?? 0) > 0 && <div className="flex justify-between"><span className="text-content-secondary">Remis par les livreurs</span><span className="text-status-success">+{fmt(summary.livreur_remitted ?? 0)}</span></div>}
+          {(summary.livreur_remitted ?? 0) < 0 && <div className="flex justify-between"><span className="text-content-secondary">Payé aux livreurs</span><span className="text-status-error">{fmt(summary.livreur_remitted ?? 0)}</span></div>}
           <div className="flex justify-between font-bold border-t border-surface-border pt-2 mt-1"><span className="text-content-primary">Total ventes</span><span className="text-content-brand">{fmt(summary.total_sales)}</span></div>
           <div className="flex justify-between font-semibold"><span className="text-content-primary">Espèces attendues en caisse</span><span className="text-content-primary">{fmt(expectedCash)}</span></div>
         </div>

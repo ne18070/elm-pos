@@ -87,6 +87,7 @@ export const SOURCE_LABELS: Record<string, { label: string; color: string }> = {
   voiture:       { label: 'Véhicule',    color: 'text-yellow-900 bg-yellow-900/20 border-yellow-700'           },
   honoraires:    { label: 'Honoraires',  color: 'text-violet-900 bg-violet-900/20 border-violet-700'           },
   service_order: { label: 'Prestation',  color: 'text-emerald-900 bg-emerald-900/20 border-emerald-700'       },
+  livreur:       { label: 'Livreur',     color: 'text-content-secondary bg-surface-card border-surface-border' },
   rental:        { label: 'Location',    color: 'text-rose-900 bg-rose-900/20 border-rose-700'                 },
 };
 

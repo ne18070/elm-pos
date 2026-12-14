@@ -11,6 +11,7 @@ import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
 import 'delivery_failure.dart';
 import 'handover_location.dart';
+import '../widgets/contact_sheet.dart';
 import 'livreur_cash.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
@@ -445,7 +446,7 @@ class _LivreurHomeState extends State<LivreurHome> {
     final nothingFound =
         !search.isEmpty && !_searchingPhone && active.isEmpty && done.isEmpty && claimable.isEmpty;
     final cash = _cash;
-    final owesCash = cash != null && cash.balance > 0;
+    final openAccount = cash != null && cash.balance != 0;
     final onExit = widget.onExit;
     final scaffold = Scaffold(
       appBar: AppBar(
@@ -475,10 +476,11 @@ class _LivreurHomeState extends State<LivreurHome> {
               if (value == 'cash') _openCash();
               if (value == 'notifications') _openNotifications();
               if (value == 'location') _setRecordLocation(_recordLocation != true);
+              if (value == 'contact') showContactSheet(context);
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => [
-              if (_cash != null) const PopupMenuItem(value: 'cash', child: Text('Argent à remettre')),
+              if (_cash != null) PopupMenuItem(value: 'cash', child: Text(_cash!.accountTitle)),
               const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
               PopupMenuItem(
                 value: 'location',
@@ -486,6 +488,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                     ? 'Ne plus enregistrer ma position à « Livrée »'
                     : 'Enregistrer ma position à « Livrée »'),
               ),
+              const PopupMenuItem(value: 'contact', child: Text('Contacter ELM')),
               const PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
             ],
           ),
@@ -509,7 +512,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(silent: true),
-                  child: _orders.isEmpty && _claimable.isEmpty && !owesCash
+                  child: _orders.isEmpty && _claimable.isEmpty && !openAccount
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: const [
@@ -527,7 +530,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                           children: [
-                            if (owesCash) ...[
+                            if (openAccount) ...[
                               LivreurCashCard(cash: cash, currency: _business.currency, onTap: _openCash),
                               const SizedBox(height: 12),
                             ],

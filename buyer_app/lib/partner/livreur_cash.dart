@@ -6,7 +6,8 @@ import 'partner_repository.dart';
 import 'partner_widgets.dart';
 
 /// Argent à remettre par les livreurs (migration 219) : espèces qu'ils ont encaissées,
-/// dues à la boutique jusqu'à ce qu'elle confirme les avoir reçues.
+/// dues à la boutique jusqu'à ce qu'elle confirme les avoir reçues. Solde négatif (frais de
+/// livraison qui lui reviennent, migration 229) : la boutique lui doit de l'argent.
 class LivreurCashEntry {
   const LivreurCashEntry({
     required this.id,
@@ -16,6 +17,7 @@ class LivreurCashEntry {
     this.orderLabel,
     this.note,
     this.actorName,
+    this.method,
     this.requalifiable = false,
   });
 
@@ -27,13 +29,15 @@ class LivreurCashEntry {
         orderLabel: json['order_label'] as String?,
         note: json['note'] as String?,
         actorName: json['actor_name'] as String?,
+        method: json['method'] as String?,
         requalifiable: json['requalifiable'] == true,
       );
 
   final int id;
 
   /// collected (encaissé) · remitted (reçu par la boutique) · corrected (retiré du compte) ·
-  /// declared (déclaré hors espèces, pas dû)
+  /// declared (déclaré hors espèces, pas dû) · fee (frais de livraison gardés par le livreur) ·
+  /// paid (payé au livreur)
   final String kind;
   final double amount;
   final DateTime createdAt;
@@ -41,17 +45,23 @@ class LivreurCashEntry {
   final String? note;
   final String? actorName;
 
+  /// Mode d'un paiement au livreur : cash ou mobile_money
+  final String? method;
+
   /// Déclaré hors espèces : la boutique peut dire « c'était des espèces » (migration 220)
   final bool requalifiable;
 
   /// Effet sur ce que le livreur doit
-  String get sign => switch (kind) { 'collected' => '+ ', 'declared' => '', _ => '− ' };
+  String get sign => switch (kind) { 'collected' || 'paid' => '+ ', 'declared' => '', _ => '− ' };
 
   /// Mêmes textes que le web (livreurCashLabel, renderer/components/livreurs/LivreurCashDrawer.tsx)
   String get label => switch (kind) {
         'collected' => 'Encaissé${orderLabel == null ? '' : ' · $orderLabel'}${note == null ? '' : ' · $note'}',
         'declared' => 'Déclaré : ${note?.toLowerCase() ?? 'autre paiement'}${orderLabel == null ? '' : ' · $orderLabel'}',
         'remitted' => 'Remis à la boutique${actorName == null ? '' : ' · reçu par $actorName'}',
+        'fee' => 'Frais de livraison gardés${orderLabel == null ? '' : ' · $orderLabel'}',
+        'paid' => 'Payé au livreur en ${method == 'mobile_money' ? 'mobile money' : 'espèces'}'
+            '${actorName == null ? '' : ' · par $actorName'}',
         _ => 'Corrigé${note == null ? '' : ' · $note'}',
       };
 }
@@ -62,6 +72,7 @@ class LivreurCash {
     required this.name,
     required this.balance,
     this.declared = 0,
+    this.keepsDeliveryFee,
     this.entries = const [],
   });
 
@@ -69,6 +80,7 @@ class LivreurCash {
         livreurId: '${json['livreur_id']}',
         name: '${json['name'] ?? 'Livreur'}',
         balance: double.tryParse('${json['balance']}') ?? 0,
+        keepsDeliveryFee: json['keeps_delivery_fee'] as bool?,
         declared: double.tryParse('${json['declared_7d']}') ?? 0,
         entries: ((json['entries'] as List?) ?? const [])
             .whereType<Map>()
@@ -79,11 +91,23 @@ class LivreurCash {
   final String livreurId;
   final String name;
 
-  /// Reste à remettre
+  /// Reste à remettre ; négatif : la boutique doit cet argent au livreur
   final double balance;
+
+  bool get toPay => balance < 0;
+  double get due => balance.abs();
+
+  /// Des frais de livraison sont déjà comptés dans ses derniers mouvements
+  bool get keepsFees => entries.any((e) => e.kind == 'fee');
+
+  /// Titre du compte, vu par le livreur
+  String get accountTitle => toPay ? 'Argent à recevoir' : 'Argent à remettre';
 
   /// Déclaré hors espèces ces 7 derniers jours, à vérifier (liste de la boutique)
   final double declared;
+
+  /// Réglage : les frais des commandes qu'il livre lui reviennent. null : migration 229 absente
+  final bool? keepsDeliveryFee;
 
   /// 60 derniers mouvements, le plus récent d'abord
   final List<LivreurCashEntry> entries;
@@ -102,9 +126,9 @@ class LivreurCashCard extends StatelessWidget {
         margin: EdgeInsets.zero,
         child: ListTile(
           leading: const Icon(Icons.payments_outlined),
-          title: const Text('Espèces à remettre à la boutique'),
+          title: Text(cash.toPay ? 'La boutique vous doit' : 'Espèces à remettre à la boutique'),
           subtitle: Text(
-            formatCurrency(cash.balance, currency),
+            formatCurrency(cash.due, currency),
             style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
           trailing: const Icon(Icons.chevron_right_rounded),
@@ -113,7 +137,7 @@ class LivreurCashCard extends StatelessWidget {
       );
 }
 
-/// Boutique : livreurs qui ont encaissé des espèces et ce qu'ils doivent remettre
+/// Boutique : ses livreurs et ce qu'ils doivent remettre
 class LivreursCashScreen extends StatefulWidget {
   const LivreursCashScreen({super.key, required this.repository, required this.business});
 
@@ -179,7 +203,7 @@ class _LivreursCashScreenState extends State<LivreursCashScreen> {
                       padding: EdgeInsets.only(top: 60),
                       child: PartnerEmptyState(
                         icon: Icons.payments_outlined,
-                        message: 'Aucune espèce encaissée par vos livreurs.\n'
+                        message: 'Aucun livreur.\n'
                             'Quand un livreur encaisse une commande en espèces depuis son espace, '
                             'le montant qu’il doit vous remettre apparaît ici.',
                       ),
@@ -190,12 +214,13 @@ class _LivreursCashScreenState extends State<LivreursCashScreen> {
                       child: ListTile(
                         title: Text(l.name),
                         subtitle: Text([
-                          l.balance > 0 ? 'À recevoir' : 'Rien à recevoir',
+                          l.toPay ? 'À lui payer' : l.balance > 0 ? 'À recevoir' : 'Rien à recevoir',
+                          if (l.keepsDeliveryFee == true) 'Garde les frais de livraison',
                           if (l.declared > 0)
                             '${formatCurrency(l.declared, currency)} déclarés hors espèces sur 7 jours, à vérifier',
                         ].join('\n')),
                         trailing: Text(
-                          formatCurrency(l.balance, currency),
+                          formatCurrency(l.due, currency),
                           style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         onTap: () => _open(l),
@@ -263,6 +288,34 @@ class _LivreurCashScreenState extends State<LivreurCashScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _pay(LivreurCash cash) async {
+    final result = await showDialog<({double amount, String method})>(
+      context: context,
+      builder: (_) => PayLivreurDialog(cash: cash, currency: widget.business.currency),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.payLivreur(cash, result.amount, result.method);
+      if (mounted) showPartnerToast(context, 'Paiement au livreur enregistré');
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    }
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _setKeepsFee(LivreurCash cash, bool keeps) async {
+    setState(() => _busy = true);
+    try {
+      await widget.repository.setLivreurKeepsFee(cash.livreurId, keeps);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    }
+    await _load();
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _requalify(LivreurCashEntry entry) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -295,15 +348,15 @@ class _LivreurCashScreenState extends State<LivreurCashScreen> {
     final currency = widget.business.currency;
     final forShop = widget.livreurId != null;
     return Scaffold(
-      appBar: AppBar(title: Text(forShop ? (cash?.name ?? 'Livreur') : 'Argent à remettre')),
-      bottomNavigationBar: forShop && cash != null && cash.balance > 0
+      appBar: AppBar(title: Text(forShop ? (cash?.name ?? 'Livreur') : (cash?.accountTitle ?? 'Argent à remettre'))),
+      bottomNavigationBar: forShop && cash != null && cash.balance != 0
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                 child: FilledButton.icon(
-                  onPressed: _busy ? null : () => _settle(cash),
+                  onPressed: _busy ? null : () => cash.toPay ? _pay(cash) : _settle(cash),
                   icon: const Icon(Icons.check_rounded),
-                  label: const Text('J’ai reçu l’argent'),
+                  label: Text(cash.toPay ? 'J’ai payé le livreur' : 'J’ai reçu l’argent'),
                 ),
               ),
             )
@@ -316,18 +369,45 @@ class _LivreurCashScreenState extends State<LivreurCashScreen> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 children: [
-                  Text(forShop ? 'À recevoir' : 'À remettre à ${widget.business.name}', style: theme.textTheme.bodyMedium),
                   Text(
-                    formatCurrency(cash.balance, currency),
+                    cash.toPay
+                        ? (forShop ? 'À payer au livreur' : '${widget.business.name} vous doit')
+                        : (forShop ? 'À recevoir' : 'À remettre à ${widget.business.name}'),
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  Text(
+                    formatCurrency(cash.due, currency),
                     style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    forShop
-                        ? 'Espèces encaissées par le livreur depuis son espace.'
-                        : 'Espèces que vous avez encaissées. La boutique confirme quand elle les reçoit.',
+                    cash.toPay
+                        ? (forShop
+                            ? 'Frais de livraison qui lui reviennent. Déduits de ses prochaines espèces, ou payez-le maintenant.'
+                            : 'Vos frais de livraison. Déduits des prochaines espèces que vous encaissez, ou payés par la boutique.')
+                        : (forShop
+                            ? 'Espèces encaissées par le livreur depuis son espace'
+                                '${cash.keepsFees ? ', ses frais de livraison déjà déduits' : ''}.'
+                            : 'Espèces que vous avez encaissées'
+                                '${cash.keepsFees ? ', vos frais de livraison déjà déduits' : ''}. '
+                                'La boutique confirme quand elle les reçoit.'),
                     style: theme.textTheme.bodySmall,
                   ),
+                  if (forShop &&
+                      cash.keepsDeliveryFee != null &&
+                      const ['owner', 'admin', 'manager'].contains(widget.business.role)) ...[
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: cash.keepsDeliveryFee!,
+                      onChanged: _busy ? null : (v) => _setKeepsFee(cash, v),
+                      title: const Text('Les frais de livraison lui reviennent'),
+                      subtitle: const Text(
+                        'À chaque commande qu’il livre, ils sont retirés de ce qu’il doit vous remettre. '
+                        'Commande déjà payée : vous les lui devez. Laissez désactivé s’il a un salaire.',
+                      ),
+                    ),
+                  ],
                   const Divider(height: 28),
                   if (cash.entries.isEmpty) const Text('Aucun encaissement en espèces.'),
                   for (final e in cash.entries) ...[
@@ -451,6 +531,83 @@ class _SettleLivreurCashDialogState extends State<SettleLivreurCashDialog> {
         FilledButton(
           onPressed:
               valid ? () => Navigator.of(context).pop((amount: amount, reason: _correction ? reason : null)) : null,
+          child: const Text('Confirmer'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Montant payé au livreur (tout par défaut) : espèces de la caisse ou mobile money
+class PayLivreurDialog extends StatefulWidget {
+  const PayLivreurDialog({super.key, required this.cash, required this.currency});
+
+  final LivreurCash cash;
+  final String currency;
+
+  @override
+  State<PayLivreurDialog> createState() => _PayLivreurDialogState();
+}
+
+class _PayLivreurDialogState extends State<PayLivreurDialog> {
+  late final _amount = TextEditingController(text: amountInput(widget.cash.due));
+  String _method = 'cash';
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final due = widget.cash.due;
+    final amount = parseAmount(_amount.text);
+    final tooHigh = amount != null && amount > due;
+    final valid = amount != null && amount > 0 && !tooHigh;
+    return AlertDialog(
+      title: const Text('Payer le livreur'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Montant payé au livreur',
+                suffixText: currencyLabel(widget.currency),
+                errorText: tooHigh ? 'Au plus ${formatCurrency(due, widget.currency)}' : null,
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            if (valid && amount < due) ...[
+              const SizedBox(height: 8),
+              Text('Il restera ${formatCurrency(due - amount, widget.currency)} à payer.'),
+            ],
+            const SizedBox(height: 16),
+            const Text('Payé en'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (value, label) in const [('cash', 'Espèces de la caisse'), ('mobile_money', 'Mobile money')])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _method == value,
+                    onSelected: (_) => setState(() => _method = value),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Annuler')),
+        FilledButton(
+          onPressed: valid ? () => Navigator.of(context).pop((amount: amount, method: _method)) : null,
           child: const Text('Confirmer'),
         ),
       ],

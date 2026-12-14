@@ -397,8 +397,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
   }
 
   String? get _livreursCashLabel {
-    final due = _livreursCash.fold<double>(0, (sum, l) => sum + l.balance);
-    return due > 0 ? '${formatCurrency(due, _business?.currency ?? 'XOF')} à recevoir' : 'Rien à recevoir';
+    final currency = _business?.currency ?? 'XOF';
+    // L'un ne compense pas l'autre : ce ne sont pas les mêmes livreurs
+    double total(double Function(LivreurCash l) of) => _livreursCash.fold(0, (sum, l) => sum + of(l));
+    final due = total((l) => l.toPay ? 0 : l.due);
+    final toPay = total((l) => l.toPay ? l.due : 0);
+    if (due == 0 && toPay == 0) return 'Rien à recevoir';
+    return [
+      if (due > 0) '${formatCurrency(due, currency)} à recevoir',
+      if (toPay > 0) '${formatCurrency(toPay, currency)} à payer',
+    ].join(' · ');
   }
 
   Future<void> _openInviteClients() async {
@@ -645,7 +653,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _pendingName = pendingName;
         _pendingKind = BusinessKind.fromSector(pendingSector);
       });
+      unawaited(PartnerSession.setLivreurOnly(manageable.isEmpty && _livreurBusinesses.isNotEmpty));
       if (manageable.isEmpty) {
+        if (!mounted) return;
         setState(() => _loading = false);
         // Inscription faite dans l'app : l'établissement se crée tout seul à la première
         // connexion (une fois : en cas d'échec, le formulaire reste pour réessayer)
@@ -956,6 +966,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onExit: livreurOnly ? null : () => unawaited(_exitLivreurMode()),
         exitLabel: livreurOnly ? null : _business?.name,
       );
+    }
+    // Livreur au lancement : pas l'espace boutique le temps du chargement
+    if (_loading && PartnerSession.livreurOnly.value) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final business = _business;
     return Scaffold(

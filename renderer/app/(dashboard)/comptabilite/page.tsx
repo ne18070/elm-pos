@@ -14,7 +14,7 @@ import { useCan } from '@/hooks/usePermission';
 import {
   getJournalEntries, syncAccounting, syncHotelAccounting, getTrialBalance,
   deleteJournalEntries, getAccounts, computeIncomeStatement, computeBalanceSheet,
-  syncHonorairesAccounting, syncServiceOrdersAccounting, clearJournal,
+  syncHonorairesAccounting, syncServiceOrdersAccounting, syncLivreursAccounting, clearJournal,
 } from '@services/supabase/accounting';
 import type { JournalEntry, TrialBalanceLine, Account } from '@services/supabase/accounting';
 
@@ -123,6 +123,7 @@ export default function ComptabilitePage() {
         hasFeature(business, 'hotel') ? syncHotelAccounting(business.id) : Promise.resolve(0),
         hasFeature(business, 'honoraires') || hasFeature(business, 'dossiers') ? syncHonorairesAccounting(business.id) : Promise.resolve(0),
         hasFeature(business, 'service') || hasFeature(business, 'services') ? syncServiceOrdersAccounting(business.id) : Promise.resolve(0),
+        syncLivreursAccounting(business.id),
       ]);
 
       const total = results.reduce((s, r) => s + (r.status === 'fulfilled' ? (r.value as number) : 0), 0);

@@ -178,7 +178,7 @@ class PartnerDrawer extends StatelessWidget {
   /// null : pas livreur
   final VoidCallback? onOpenDeliveries;
 
-  /// « Argent des livreurs » (migration 219). null : aucun livreur n'a encaissé d'espèces
+  /// « Argent des livreurs » (migration 219). null : aucun livreur
   final VoidCallback? onOpenLivreursCash;
   final String? livreursCashLabel;
 

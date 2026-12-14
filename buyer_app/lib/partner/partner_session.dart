@@ -51,6 +51,32 @@ class PartnerSession extends ChangeNotifier {
     return prefs.getString(_storageKey) != null;
   }
 
+  static const _livreurOnlyKey = 'partner_livreur_only';
+
+  /// Compte seulement livreur connecté sur ce téléphone : l'app s'ouvre sur « Mes
+  /// livraisons » à la place de l'annuaire (HomeScreen). Lu au démarrage, avant le premier écran.
+  static final livreurOnly = ValueNotifier<bool>(false);
+
+  static Future<void> loadLivreurOnly() async {
+    final prefs = await SharedPreferences.getInstance();
+    livreurOnly.value = (prefs.getBool(_livreurOnlyKey) ?? false) && prefs.getString(_storageKey) != null;
+  }
+
+  /// Rôles du compte relus. Devenu gérant : compte au prochain lancement seulement, pour
+  /// ne pas fermer l'espace en cours d'utilisation.
+  static Future<void> setLivreurOnly(bool value) async {
+    if (value) livreurOnly.value = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_livreurOnlyKey, value);
+  }
+
+  /// Plus de session : l'annuaire redevient l'accueil
+  static Future<void> _forget(SharedPreferences prefs) async {
+    await prefs.remove(_storageKey);
+    await prefs.remove(_livreurOnlyKey);
+    livreurOnly.value = false;
+  }
+
   Future<void>? _restoring;
 
   /// Session enregistrée mais pas encore restaurée (échec réseau au
@@ -84,11 +110,11 @@ class PartnerSession extends ChangeNotifier {
       // ouverture sans réseau.
     } on AuthException {
       // Jeton révoqué ou expiré depuis trop longtemps : nouvelle connexion
-      await prefs.remove(_storageKey);
+      await _forget(prefs);
       _restored = true;
     } on FormatException {
       // Session enregistrée illisible
-      await prefs.remove(_storageKey);
+      await _forget(prefs);
       _restored = true;
     } catch (_) {
       // Autre échec réseau (socket, DNS…) : même chose qu'AuthRetryableFetchException
@@ -114,7 +140,7 @@ class PartnerSession extends ChangeNotifier {
     // Seule une déconnexion efface la session enregistrée : un événement sans
     // session (état initial, rafraîchissement raté hors ligne) ne doit pas la perdre.
     if (state.event == AuthChangeEvent.signedOut) {
-      await prefs.remove(_storageKey);
+      await _forget(prefs);
     } else if (session != null) {
       await prefs.setString(_storageKey, jsonEncode(session.toJson()));
     }
@@ -177,7 +203,7 @@ class PartnerSession extends ChangeNotifier {
     } finally {
       BusinessHeaderClient.instance.businessId = null;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_storageKey);
+      await _forget(prefs);
       notifyListeners();
     }
   }
