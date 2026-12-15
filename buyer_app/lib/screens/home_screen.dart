@@ -78,6 +78,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     PartnerSession.livreurOnly.addListener(_onLivreurOnly);
+    PartnerSession.livreurBrowsing.addListener(_onLivreurBrowsing);
     _loadRecents();
     _loadBlocked();
     _restoreNear();
@@ -107,9 +108,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
+  /// Livreur : annuaire ouvert ou retour à « Mes livraisons »
+  void _onLivreurBrowsing() {
+    if (mounted) setState(() {});
+  }
+
+  /// Livreur dans l'annuaire : retour à « Mes livraisons », rien ne reste ouvert
+  void _backToDeliveries() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    PartnerSession.livreurBrowsing.value = false;
+  }
+
   @override
   void dispose() {
     PartnerSession.livreurOnly.removeListener(_onLivreurOnly);
+    PartnerSession.livreurBrowsing.removeListener(_onLivreurBrowsing);
     _updateLifecycle?.dispose();
     _linkSubscription?.cancel();
     _debounce?.cancel();
@@ -244,7 +257,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget _buildDrawer() => ClientDrawer(
         onOpenTracking: _openMyTracking,
         onOpenAccount: _openClientAccount,
-        onOpenPartner: () => _push(const PartnerScreen()),
+        onOpenPartner: () => PartnerSession.livreurOnly.value ? _backToDeliveries() : _push(const PartnerScreen()),
         onNotifications: () => _push(const NotificationsScreen()),
         onBlocked: _openBlocked,
         onContact: () => showContactSheet(context),
@@ -300,6 +313,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     final partnerAlert = PartnerAlert.fromUri(uri);
     if (partnerAlert != null) {
       if (PartnerSession.livreurOnly.value) {
+        PartnerSession.livreurBrowsing.value = false;
         setState(() => _livreurAlert = partnerAlert);
         Navigator.of(context).popUntil((route) => route.isFirst);
         return;
@@ -451,7 +465,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     // Livreur : « Mes livraisons » est l'accueil. Cet écran reste dessous pour les liens,
     // les notifications et les mises à jour.
-    if (PartnerSession.livreurOnly.value) {
+    final browsing = PartnerSession.livreurOnly.value && PartnerSession.livreurBrowsing.value;
+    if (PartnerSession.livreurOnly.value && !browsing) {
       return PartnerScreen(key: ObjectKey(_livreurAlert), alert: _livreurAlert);
     }
     final theme = Theme.of(context);
@@ -459,8 +474,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Icônes de la barre d'état en clair sur le bandeau marine
       value: SystemUiOverlayStyle.light,
-      child: Scaffold(
+      child: PopScope(
+        // Livreur dans l'annuaire : retour arrière = « Mes livraisons »
+        canPop: !browsing,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && browsing) _backToDeliveries();
+        },
+        child: Scaffold(
         drawer: _buildDrawer(),
+        floatingActionButton: browsing
+            ? FloatingActionButton.extended(
+                onPressed: _backToDeliveries,
+                icon: const Icon(Icons.delivery_dining_outlined),
+                label: const Text('Mes livraisons'),
+              )
+            : null,
         body: Column(
           children: [
             // Bande marine sous la barre d'état, toujours visible au défilement
@@ -522,6 +550,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
           ],
         ),
+      ),
       ),
     );
   }

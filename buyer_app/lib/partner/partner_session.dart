@@ -75,6 +75,11 @@ class PartnerSession extends ChangeNotifier {
   /// livraisons » à la place de l'annuaire (HomeScreen). Lu au démarrage, avant le premier écran.
   static final livreurOnly = ValueNotifier<bool>(false);
 
+  /// Livreur parti commander dans une boutique (« Boutiques ELM ») : l'annuaire
+  /// remplace « Mes livraisons » jusqu'au retour (bouton, retour arrière, alerte).
+  /// En mémoire seulement : l'app rouvre toujours sur « Mes livraisons ».
+  static final livreurBrowsing = ValueNotifier<bool>(false);
+
   static Future<void> loadLivreurOnly() async {
     final prefs = await SharedPreferences.getInstance();
     livreurOnly.value = (prefs.getBool(_livreurOnlyKey) ?? false) && prefs.getString(_storageKey) != null;
@@ -93,6 +98,7 @@ class PartnerSession extends ChangeNotifier {
     await prefs.remove(_storageKey);
     await prefs.remove(_livreurOnlyKey);
     livreurOnly.value = false;
+    livreurBrowsing.value = false;
   }
 
   Future<void>? _restoring;

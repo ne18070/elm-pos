@@ -36,6 +36,7 @@ class LivreurHome extends StatefulWidget {
     this.initialBusinessId,
     this.onExit,
     this.exitLabel,
+    this.onOpenShops,
   });
 
   /// Boutique d'une alerte « Nouvelle livraison » touchée
@@ -54,6 +55,10 @@ class LivreurHome extends StatefulWidget {
   /// nom). null : compte seulement livreur, rien derrière.
   final VoidCallback? onExit;
   final String? exitLabel;
+
+  /// Compte seulement livreur (« Mes livraisons » = accueil) : ouvre l'annuaire pour
+  /// commander comme client. null : l'annuaire est déjà derrière.
+  final VoidCallback? onOpenShops;
 
   @override
   State<LivreurHome> createState() => _LivreurHomeState();
@@ -670,6 +675,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         actions: [
           PopupMenuButton<String>(
             onSelected: (value) {
+              if (value == 'shops') widget.onOpenShops?.call();
               if (value == 'cash') _chooseCash();
               if (value == 'code') _showMyCode();
               if (value == 'notifications') _openNotifications();
@@ -678,6 +684,8 @@ class _LivreurHomeState extends State<LivreurHome> {
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => [
+              if (widget.onOpenShops != null)
+                const PopupMenuItem(value: 'shops', child: Text('Commander dans une boutique')),
               if (_cash.isNotEmpty)
                 PopupMenuItem(
                   value: 'cash',

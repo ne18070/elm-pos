@@ -230,6 +230,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 ### Buyer app home for a livreur
 
 - A livreur-only account signed in on the phone gets « Mes livraisons » as the app HOME, not the directory: `PartnerSession.livreurOnly` (saved flag + saved session, read in `main()` before the first screen, updated by `_loadBusinesses`, cleared at sign-out) makes `HomeScreen` render `PartnerScreen` as the first route. `HomeScreen` stays the host of links, notification taps and update checks. A partner alert must not push a second `PartnerScreen` on top of it (`_livreurAlert`).
+- A livreur is also a client: « Commander dans une boutique » (LivreurHome menu, `onOpenShops`) sets `PartnerSession.livreurBrowsing` (in memory only) and HomeScreen shows the directory instead; back, the « Mes livraisons » button, the drawer « Espace partenaire » or a partner alert return to the deliveries.
 
 ### Wording of work orders (migration 223)
 

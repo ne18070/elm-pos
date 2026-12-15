@@ -261,13 +261,19 @@ void _openLivreurLogin(BuildContext context, {required bool byPhone}) {
   final session = PartnerSession.instance;
   PartnerSession.livreurCheckPending = true;
   PartnerSession.livreurRefusal = null;
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => byPhone
-          ? LivreurPhoneLoginScreen(session: session)
-          : PartnerLoginScreen(session: session, livreurOnly: true),
-    ),
-  );
+  Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) => byPhone
+              ? LivreurPhoneLoginScreen(session: session)
+              : PartnerLoginScreen(session: session, livreurOnly: true),
+        ),
+      )
+      .then((_) {
+    // Abandon sans connexion : la vérification ne doit pas viser une connexion
+    // ultérieure ordinaire (gérant, une fois le compte client déconnecté)
+    if (session.user == null) PartnerSession.livreurCheckPending = false;
+  });
 }
 
 enum _Visibility { online, hidden }
@@ -1095,6 +1101,13 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onNotifications: _openNotifications,
         onExit: livreurOnly ? null : () => unawaited(_exitLivreurMode()),
         exitLabel: livreurOnly ? null : _business?.name,
+        // Accueil de l'app : l'annuaire n'est pas derrière, on le rouvre à sa place
+        onOpenShops: livreurOnly && PartnerSession.livreurOnly.value
+            ? () {
+                Navigator.of(context).popUntil((route) => route.isFirst);
+                PartnerSession.livreurBrowsing.value = true;
+              }
+            : null,
       );
     }
     // Livreur au lancement : pas l'espace boutique le temps du chargement
