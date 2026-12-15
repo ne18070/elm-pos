@@ -830,6 +830,18 @@ class PartnerRepository {
         params: {'p_business_id': businessId, 'p_fcm_token': fcmToken, 'p_platform': platform},
       );
 
+  /// Téléphone d'un livreur, pour son COMPTE (migration 233) : alertes de toutes ses
+  /// boutiques, et des clients même sans boutique. Sans la 233 : rien (renvoie false).
+  Future<bool> registerLivreurPushDevice(String fcmToken, String platform) async {
+    try {
+      await _db.rpc('register_livreur_push_device', params: {'p_fcm_token': fcmToken, 'p_platform': platform});
+      return true;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return false;
+      rethrow;
+    }
+  }
+
   // ── Rendez-vous (migration 185) ──────────────────────────────────────────
 
   /// Demandes en cours et rendez-vous des 60 derniers jours (lecture RLS : membres)

@@ -51,6 +51,24 @@ class PartnerSession extends ChangeNotifier {
     return prefs.getString(_storageKey) != null;
   }
 
+  /// L'espace partenaire connecté empêche-t-il le compte client ? Pas pour un compte
+  /// seulement livreur : un livreur est aussi un client (exception à la règle « un
+  /// téléphone = une boutique ou un client »). Compte connecté par numéro (sans
+  /// email, migration 233) : toujours un livreur.
+  static Future<bool> blocksClientAccount() async {
+    if (!await hasSavedSession()) return false;
+    final user = _instance?.client.auth.currentUser;
+    if (user != null && (user.email ?? '').isEmpty && (user.phone ?? '').isNotEmpty) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return !(prefs.getBool(_livreurOnlyKey) ?? false);
+  }
+
+  /// Connexion livreur ouverte depuis un téléphone qui a un compte client : à la
+  /// première lecture des rôles, un compte qui gère une boutique (ou n'en a aucune,
+  /// sans être livreur) est déconnecté. [livreurRefusal] : le message à afficher.
+  static bool livreurCheckPending = false;
+  static String? livreurRefusal;
+
   static const _livreurOnlyKey = 'partner_livreur_only';
 
   /// Compte seulement livreur connecté sur ce téléphone : l'app s'ouvre sur « Mes
@@ -152,6 +170,36 @@ class PartnerSession extends ChangeNotifier {
     await client.auth.signInWithPassword(email: email.trim().toLowerCase(), password: password);
   }
 
+  // ── Livreur : connexion par numéro + code SMS (migration 233) ───────────────
+  // Pas d'email : le numéro EST le compte. Le code prouve le numéro, et la session
+  // ouverte est celle de l'espace partenaire (gardée comme une connexion par email).
+
+  /// Envoie le code au numéro [e164] (+221…), par SMS ou par WhatsApp
+  Future<void> sendLivreurCode(String e164, {bool whatsapp = false}) async {
+    await client.auth.signInWithOtp(
+      phone: e164,
+      channel: whatsapp ? OtpChannel.whatsapp : OtpChannel.sms,
+    );
+  }
+
+  /// Ouvre la session avec le code reçu. Ensuite : [livreurSignIn].
+  Future<void> verifyLivreurCode(String e164, String code) async {
+    await client.auth.verifyOTP(phone: e164, token: code.trim(), type: OtpType.sms);
+  }
+
+  /// Crée le profil livreur au premier passage ([name] obligatoire : sinon
+  /// [LivreurNameRequired]) et rattache les commandes où un client l'a invité.
+  /// Renvoie le nombre de commandes rattachées.
+  Future<int> livreurSignIn({String? name}) async {
+    try {
+      final data = await client.rpc('livreur_phone_sign_in', params: {'p_name': name});
+      return ((data as Map?)?['attached'] as num?)?.toInt() ?? 0;
+    } on PostgrestException catch (e) {
+      if (e.message.contains('NOM_REQUIS')) throw const LivreurNameRequired();
+      rethrow;
+    }
+  }
+
   /// Email déjà utilisé par un compte ELM (même contrôle que /signup sur le web).
   Future<bool> emailExists(String email) async {
     final result = await client.rpc('check_email_exists', params: {'p_email': email.trim().toLowerCase()});
@@ -213,4 +261,9 @@ class PartnerSession extends ChangeNotifier {
     _subscription?.cancel();
     super.dispose();
   }
+}
+
+/// Premier passage d'un livreur connecté par son numéro : son nom est demandé
+class LivreurNameRequired implements Exception {
+  const LivreurNameRequired();
 }

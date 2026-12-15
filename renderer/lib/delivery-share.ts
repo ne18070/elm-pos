@@ -68,8 +68,15 @@ export function deliveryFeeMessage(
   const fee = Number(order.delivery_fee ?? 0);
   return `Bonjour${name ? ` ${name}` : ''}, pour votre commande #${order.id.slice(0, 8).toUpperCase()} chez ${shopName.trim()}, `
     + `${fee > 0 ? `les frais de livraison sont de ${formatCurrency(fee, currency)}` : 'la livraison est offerte'}. `
-    + `Total à payer : ${formatCurrency(order.total, currency)}.`;
+    + `Total à payer : ${formatCurrency(order.total, currency)}.\n\n${DELIVERY_CODE_REMINDER}`;
 }
+
+/**
+ * La boutique ne connaît jamais le code de livraison (migration 213) : on dit seulement au
+ * client où le trouver. Même texte que l'app (`deliveryCodeReminder`, order_delivery_fee.dart).
+ */
+export const DELIVERY_CODE_REMINDER = 'À la livraison, donnez au livreur votre code de livraison (4 chiffres) : '
+  + 'il est sur la page de confirmation de votre commande, ou dans l’appli ELM Boutique, « Mon espace ».';
 
 /**
  * « J'arrive » à un client sans l'appli (migration 218). Même texte que l'app
@@ -130,4 +137,45 @@ export async function shareDeliveryLink(input: DeliveryShareInput): Promise<void
     }
   }
   triggerWhatsAppShare(null, text);
+}
+
+/**
+ * Invitation du client à son livreur qui n'a pas encore l'appli (migration 233) : il se
+ * connecte avec CE numéro, la commande l'attend. Même texte que l'app
+ * (`livreurInviteMessage`, buyer_app/lib/screens/checkout_screen.dart).
+ */
+export function livreurInviteMessage(livreurName: string, shopName: string, livreurPhone: string): string {
+  const name = livreurName.trim();
+  return `Bonjour${name ? ` ${name}` : ''}, j’ai commandé chez ${shopName.trim()} et je vous ai choisi pour me livrer.\n\n`
+    + `1. Installez l’appli ELM Boutique : ${getPublicSiteUrl()}/telecharger\n`
+    + `2. Ouvrez « Espace partenaire › Connexion livreur par numéro » avec ce numéro (${livreurPhone}).\n\n`
+    + 'La commande vous attend 7 jours dans « Mes livraisons ». La livraison se règle entre nous.';
+}
+
+/** Livreur à inviter, gardé pour l'onglet entre le checkout et la confirmation */
+export interface LivreurInvite { name: string; phone: string; shop: string }
+
+const INVITE_KEY = 'elm-livreur-invite:';
+
+export function rememberLivreurInvite(orderToken: string, invite: LivreurInvite): void {
+  try {
+    sessionStorage.setItem(INVITE_KEY + orderToken, JSON.stringify(invite));
+  } catch {
+    // Stockage refusé (navigation privée) : pas de bouton d'invitation
+  }
+}
+
+export function readLivreurInvite(orderToken: string): LivreurInvite | null {
+  try {
+    const raw = sessionStorage.getItem(INVITE_KEY + orderToken);
+    const value = raw ? JSON.parse(raw) as Partial<LivreurInvite> : null;
+    return value?.phone ? { name: value.name ?? '', phone: value.phone, shop: value.shop ?? '' } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ouvre WhatsApp sur le numéro du livreur, invitation écrite */
+export function sendLivreurInvite(invite: LivreurInvite): void {
+  triggerWhatsAppShare(invite.phone, livreurInviteMessage(invite.name, invite.shop, invite.phone));
 }

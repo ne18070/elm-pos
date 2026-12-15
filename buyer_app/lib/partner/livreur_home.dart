@@ -269,6 +269,11 @@ class _LivreurHomeState extends State<LivreurHome> {
     try {
       final token = await PushService.instance.deviceToken();
       if (token == null) return;
+      // Pour le compte (migration 233) : toutes ses boutiques, et les clients même sans
+      // boutique. En premier : l'enregistrement par boutique n'en garde qu'une par téléphone.
+      await widget.repository
+          .registerLivreurPushDevice(token, PushService.instance.platform)
+          .catchError((Object _) => false);
       // Boutique « invitée » (232) : pas dans son équipe, ses alertes passent par le compte
       for (final shop in _shops.where((s) => s.role != 'guest')) {
         await widget.repository.registerPartnerPushDevice(shop.id, token, PushService.instance.platform);
@@ -304,8 +309,9 @@ class _LivreurHomeState extends State<LivreurHome> {
       final oneAtATime = all == null;
       final shops = [...(oneAtATime ? _shops : (await repo.myLivreurShops() ?? _shops))];
       if (shops.isEmpty) shops.addAll(_shops);
-      final current = shops.firstWhere((s) => s.id == _filter, orElse: () => shops.first);
-      final readShops = oneAtATime ? [current] : shops.where((s) => s.role != 'guest').toList();
+      // Livreur sans boutique (connecté par numéro, migration 233) : aucune lecture par boutique
+      final current = shops.isEmpty ? null : shops.firstWhere((s) => s.id == _filter, orElse: () => shops.first);
+      final readShops = oneAtATime ? [if (current != null) current] : shops.where((s) => s.role != 'guest').toList();
       final byId = {for (final s in shops) s.id: s};
       // Boutique dont il n'est pas livreur, qui lui a confié la commande d'un client
       // qui l'a choisi (migration 232) : ajoutée au filtre, sans « À prendre » ni argent
@@ -317,7 +323,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         }
       }
       final orders = all == null
-          ? [for (final o in await repo.myDeliveries(current.id)) (shop: current, order: o)]
+          ? [if (current != null) for (final o in await repo.myDeliveries(current.id)) (shop: current, order: o)]
           : [
               for (final (businessId, order, _) in all)
                 if (byId[businessId] != null) (shop: byId[businessId]!, order: order),
@@ -341,7 +347,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         _shops = shops;
         _oneAtATime = oneAtATime;
         if (oneAtATime) {
-          _filter = current.id;
+          _filter = current?.id;
         } else if (_filter != null && !shops.any((s) => s.id == _filter)) {
           _filter = null;
         }
@@ -656,7 +662,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                   ? _shops.firstWhere((s) => s.id == _filter, orElse: () => _shops.first).name
                   : _multi
                       ? '${_shops.length} boutiques'
-                      : _shops.first.name,
+                      : _shops.isEmpty ? 'Livreur ELM' : _shops.first.name,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
@@ -716,12 +722,30 @@ class _LivreurHomeState extends State<LivreurHome> {
                           children: [
                             ..._shopHeader(context, const []),
                             const SizedBox(height: 60),
-                            const PartnerEmptyState(
-                              icon: Icons.delivery_dining_outlined,
-                              message: 'Aucune livraison attribuée.\n'
-                                  'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
-                                  'et le montant à encaisser. Tirez vers le bas pour actualiser.',
-                            ),
+                            if (_shops.isEmpty) ...[
+                              // Livreur sans boutique (connecté par numéro, migration 233)
+                              const PartnerEmptyState(
+                                icon: Icons.delivery_dining_outlined,
+                                message: 'Aucune livraison pour l’instant.\n'
+                                    'Donnez votre code livreur à vos clients : ils le saisissent en commandant '
+                                    'dans une boutique ELM, et la demande arrive ici. Une boutique peut aussi '
+                                    'vous ajouter à ses livreurs avec ce code.',
+                              ),
+                              const SizedBox(height: 16),
+                              Center(
+                                child: FilledButton.icon(
+                                  onPressed: _showMyCode,
+                                  icon: const Icon(Icons.badge_outlined),
+                                  label: const Text('Mon code livreur'),
+                                ),
+                              ),
+                            ] else
+                              const PartnerEmptyState(
+                                icon: Icons.delivery_dining_outlined,
+                                message: 'Aucune livraison attribuée.\n'
+                                    'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
+                                    'et le montant à encaisser. Tirez vers le bas pour actualiser.',
+                              ),
                           ],
                         )
                       : ListView(

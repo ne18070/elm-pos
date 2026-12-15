@@ -160,6 +160,7 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
             🛵 Le client a choisi son livreur : <span className="font-semibold">{order.client_livreur_label || 'Livreur ELM'}</span>
           </p>
           <p className="text-xs text-content-secondary">
+            {order.client_livreur_status === 'invited' && 'Il n’a pas encore l’application : le client l’a invité. La commande lui sera proposée dès qu’il se connecte (7 jours). Vous pouvez aussi livrer avec vos livreurs.'}
             {order.client_livreur_status === 'pending' && 'En attente de sa réponse. Le client le paie lui-même : pas de frais de livraison boutique.'}
             {order.client_livreur_status === 'raised' && (paid
               ? '✋ Il est prêt : confiez-lui la commande. Il viendra la chercher.'

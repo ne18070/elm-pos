@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../widgets/contact_sheet.dart';
+import 'livreur_phone_login_screen.dart';
 import 'partner_session.dart';
 import 'partner_signup_screen.dart';
 
@@ -9,9 +10,13 @@ import 'partner_signup_screen.dart';
 /// « Créer ma boutique » ouvre l'inscription (PartnerSignupScreen) : compte + boutique
 /// ou établissement de services, en essai gratuit.
 class PartnerLoginScreen extends StatefulWidget {
-  const PartnerLoginScreen({super.key, required this.session});
+  const PartnerLoginScreen({super.key, required this.session, this.livreurOnly = false});
 
   final PartnerSession session;
+
+  /// Ouvert depuis un téléphone qui a un compte client : connexion d'un compte
+  /// livreur seulement (vérifiée par PartnerScreen), écran refermé une fois connecté
+  final bool livreurOnly;
 
   @override
   State<PartnerLoginScreen> createState() => _PartnerLoginScreenState();
@@ -41,6 +46,7 @@ class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
     try {
       await widget.session.signIn(_email.text, _password.text);
       // PartnerScreen bascule sur la gestion via la notification de session
+      if (widget.livreurOnly && mounted) Navigator.of(context).pop();
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() => _error = _authMessage(e));
@@ -108,11 +114,14 @@ class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
             children: [
-              Text('Gérez votre boutique', style: theme.textTheme.headlineSmall),
+              Text(widget.livreurOnly ? 'Compte livreur' : 'Gérez votre boutique', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                'Connectez-vous avec le compte de votre boutique ELM pour ajouter des produits, '
-                'changer les prix et mettre à jour le stock.',
+                widget.livreurOnly
+                    ? 'Connectez-vous avec l’email de votre compte livreur. Votre compte client reste '
+                        'connecté sur ce téléphone.'
+                    : 'Connectez-vous avec le compte de votre boutique ELM pour ajouter des produits, '
+                        'changer les prix et mettre à jour le stock.',
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 28),
@@ -167,6 +176,7 @@ class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
                   child: const Text('Mot de passe oublié'),
                 ),
               ),
+              if (!widget.livreurOnly) ...[
               const SizedBox(height: 20),
               const Divider(),
               const SizedBox(height: 20),
@@ -181,6 +191,27 @@ class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
                 onPressed: _busy ? null : _openSignup,
                 child: const Text('Créer ma boutique'),
               ),
+              const SizedBox(height: 20),
+              const Divider(),
+              const SizedBox(height: 20),
+              Text('Vous êtes livreur ?', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                'Connectez-vous avec votre numéro, sans email. Vos clients et les boutiques vous '
+                'confient leurs livraisons avec votre code livreur.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => LivreurPhoneLoginScreen(session: widget.session)),
+                        ),
+                icon: const Icon(Icons.delivery_dining_outlined),
+                label: const Text('Connexion livreur par numéro'),
+              ),
+              ],
               const SizedBox(height: 16),
               Center(
                 child: TextButton(

@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
@@ -66,6 +68,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool _ownLivreur = false;
   bool get _withOwnLivreur => _ownLivreur && _delivery == DeliveryType.delivery;
 
+  /// Son livreur n'a pas encore l'appli (migration 233) : son nom et son numéro ;
+  /// la commande l'attend jusqu'à ce qu'il se connecte avec ce numéro
+  bool _livreurWithoutApp = false;
+  final _livreurName = TextEditingController();
+  final _livreurPhone = TextEditingController();
+  bool get _invitesLivreur => _withOwnLivreur && _livreurWithoutApp;
+
   /// Relue si la boutique a changé ses frais de livraison pendant la commande
   late BoutiqueInfo _info = widget.info;
 
@@ -119,7 +128,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   }
 
   Future<void> _loadVerification() async {
-    final partner = await PartnerSession.hasSavedSession();
+    final partner = await PartnerSession.blocksClientAccount();
     bool? verified = false;
     if (_account.hasAccount) {
       try {
@@ -222,6 +231,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _address.dispose();
     _notes.dispose();
     _livreurCode.dispose();
+    _livreurName.dispose();
+    _livreurPhone.dispose();
     super.dispose();
   }
 
@@ -329,7 +340,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         deliveryType: _delivery,
         // Son livreur : aucun frais boutique, rien à vérifier côté serveur
         deliveryFee: isDelivery && !_withOwnLivreur ? deliveryFee : null,
-        livreurCode: _withOwnLivreur ? normalizeLivreurCode(_livreurCode.text) : null,
+        livreurCode: _withOwnLivreur && !_invitesLivreur ? normalizeLivreurCode(_livreurCode.text) : null,
+        livreurPhone: _invitesLivreur ? withCountryCode(_livreurPhone.text) : null,
+        livreurName: _invitesLivreur ? _livreurName.text.trim() : null,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
         deliveryLocation: isDelivery ? _point?.withAddress(_address.text) : null,
@@ -427,6 +440,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       return;
     }
     setState(() => _ordered = true);
+    // Son livreur sans l'appli : invité depuis le WhatsApp du client (lien de
+    // téléchargement, se connecter avec CE numéro) ; la commande l'attend 7 jours
+    if (_invitesLivreur) {
+      unawaited(launchUrl(
+        Uri.parse('https://wa.me/${whatsAppNumber(_livreurPhone.text)}?text=${Uri.encodeComponent(
+          livreurInviteMessage(
+            livreurName: _livreurName.text.trim(),
+            shopName: widget.info.name,
+            livreurPhone: withCountryCode(_livreurPhone.text),
+          ),
+        )}'),
+        mode: LaunchMode.externalApplication,
+      ).catchError((Object _) => false));
+    }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ConfirmationScreen(
@@ -557,9 +584,43 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                               if (on && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
                             }),
                     title: const Text('J’ai mon propre livreur'),
-                    subtitle: const Text('Il a l’appli ELM : vous réglez la livraison directement avec lui'),
+                    subtitle: const Text('Vous réglez la livraison directement avec lui'),
                   ),
                   if (_ownLivreur) ...[
+                    SegmentedButton<bool>(
+                      segments: const [
+                        ButtonSegment(value: false, label: Text('Il a un code')),
+                        ButtonSegment(value: true, label: Text('Pas encore l’appli')),
+                      ],
+                      selected: {_livreurWithoutApp},
+                      onSelectionChanged: (s) => setState(() => _livreurWithoutApp = s.first),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_ownLivreur && _livreurWithoutApp) ...[
+                    TextFormField(
+                      controller: _livreurName,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(labelText: 'Nom de votre livreur', hintText: 'Ex : Moussa'),
+                      validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez le nom de votre livreur.' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    PhoneField(
+                      controller: _livreurPhone,
+                      autofill: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Son numéro',
+                        hintText: 'Ex : 77 000 00 00',
+                        helperText: 'Après la commande, WhatsApp s’ouvre pour l’inviter. Il installe l’appli '
+                            'et se connecte avec ce numéro : votre commande l’attend.',
+                        helperMaxLines: 3,
+                      ),
+                      validator: (v) => digitsOnly(v ?? '').length < 9
+                          ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
+                          : null,
+                    ),
+                  ],
+                  if (_ownLivreur && !_livreurWithoutApp) ...[
                     TextFormField(
                       controller: _livreurCode,
                       textCapitalization: TextCapitalization.characters,
@@ -693,7 +754,7 @@ String orderErrorMessage(String raw) {
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
   // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
-  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:']) {
+  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:']) {
     if (raw.startsWith(code)) return raw.substring(code.length).trim();
   }
   if (raw.startsWith('QUANTITE_INVALIDE')) {
@@ -701,6 +762,16 @@ String orderErrorMessage(String raw) {
   }
   return raw;
 }
+
+/// Invitation envoyée par le client à son livreur qui n'a pas encore l'appli
+/// (migration 233) : il se connecte avec CE numéro, la commande l'attend
+@visibleForTesting
+String livreurInviteMessage({required String livreurName, required String shopName, required String livreurPhone}) =>
+    'Bonjour${livreurName.isEmpty ? '' : ' $livreurName'}, j’ai commandé chez ${shopName.trim()} '
+    'et je vous ai choisi pour me livrer.\n\n'
+    '1. Installez l’appli ELM Boutique : ${AppConfig.downloadPageUrl}\n'
+    '2. Ouvrez « Espace partenaire › Connexion livreur par numéro » avec ce numéro ($livreurPhone).\n\n'
+    'La commande vous attend 7 jours dans « Mes livraisons ». La livraison se règle entre nous.';
 
 /// Code livreur ELM saisi (« lv 7k3q9p », « LV-7K3Q9P », « 7K3Q9P ») au format du
 /// serveur « LV-XXXXXX » (32 signes sans I, O, 0, 1) ; null s'il est incomplet

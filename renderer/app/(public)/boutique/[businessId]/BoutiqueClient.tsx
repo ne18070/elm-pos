@@ -18,6 +18,7 @@ import { shopDirectionsUrl } from '@/lib/shop-location';
 import { readCurrentPosition } from '@/lib/current-position';
 import { distanceLabel } from '@/lib/order-delivery';
 import { formatCurrency } from '@/lib/utils';
+import { rememberLivreurInvite } from '@/lib/delivery-share';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
 import { PRODUCT_PARAM, boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
 
@@ -390,6 +391,10 @@ export default function BoutiquePage() {
   // Livreur du client, code ELM (migration 232) : pas de frais boutique, payé d'avance
   const [ownLivreur,      setOwnLivreur]      = useState(false);
   const [livreurCode,     setLivreurCode]     = useState('');
+  // Son livreur n'a pas encore l'appli (migration 233) : nom + numéro, la commande l'attend
+  const [livreurWithoutApp, setLivreurWithoutApp] = useState(false);
+  const [livreurName,     setLivreurName]     = useState('');
+  const [livreurPhone,    setLivreurPhone]    = useState('');
   const [notes,           setNotes]           = useState('');
   const [submitting,      setSubmitting]      = useState(false);
   const [submitError,     setSubmitError]     = useState<string | null>(null);
@@ -470,7 +475,10 @@ export default function BoutiquePage() {
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
   // null : frais non indiqués par la boutique (ou retrait)
   const withOwnLivreur = ownLivreur && deliveryType === 'delivery';
+  const invitesLivreur = withOwnLivreur && livreurWithoutApp;
+  const livreurPhoneOk = livreurPhone.replace(/\D/g, '').length >= 9;
   const livreurCodeOk = normalizeLivreurCode(livreurCode) != null;
+  const livreurReady = invitesLivreur ? livreurPhoneOk && livreurName.trim() !== '' : livreurCodeOk;
   const deliveryFee = info && deliveryType === 'delivery' && !withOwnLivreur ? boutiqueDeliveryFee(info, cartTotal, location) : null;
   // Frais selon la distance (migration 216) : la position de livraison les détermine
   const byDistance  = !!info && deliveryType === 'delivery' && hasDeliveryZones(info);
@@ -524,8 +532,10 @@ export default function BoutiquePage() {
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (!info || cart.length === 0) return;
-    if (withOwnLivreur && !livreurCodeOk) {
-      setSubmitError('Code livreur incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.');
+    if (withOwnLivreur && !livreurReady) {
+      setSubmitError(invitesLivreur
+        ? 'Indiquez le nom et le numéro de votre livreur (9 chiffres, ex. 77 000 00 00).'
+        : 'Code livreur incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.');
       return;
     }
     setSubmitError(null);
@@ -540,11 +550,19 @@ export default function BoutiquePage() {
         payment_method:   paymentMethod,
         // Son livreur : aucun frais boutique, rien à vérifier côté serveur
         delivery_fee:     deliveryType === 'delivery' && !withOwnLivreur ? (deliveryFee ?? 0) : undefined,
-        livreur_code:     withOwnLivreur ? normalizeLivreurCode(livreurCode) ?? undefined : undefined,
+        livreur_code:     withOwnLivreur && !invitesLivreur ? normalizeLivreurCode(livreurCode) ?? undefined : undefined,
+        livreur_phone:    invitesLivreur ? livreurPhone.trim() : undefined,
+        livreur_name:     invitesLivreur ? livreurName.trim() : undefined,
         delivery_location: byDistance && location ? location : undefined,
         items:            cart.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, name: i.name, price: i.price, quantity: i.quantity })),
         notes:            notes.trim() || undefined,
       });
+      // Invitation proposée sur la confirmation (bouton : un clic n'est jamais bloqué)
+      if (invitesLivreur) {
+        rememberLivreurInvite(result.payment_token, {
+          name: livreurName.trim(), phone: livreurPhone.trim(), shop: info.name,
+        });
+      }
       clearCart();
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
@@ -566,7 +584,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT):\s*/, ''));
+      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT):\s*/, ''));
     } finally {
       setSubmitting(false);
     }
@@ -1165,11 +1183,72 @@ export default function BoutiquePage() {
                       <span>
                         <span className="block text-sm font-medium text-content-primary">J&apos;ai mon propre livreur</span>
                         <span className="block text-xs text-content-muted">
-                          Il a l&apos;application ELM : vous réglez la livraison directement avec lui.
+                          Vous réglez la livraison directement avec lui.
                         </span>
                       </span>
                     </label>
                     {ownLivreur && (
+                      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Votre livreur">
+                        {[
+                          { value: false, label: 'Il a un code' },
+                          { value: true,  label: 'Pas encore l’appli' },
+                        ].map(({ value, label }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            role="radio"
+                            aria-checked={livreurWithoutApp === value}
+                            onClick={() => setLivreurWithoutApp(value)}
+                            className={`min-h-[44px] rounded-xl border-2 text-xs font-semibold transition-colors ${
+                              livreurWithoutApp === value
+                                ? 'border-brand-500 bg-brand-500/10 text-brand-500'
+                                : 'border-surface-border text-content-secondary hover:border-brand-500/30'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {ownLivreur && livreurWithoutApp && (
+                      <div className="space-y-2">
+                        <div>
+                          <label htmlFor="livreur-name" className="block text-xs font-medium text-content-muted mb-1.5">
+                            Nom de votre livreur *
+                          </label>
+                          <input
+                            id="livreur-name"
+                            required
+                            type="text"
+                            value={livreurName}
+                            onChange={(e) => setLivreurName(e.target.value)}
+                            placeholder="Ex : Moussa"
+                            className="w-full px-4 py-3 bg-surface-input border border-surface-border rounded-xl text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="livreur-phone" className="block text-xs font-medium text-content-muted mb-1.5">
+                            Son numéro *
+                          </label>
+                          <input
+                            id="livreur-phone"
+                            required
+                            type="tel"
+                            inputMode="tel"
+                            value={livreurPhone}
+                            onChange={(e) => setLivreurPhone(e.target.value)}
+                            placeholder="Ex : 77 000 00 00"
+                            className="w-full px-4 py-3 bg-surface-input border border-surface-border rounded-xl text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-brand-500"
+                          />
+                          <p className={`text-xs mt-1 ${livreurPhone && !livreurPhoneOk ? 'text-status-error' : 'text-content-muted'}`}>
+                            {livreurPhone && !livreurPhoneOk
+                              ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
+                              : 'Après la commande, un bouton vous permet de l’inviter sur WhatsApp : il installe l’appli et se connecte avec ce numéro.'}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    {ownLivreur && !livreurWithoutApp && (
                       <div>
                         <label htmlFor="livreur-code" className="block text-xs font-medium text-content-muted mb-1.5">
                           Code livreur ELM *

@@ -47,12 +47,18 @@ class _ClientDrawerState extends State<ClientDrawer> {
   /// compte client pour une nouvelle session — on ne propose donc pas d'en créer un
   bool _partnerConnected = false;
 
+  /// ... et empêche le compte client (pas pour un livreur : exception, cf. PartnerSession)
+  bool _partnerBlocks = false;
+
   @override
   void initState() {
     super.initState();
     _loadPhoneStatus();
     PartnerSession.hasSavedSession().then((connected) {
       if (mounted && connected != _partnerConnected) setState(() => _partnerConnected = connected);
+    });
+    PartnerSession.blocksClientAccount().then((blocks) {
+      if (mounted && blocks != _partnerBlocks) setState(() => _partnerBlocks = blocks);
     });
   }
 
@@ -84,7 +90,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                 _Header(
                   profile: profile,
                   phoneStatus: _phoneStatus,
-                  partnerConnected: _partnerConnected,
+                  partnerConnected: _partnerBlocks,
                   onOpenAccount: _closeThen(widget.onOpenAccount),
                   onOpenPartner: _closeThen(widget.onOpenPartner),
                 ),
@@ -107,7 +113,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         label: 'Mon compte client',
                         subtitle: profile != null
                             ? 'Numéro, téléphones, sécurité'
-                            : _partnerConnected
+                            : _partnerBlocks
                                 ? 'Indisponible : espace partenaire connecté'
                                 : 'Créer mon compte',
                         onTap: _closeThen(widget.onOpenAccount),
@@ -121,7 +127,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                             ? 'Connecté sur ce téléphone'
                             : profile == null
                                 ? 'Gérer ma boutique'
-                                : 'Indisponible : compte client connecté',
+                                : 'Livreurs : connexion par numéro',
                         onTap: _closeThen(widget.onOpenPartner),
                       ),
 

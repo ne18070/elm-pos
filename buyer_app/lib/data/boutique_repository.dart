@@ -198,6 +198,8 @@ class BoutiqueRepository {
     DeliveryPoint? deliveryLocation,
     String? notes,
     String? livreurCode,
+    String? livreurPhone,
+    String? livreurName,
   }) async {
     final data = await _db.rpc(
       'create_boutique_order',
@@ -223,6 +225,8 @@ class BoutiqueRepository {
           // Livreur choisi par le client, code ELM « LV-… » (migration 232) : pas de
           // frais boutique, jamais en espèces à la livraison
           if (livreurCode != null) 'livreur_code': livreurCode,
+          // Son livreur n'a pas encore l'appli (migration 233) : la commande l'attend
+          if (livreurPhone != null) ...{'livreur_phone': livreurPhone, 'livreur_name': livreurName},
           'notes': notes,
           'items': items,
         },

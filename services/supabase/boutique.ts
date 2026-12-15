@@ -118,6 +118,9 @@ export interface CreateBoutiqueOrderInput {
   delivery_location?: DeliveryLocation;
   /** Code ELM du livreur choisi par le client (« LV-XXXXXX », migration 232) : pas de frais boutique, payé d'avance */
   livreur_code?: string;
+  /** Livreur sans l'appli (migration 233) : la commande l'attend jusqu'à sa connexion avec ce numéro */
+  livreur_phone?: string;
+  livreur_name?: string;
 }
 
 export interface BoutiqueOrderResult {
@@ -198,6 +201,7 @@ export async function createBoutiqueOrder(
       ...(input.delivery_fee != null ? { delivery_fee: input.delivery_fee, delivery_fee_by_distance: true } : {}),
       ...(input.delivery_location ? { delivery_location: { ...input.delivery_location } } : {}),
       ...(input.livreur_code ? { livreur_code: input.livreur_code } : {}),
+      ...(input.livreur_phone ? { livreur_phone: input.livreur_phone, livreur_name: input.livreur_name ?? null } : {}),
       notes:            input.notes ?? null,
       items: input.items.map((i) => ({
         product_id: i.product_id,

@@ -19,6 +19,7 @@ import 'account_deletion_screen.dart';
 import 'invite_clients_screen.dart';
 import 'livreur_cash.dart';
 import 'livreur_home.dart';
+import 'livreur_phone_login_screen.dart';
 import 'orders_tab.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_drawer.dart';
@@ -28,6 +29,7 @@ import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_reviews_screen.dart';
 import 'partner_session.dart';
+import 'partner_widgets.dart' show showPartnerToast;
 import 'partner_signup_screen.dart'
     show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
 import 'product_form_screen.dart';
@@ -210,17 +212,62 @@ class _ClientConnectedView extends StatelessWidget {
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
+            if (PartnerSession.livreurRefusal != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                PartnerSession.livreurRefusal!,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
+              ),
+            ],
             const SizedBox(height: 28),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(),
               style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
               child: const Text('Retour à l’accueil'),
             ),
+            // Exception : un livreur est aussi un client, il garde son compte client
+            const SizedBox(height: 28),
+            const Divider(),
+            const SizedBox(height: 20),
+            Text('Vous êtes livreur ?', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Un livreur peut se connecter en gardant son compte client.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: () => _openLivreurLogin(context, byPhone: true),
+              icon: const Icon(Icons.delivery_dining_outlined),
+              label: const Text('Connexion livreur par numéro'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => _openLivreurLogin(context, byPhone: false),
+              child: const Text('J’ai un compte livreur avec email'),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Connexion livreur sur un téléphone qui a un compte client : vérifiée à la première
+/// lecture des rôles (PartnerSession.livreurCheckPending)
+void _openLivreurLogin(BuildContext context, {required bool byPhone}) {
+  final session = PartnerSession.instance;
+  PartnerSession.livreurCheckPending = true;
+  PartnerSession.livreurRefusal = null;
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => byPhone
+          ? LivreurPhoneLoginScreen(session: session)
+          : PartnerLoginScreen(session: session, livreurOnly: true),
+    ),
+  );
 }
 
 enum _Visibility { online, hidden }
@@ -251,6 +298,19 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// [_livreurStartId] : boutique sur laquelle l'ouvrir.
   bool _livreurMode = false;
   String? _livreurStartId;
+
+  /// Compte connecté par son numéro (migration 233) : un livreur, même sans boutique.
+  /// [_needsLivreurName] : premier passage, son nom est demandé.
+  bool _phoneLivreur = false;
+  bool _needsLivreurName = false;
+  bool _savingLivreurName = false;
+  String? _livreurNameError;
+
+  /// Compte sans email ni boutique gérable : connecté par numéro (livreur)
+  bool get _isPhoneAccount {
+    final user = widget.session.client.auth.currentUser;
+    return (user?.email ?? '').isEmpty && (user?.phone ?? '').isNotEmpty;
+  }
 
   /// Compte sans aucune boutique (inscrit dans l'app, email confirmé ensuite) :
   /// on propose de la créer, avec le nom saisi à l'inscription
@@ -631,6 +691,33 @@ class _ProductsHomeState extends State<_ProductsHome> {
     }
   }
 
+  /// Premier passage d'un livreur connecté par numéro : crée son profil (code LV-…)
+  Future<void> _saveLivreurName(String name) async {
+    setState(() {
+      _savingLivreurName = true;
+      _livreurNameError = null;
+    });
+    try {
+      final attached = await widget.session.livreurSignIn(name: name);
+      if (!mounted) return;
+      await _loadBusinesses();
+      if (mounted && attached > 0) {
+        showPartnerToast(
+          context,
+          attached == 1
+              ? 'Un client vous a choisi pour sa livraison'
+              : '$attached clients vous ont choisi pour leur livraison',
+        );
+      }
+    } on AuthException {
+      await widget.session.signOut();
+    } catch (_) {
+      if (mounted) setState(() => _livreurNameError = 'Enregistrement impossible. Vérifiez votre connexion.');
+    } finally {
+      if (mounted) setState(() => _savingLivreurName = false);
+    }
+  }
+
   Future<void> _loadBusinesses() async {
     setState(() {
       _loading = true;
@@ -645,6 +732,32 @@ class _ProductsHomeState extends State<_ProductsHome> {
       final meta = widget.session.client.auth.currentUser?.userMetadata ?? const {};
       final pendingName = prefs.getString(pendingBusinessNameKey) ?? (meta['business_name'] as String?)?.trim() ?? '';
       final pendingSector = prefs.getString(pendingBusinessKindKey) ?? meta['business_sector'] as String?;
+      // Connecté par numéro (migration 233) : livreur, profil créé au premier passage ;
+      // chaque connexion rattache aussi les commandes où un client l'a invité
+      var phoneLivreur = false;
+      var needsName = false;
+      if (_isPhoneAccount) {
+        try {
+          await widget.session.livreurSignIn();
+          phoneLivreur = true;
+        } on LivreurNameRequired {
+          needsName = true;
+        }
+      }
+      // Connexion livreur depuis un téléphone qui a un compte client : seul un compte
+      // livreur y a droit (exception à « un téléphone = une boutique ou un client »)
+      if (PartnerSession.livreurCheckPending) {
+        PartnerSession.livreurCheckPending = false;
+        final isLivreur = _isPhoneAccount || all.any((b) => b.role == 'livreur');
+        if (manageable.isNotEmpty || !isLivreur) {
+          PartnerSession.livreurRefusal = manageable.isNotEmpty
+              ? 'Ce compte gère une boutique : il ne peut pas être connecté sur un téléphone qui a un compte client.'
+              : 'Ce compte n’est livreur d’aucune boutique. Demandez à la boutique de vous inviter comme livreur, '
+                  'ou connectez-vous par numéro.';
+          await widget.session.signOut();
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _businesses = manageable;
@@ -652,14 +765,17 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _hasNoBusiness = all.isEmpty;
         _pendingName = pendingName;
         _pendingKind = BusinessKind.fromSector(pendingSector);
+        _phoneLivreur = phoneLivreur;
+        _needsLivreurName = needsName;
       });
-      unawaited(PartnerSession.setLivreurOnly(manageable.isEmpty && _livreurBusinesses.isNotEmpty));
+      unawaited(PartnerSession.setLivreurOnly(
+          manageable.isEmpty && (_livreurBusinesses.isNotEmpty || phoneLivreur || needsName)));
       if (manageable.isEmpty) {
         if (!mounted) return;
         setState(() => _loading = false);
         // Inscription faite dans l'app : l'établissement se crée tout seul à la première
         // connexion (une fois : en cas d'échec, le formulaire reste pour réessayer)
-        if (all.isEmpty && pendingName.isNotEmpty && !_autoCreateTried) {
+        if (all.isEmpty && pendingName.isNotEmpty && !_autoCreateTried && !_isPhoneAccount) {
           _autoCreateTried = true;
           await _createBoutique(pendingName, _pendingKind);
         }
@@ -953,13 +1069,27 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   @override
   Widget build(BuildContext context) {
-    final livreurOnly = !_loading && _error == null && _businesses.isEmpty && _livreurBusinesses.isNotEmpty;
+    // Premier passage d'un livreur connecté par numéro : son nom, puis « Mes livraisons »
+    if (!_loading && _needsLivreurName) {
+      return _LivreurNameForm(
+        busy: _savingLivreurName,
+        error: _livreurNameError,
+        onSubmit: _saveLivreurName,
+        onSignOut: _signOut,
+      );
+    }
+    final livreurOnly =
+        !_loading && _error == null && _businesses.isEmpty && (_livreurBusinesses.isNotEmpty || _phoneLivreur);
     if (livreurOnly || (_livreurMode && _livreurBusinesses.isNotEmpty)) {
       return LivreurHome(
         repository: _repository,
         businesses: _livreurBusinesses,
         initialBusinessId: livreurOnly ? widget.alert?.businessId : _livreurStartId,
-        email: widget.session.user?.email,
+        email: widget.session.user?.email?.isNotEmpty == true
+            ? widget.session.user?.email
+            : widget.session.user?.phone == null
+                ? null
+                : '+${widget.session.user!.phone}',
         onSignOut: _signOut,
         onSessionExpired: widget.session.signOut,
         onNotifications: _openNotifications,
@@ -1473,6 +1603,85 @@ class _SubscriptionExpired extends StatelessWidget {
 }
 
 /// Compte connecté sans rôle propriétaire / admin / manager sur aucune boutique.
+/// Livreur connecté par numéro, premier passage : le nom que verront ses clients
+/// et les boutiques (« Awa D. »)
+class _LivreurNameForm extends StatefulWidget {
+  const _LivreurNameForm({required this.busy, required this.error, required this.onSubmit, required this.onSignOut});
+
+  final bool busy;
+  final String? error;
+  final Future<void> Function(String name) onSubmit;
+  final Future<void> Function() onSignOut;
+
+  @override
+  State<_LivreurNameForm> createState() => _LivreurNameFormState();
+}
+
+class _LivreurNameFormState extends State<_LivreurNameForm> {
+  final _name = TextEditingController();
+  String? _invalid;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    if (name.length < 2) {
+      setState(() => _invalid = 'Indiquez votre prénom et votre nom, ex. Awa Diop.');
+      return;
+    }
+    setState(() => _invalid = null);
+    widget.onSubmit(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Votre compte livreur')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+          children: [
+            Text('Comment vous appelez-vous ?', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 8),
+            Text(
+              'Vos clients et les boutiques voient votre prénom et l’initiale de votre nom. '
+              'Vous recevez ensuite votre code livreur à leur donner.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            TextField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              autofillHints: const [AutofillHints.name],
+              autofocus: true,
+              onSubmitted: (_) => widget.busy ? null : _submit(),
+              decoration: InputDecoration(labelText: 'Prénom et nom', hintText: 'Ex : Awa Diop', errorText: _invalid),
+            ),
+            if (widget.error != null) ...[
+              const SizedBox(height: 14),
+              Text(widget.error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: widget.busy ? null : _submit,
+              child: widget.busy
+                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : const Text('Créer mon compte livreur'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(onPressed: widget.busy ? null : widget.onSignOut, child: const Text('Annuler')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _NoAccess extends StatelessWidget {
   const _NoAccess({required this.email, required this.onSignOut});
 

@@ -93,7 +93,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// création, ni reprise d'un compte existant). Un téléphone est soit celui
   /// d'une boutique, soit celui d'un client.
   static Future<void> assertNoPartnerSession() async {
-    if (await PartnerSession.hasSavedSession()) {
+    if (await PartnerSession.blocksClientAccount()) {
       throw const ClientCodeException(
         'L’espace partenaire est connecté sur ce téléphone. Déconnectez-vous de l’espace partenaire '
         'pour utiliser un compte client.',

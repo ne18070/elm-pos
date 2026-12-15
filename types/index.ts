@@ -233,7 +233,7 @@ export interface Order {
    *  pending : il n'a pas répondu · raised : ✋ prêt · declined : refuse · dismissed : la
    *  boutique livre elle-même · assigned : commande confiée. undefined : migration absente. */
   client_livreur_label?: string | null;
-  client_livreur_status?: 'pending' | 'raised' | 'declined' | 'dismissed' | 'assigned' | null;
+  client_livreur_status?: 'invited' | 'pending' | 'raised' | 'declined' | 'dismissed' | 'assigned' | null;
   /** « J'arrive » envoyé au client pour ce départ */
   delivery_arriving_at?: string | null;
   delivery_type?: 'pickup' | 'delivery' | null;

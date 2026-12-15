@@ -86,7 +86,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
         });
       }
     }
-    PartnerSession.hasSavedSession().then((connected) {
+    PartnerSession.blocksClientAccount().then((connected) {
       if (mounted && connected != _partnerConnected) setState(() => _partnerConnected = connected);
     });
   }

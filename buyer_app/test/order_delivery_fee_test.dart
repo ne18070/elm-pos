@@ -43,7 +43,10 @@ void main() {
     String text(Map<String, dynamic> extra) =>
         _plain(deliveryFeeWhatsAppMessage(_order(extra), shopName: 'Chez Awa', currency: 'XOF'));
     expect(text({'customer_name': 'Modou', 'delivery_fee': 1500, 'total': 6500}),
-        'Bonjour Modou, pour votre commande #ABCDEF12 chez Chez Awa, les frais de livraison sont de 1 500 FCFA. Total à payer : 6 500 FCFA.');
+        'Bonjour Modou, pour votre commande #ABCDEF12 chez Chez Awa, les frais de livraison sont de 1 500 FCFA. Total à payer : 6 500 FCFA.'
+        '\n\n$deliveryCodeReminder');
+    // Jamais le code lui-même : la boutique ne le connaît pas
+    expect(text({}), contains('code de livraison'));
     expect(text({}), contains('la livraison est offerte. Total à payer : 5 000 FCFA.'));
   });
 

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { getBoutiqueOrder, getBoutiqueInfo, type BoutiqueOrderDetail, type BoutiqueInfo } from '@services/supabase/boutique';
 import { formatCurrency } from '@/lib/utils';
+import { readLivreurInvite, sendLivreurInvite, type LivreurInvite } from '@/lib/delivery-share';
 
 const PAYMENT_LABELS: Record<string, { label: string; desc: string; icon: React.ReactNode; color: string }> = {
   cash: {
@@ -38,6 +39,12 @@ export default function ConfirmationPage() {
   const [info,    setInfo]    = useState<BoutiqueInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState<string | null>(null);
+  // Livreur sans l'appli choisi au checkout (migration 233) : invitation à lui envoyer
+  const [invite,  setInvite]  = useState<LivreurInvite | null>(null);
+
+  useEffect(() => {
+    if (token) setInvite(readLivreurInvite(token));
+  }, [token]);
 
   useEffect(() => {
     if (!token || !businessId) return;
@@ -124,6 +131,26 @@ export default function ConfirmationPage() {
             <span className="font-mono font-bold text-slate-800 text-sm">#{shortId}</span>
           </div>
         </div>
+
+        {isDelivery && invite && (
+          <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
+            <h3 className="font-semibold text-slate-700 text-sm">
+              Prévenez {invite.name || 'votre livreur'}
+            </h3>
+            <p className="text-sm text-content-muted">
+              Il installe l&apos;application ELM Boutique et se connecte avec son numéro : votre commande
+              l&apos;attend 7 jours.
+            </p>
+            <button
+              type="button"
+              onClick={() => sendLivreurInvite(invite)}
+              className="w-full min-h-[44px] flex items-center justify-center gap-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Inviter {invite.name || 'mon livreur'} sur WhatsApp
+            </button>
+          </div>
+        )}
 
         {isDelivery && order.delivery_code && (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 text-center space-y-2">

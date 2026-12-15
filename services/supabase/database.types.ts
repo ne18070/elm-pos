@@ -3371,9 +3371,9 @@ export type Database = {
         Relationships: []
       }
       livreur_profiles: {
-        Row: { code: string; created_at: string; id: string; name: string; phone: string | null; updated_at: string; user_id: string }
-        Insert: { code: string; created_at?: string; id?: string; name: string; phone?: string | null; updated_at?: string; user_id: string }
-        Update: { code?: string; created_at?: string; id?: string; name?: string; phone?: string | null; updated_at?: string; user_id?: string }
+        Row: { code: string; created_at: string; id: string; name: string; phone: string | null; updated_at: string; user_id: string; verified_phone: string | null }
+        Insert: { code: string; created_at?: string; id?: string; name: string; phone?: string | null; updated_at?: string; user_id: string; verified_phone?: string | null }
+        Update: { code?: string; created_at?: string; id?: string; name?: string; phone?: string | null; updated_at?: string; user_id?: string; verified_phone?: string | null }
         Relationships: []
       }
       livreur_cash_entries: {
@@ -3791,6 +3791,7 @@ export type Database = {
         Row: {
           amount_paid: number
           client_livreur_label: string | null
+          client_livreur_phone: string | null
           client_livreur_profile_id: string | null
           client_livreur_status: string | null
           balance_due: number
@@ -3851,6 +3852,7 @@ export type Database = {
         Insert: {
           amount_paid?: number
           client_livreur_label?: string | null
+          client_livreur_phone?: string | null
           client_livreur_profile_id?: string | null
           client_livreur_status?: string | null
           business_id: string
@@ -3910,6 +3912,7 @@ export type Database = {
         Update: {
           amount_paid?: number
           client_livreur_label?: string | null
+          client_livreur_phone?: string | null
           client_livreur_profile_id?: string | null
           client_livreur_status?: string | null
           business_id?: string
@@ -8395,6 +8398,14 @@ export type Database = {
           id: string; created_at: string; business_id: string; business_name: string; business_address: string | null
           customer_name: string | null; delivery_address: string | null; item_count: number; paid: boolean; raised: boolean
         }[]
+      }
+      livreur_phone_sign_in: {
+        Args: { p_name?: string }
+        Returns: Json
+      }
+      register_livreur_push_device: {
+        Args: { p_fcm_token: string; p_platform: string }
+        Returns: undefined
       }
       respond_client_livreur: {
         Args: { p_order_id: string; p_accept: boolean }

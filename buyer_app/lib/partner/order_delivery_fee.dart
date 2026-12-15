@@ -11,8 +11,13 @@ String deliveryFeeWhatsAppMessage(PartnerOrder order, {required String shopName,
       ? 'les frais de livraison sont de ${formatCurrency(order.deliveryFee, currency)}'
       : 'la livraison est offerte';
   return 'Bonjour${name.isEmpty ? '' : ' $name'}, pour votre commande ${order.reference} chez ${shopName.trim()}, '
-      '$fee. Total à payer : ${formatCurrency(order.total, currency)}.';
+      '$fee. Total à payer : ${formatCurrency(order.total, currency)}.\n\n$deliveryCodeReminder';
 }
+
+/// La boutique ne connaît jamais le code (migration 213) : on dit seulement au client
+/// où le trouver. Même texte que le web (DELIVERY_CODE_REMINDER, delivery-share.ts).
+const deliveryCodeReminder = 'À la livraison, donnez au livreur votre code de livraison (4 chiffres) : '
+    'il est sur la page de confirmation de votre commande, ou dans l’appli ELM Boutique, « Mon espace ».';
 
 /// Frais « à voir avec la boutique » : à fixer avant d'encaisser (migration 217)
 class DeliveryFeeToSetCard extends StatelessWidget {

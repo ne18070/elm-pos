@@ -1002,7 +1002,11 @@ class _ClientLivreurCard extends StatelessWidget {
     final raised = order.clientLivreurStatus == 'raised';
     final declined = order.clientLivreurStatus == 'declined';
     final String text;
-    if (declined) {
+    if (order.clientLivreurStatus == 'invited') {
+      // Migration 233 : invité par le client, il n'a pas encore l'appli
+      text = 'Il n’a pas encore l’appli : le client l’a invité. La commande lui sera proposée dès '
+          'qu’il se connecte (7 jours). Vous pouvez aussi livrer avec vos livreurs.';
+    } else if (declined) {
       text = '$name a refusé cette livraison. Livrez avec vos livreurs et prévenez le client.';
     } else if (!raised) {
       text = 'En attente de sa réponse. Il a été prévenu.';
