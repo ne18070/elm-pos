@@ -3364,6 +3364,12 @@ export type Database = {
           },
         ]
       }
+      livreur_link_requests: {
+        Row: { answered_at: string | null; business_id: string; created_at: string; id: string; profile_id: string; requested_by: string | null; status: string }
+        Insert: { answered_at?: string | null; business_id: string; created_at?: string; id?: string; profile_id: string; requested_by?: string | null; status?: string }
+        Update: { answered_at?: string | null; business_id?: string; created_at?: string; id?: string; profile_id?: string; requested_by?: string | null; status?: string }
+        Relationships: []
+      }
       livreur_profiles: {
         Row: { code: string; created_at: string; id: string; name: string; phone: string | null; updated_at: string; user_id: string }
         Insert: { code: string; created_at?: string; id?: string; name: string; phone?: string | null; updated_at?: string; user_id: string }
@@ -8337,6 +8343,34 @@ export type Database = {
       }
       my_livreur_profile: {
         Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      livreur_my_deliveries: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      request_livreur_link: {
+        Args: { p_business_id: string; p_code: string }
+        Returns: Json
+      }
+      business_livreur_link_requests: {
+        Args: { p_business_id: string }
+        Returns: { id: string; livreur_name: string; created_at: string }[]
+      }
+      cancel_livreur_link_request: {
+        Args: { p_request_id: string }
+        Returns: undefined
+      }
+      my_livreur_link_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: { id: string; business_id: string; business_name: string; business_address: string | null; created_at: string }[]
+      }
+      answer_livreur_link_request: {
+        Args: { p_request_id: string; p_accept: boolean }
+        Returns: undefined
+      }
+      livreur_link_recipients: {
+        Args: { p_request_id: string }
         Returns: Json
       }
       update_my_livreur_profile: {

@@ -115,18 +115,29 @@ class LivreurCash {
 
 /// Espace livreur : ce qu'il doit remettre, détail au toucher
 class LivreurCashCard extends StatelessWidget {
-  const LivreurCashCard({super.key, required this.cash, required this.currency, required this.onTap});
+  const LivreurCashCard({
+    super.key,
+    required this.cash,
+    required this.currency,
+    required this.onTap,
+    this.shopName,
+  });
 
   final LivreurCash cash;
   final String currency;
   final VoidCallback onTap;
+
+  /// Livreur de plusieurs boutiques : la boutique de ce compte (jamais additionnés)
+  final String? shopName;
 
   @override
   Widget build(BuildContext context) => Card(
         margin: EdgeInsets.zero,
         child: ListTile(
           leading: const Icon(Icons.payments_outlined),
-          title: Text(cash.toPay ? 'La boutique vous doit' : 'Espèces à remettre à la boutique'),
+          title: Text(shopName == null
+              ? (cash.toPay ? 'La boutique vous doit' : 'Espèces à remettre à la boutique')
+              : (cash.toPay ? '$shopName vous doit' : 'Espèces à remettre à $shopName')),
           subtitle: Text(
             formatCurrency(cash.due, currency),
             style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),

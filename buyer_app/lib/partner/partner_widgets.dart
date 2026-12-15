@@ -13,6 +13,15 @@ String partnerErrorMessage(Object error) {
   if (error is PartnerException) return error.message;
   if (error is PartnerActionError) return error.message;
   if (error is PostgrestException) {
+    // Rattachement par code livreur (migration 231)
+    const linkErrors = {
+      'DEJA_MEMBRE': 'Vous faites déjà partie de l’équipe de cette boutique.',
+      'DEMANDE_INTROUVABLE': 'Cette demande n’existe plus.',
+      'DEMANDE_EXPIREE': 'Cette demande a expiré ou a déjà été traitée.',
+    };
+    for (final entry in linkErrors.entries) {
+      if (error.message.contains(entry.key)) return entry.value;
+    }
     final message = error.message.replaceFirst(RegExp(r'^(ACCES_REFUSE|MONTANT_SUPERIEUR_AU_RESTE|ENCAISSER_AVANT_LIVRAISON|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|NUMERO_TROP_COURT):\s*'), '');
     return message.isEmpty ? 'Action refusée.' : message;
   }

@@ -59,17 +59,35 @@ class LivreurHome extends StatefulWidget {
   State<LivreurHome> createState() => _LivreurHomeState();
 }
 
-class _LivreurHomeState extends State<LivreurHome> {
-  late PartnerBusiness _business = widget.businesses.firstWhere(
-    (b) => b.id == widget.initialBusinessId,
-    orElse: () => widget.businesses.first,
-  );
-  List<PartnerOrder> _orders = [];
-  /// ✋ Commandes à prendre (migration 206)
-  List<ClaimableOrder> _claimable = [];
+/// Une livraison et sa boutique
+typedef _Delivery = ({PartnerBusiness shop, PartnerOrder order});
 
-  /// Espèces encaissées à remettre à la boutique ; null : migration 219 absente
-  LivreurCash? _cash;
+/// Une commande à prendre et sa boutique
+typedef _Claim = ({PartnerBusiness shop, ClaimableOrder order});
+
+class _LivreurHomeState extends State<LivreurHome> {
+  /// Boutiques où ce compte livre (profil ELM, migration 230 ; sinon celles connues)
+  late List<PartnerBusiness> _shops = widget.businesses;
+
+  /// Filtre : id de boutique, null = toutes
+  late String? _filter = widget.initialBusinessId;
+
+  List<_Delivery> _orders = [];
+  /// ✋ Commandes à prendre (migration 206)
+  List<_Claim> _claimable = [];
+
+  /// Espèces à remettre, PAR boutique (jamais additionnées) ; absente : migration 219 absente
+  Map<String, LivreurCash> _cash = {};
+
+  /// Boutiques qui demandent à le rattacher par son code (migration 231)
+  List<LivreurLinkRequest> _linkRequests = [];
+
+  /// Migration 231 absente : une boutique à la fois (pas de « Toutes »)
+  bool _oneAtATime = false;
+
+  bool get _multi => _shops.length > 1;
+  List<PartnerBusiness> get _visibleShops =>
+      _filter == null ? _shops : _shops.where((s) => s.id == _filter).toList();
   bool _loading = true;
   String? _error;
   String? _busyId;
@@ -93,7 +111,7 @@ class _LivreurHomeState extends State<LivreurHome> {
 
   /// Commandes à prendre du numéro cherché (côté serveur) ; null : pas de
   /// recherche par numéro en cours
-  List<ClaimableOrder>? _phoneMatches;
+  List<_Claim>? _phoneMatches;
   bool _searchingPhone = false;
   Timer? _phoneDebounce;
 
@@ -210,10 +228,15 @@ class _LivreurHomeState extends State<LivreurHome> {
   /// Commandes à prendre d'un numéro de client : cherchées par le serveur, qui ne
   /// renvoie jamais les numéros (migration 207)
   Future<void> _searchPhone(LivreurSearch search) async {
-    final business = _business;
+    final shops = _visibleShops;
     try {
-      final matches = await widget.repository.claimableOrders(business.id, phone: search.digits);
-      if (!mounted || business.id != _business.id || _search.query != search.query) return;
+      // Une recherche par boutique : chacune ne renvoie que ses commandes
+      final matches = <_Claim>[];
+      for (final shop in shops) {
+        final rows = await widget.repository.claimableOrders(shop.id, phone: search.digits);
+        matches.addAll(rows.map((order) => (shop: shop, order: order)));
+      }
+      if (!mounted || _search.query != search.query) return;
       setState(() {
         _phoneMatches = matches;
         _searchingPhone = false;
@@ -243,7 +266,9 @@ class _LivreurHomeState extends State<LivreurHome> {
     try {
       final token = await PushService.instance.deviceToken();
       if (token == null) return;
-      await widget.repository.registerPartnerPushDevice(_business.id, token, PushService.instance.platform);
+      for (final shop in _shops) {
+        await widget.repository.registerPartnerPushDevice(shop.id, token, PushService.instance.platform);
+      }
     } catch (_) {
       // Migration 205 absente ou hors ligne : la liste reste à jour à l'ouverture
     }
@@ -265,22 +290,54 @@ class _LivreurHomeState extends State<LivreurHome> {
       });
     }
     try {
-      final deliveries = widget.repository.myDeliveries(_business.id);
-      // Migration 206 absente : pas de section « À prendre »
-      final claimableLoad = widget.repository.claimableOrders(_business.id).catchError((Object _) => <ClaimableOrder>[]);
-      final cashLoad = widget.repository.livreurCash(_business.id).then<LivreurCash?>((c) => c, onError: (Object _) => null);
+      final repo = widget.repository;
+      // Lancée en parallèle : jamais d'erreur non rattrapée si la suite échoue
+      final requestsLoad = repo.myLinkRequests().catchError((Object _) => <LivreurLinkRequest>[]);
+      // Toutes les boutiques en une lecture (migration 231) ; sinon la première seule,
+      // lue par l'en-tête x-business-id comme avant
+      final all = await repo.myDeliveriesAllShops();
+      final oneAtATime = all == null;
+      final shops = [...(oneAtATime ? _shops : (await repo.myLivreurShops() ?? _shops))];
+      if (shops.isEmpty) shops.addAll(_shops);
+      final current = shops.firstWhere((s) => s.id == _filter, orElse: () => shops.first);
+      final readShops = oneAtATime ? [current] : shops;
+      final byId = {for (final s in shops) s.id: s};
+      final orders = all == null
+          ? [for (final o in await repo.myDeliveries(current.id)) (shop: current, order: o)]
+          : [
+              for (final (businessId, order) in all)
+                if (byId[businessId] != null) (shop: byId[businessId]!, order: order),
+            ];
       // Attendues l'une après l'autre (pas Future.wait / .wait) : une session
       // expirée arrive telle quelle jusqu'au `on AuthException`
-      final orders = await deliveries;
-      final claimable = await claimableLoad;
-      final cash = await cashLoad;
+      final claimable = <_Claim>[];
+      final cash = <String, LivreurCash>{};
+      for (final shop in readShops) {
+        // Migration 206 absente : pas de section « À prendre »
+        final rows = await repo.claimableOrders(shop.id).catchError((Object _) => <ClaimableOrder>[]);
+        claimable.addAll(rows.map((order) => (shop: shop, order: order)));
+        final c = await repo.livreurCash(shop.id).then<LivreurCash?>((c) => c, onError: (Object _) => null);
+        if (c != null) cash[shop.id] = c;
+      }
+      final requests = await requestsLoad;
       if (!mounted) return;
+      final newShops = shops.any((s) => !_shops.any((k) => k.id == s.id));
       setState(() {
+        _shops = shops;
+        _oneAtATime = oneAtATime;
+        if (oneAtATime) {
+          _filter = current.id;
+        } else if (_filter != null && !shops.any((s) => s.id == _filter)) {
+          _filter = null;
+        }
         _orders = orders;
         _claimable = claimable;
         _cash = cash;
+        _linkRequests = requests;
         _error = null;
       });
+      // Boutique ajoutée (demande acceptée) : ce téléphone reçoit aussi ses alertes
+      if (newShops) unawaited(_registerAlerts());
       // Recherche par numéro en cours : ses résultats suivent (main levée, attribuée…)
       if (_search.isPhone) unawaited(_searchPhone(_search));
       // Alertes « Commande attribuée » déjà démarrées, livrées ou retirées
@@ -335,8 +392,8 @@ class _LivreurHomeState extends State<LivreurHome> {
     }
   }
 
-  Future<void> _collect(PartnerOrder order) async {
-    final currency = _business.currency;
+  Future<void> _collect(PartnerBusiness shop, PartnerOrder order) async {
+    final currency = shop.currency;
     final method = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -376,7 +433,7 @@ class _LivreurHomeState extends State<LivreurHome> {
   }
 
   /// « J'arrive » : notification au client, ou WhatsApp prêt à envoyer s'il n'a pas l'appli
-  Future<void> _announce(PartnerOrder order) async {
+  Future<void> _announce(PartnerBusiness shop, PartnerOrder order) async {
     bool? notified;
     await _run(order, () async => notified = await widget.repository.announceArrival(order.id), 'Le client est prévenu');
     if (notified != false || !mounted) return;
@@ -385,7 +442,7 @@ class _LivreurHomeState extends State<LivreurHome> {
       showPartnerToast(context, 'Ce client n’a ni l’appli ni numéro : il ne peut pas être prévenu.');
       return;
     }
-    final text = arrivingWhatsAppMessage(order, shopName: _business.name, currency: _business.currency);
+    final text = arrivingWhatsAppMessage(order, shopName: shop.name, currency: shop.currency);
     showPartnerToast(context, 'Ce client n’a pas l’appli : envoyez le message WhatsApp');
     await launchUrl(
       Uri.parse('https://wa.me/${whatsAppNumber(phone)}?text=${Uri.encodeComponent(text)}'),
@@ -465,14 +522,18 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
   }
 
-  Future<void> _openCash() async {
+  Future<void> _openCash(PartnerBusiness shop) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => LivreurCashScreen(repository: widget.repository, business: _business)),
+      MaterialPageRoute(builder: (_) => LivreurCashScreen(repository: widget.repository, business: shop)),
     );
     await _load(silent: true, quiet: true);
   }
 
-  Future<void> _chooseBusiness() async {
+  /// Menu « argent » : la boutique, s'il y en a plusieurs avec un compte
+  Future<void> _chooseCash() async {
+    final shops = _shops.where((s) => _cash.containsKey(s.id)).toList();
+    if (shops.isEmpty) return;
+    if (shops.length == 1) return _openCash(shops.first);
     final picked = await showModalBottomSheet<PartnerBusiness>(
       context: context,
       showDragHandle: true,
@@ -480,36 +541,68 @@ class _LivreurHomeState extends State<LivreurHome> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final b in widget.businesses)
+            for (final s in shops)
               ListTile(
                 leading: const Icon(Icons.storefront_outlined),
-                title: Text(b.name),
-                trailing: b.id == _business.id ? const Icon(Icons.check_rounded) : null,
-                onTap: () => Navigator.of(context).pop(b),
+                title: Text(s.name),
+                subtitle: Text(_cash[s.id]!.accountTitle),
+                onTap: () => Navigator.of(context).pop(s),
               ),
           ],
         ),
       ),
     );
-    if (picked == null || picked.id == _business.id || !mounted) return;
-    setState(() => _business = picked);
-    _clearSearch();
-    unawaited(_registerAlerts());
-    await _load();
+    if (picked != null && mounted) await _openCash(picked);
+  }
+
+  /// Filtre par boutique ; sans la migration 231, change la boutique lue
+  Future<void> _setFilter(String? shopId) async {
+    if (shopId == _filter) return;
+    setState(() {
+      _filter = shopId;
+      _phoneMatches = null;
+    });
+    if (_oneAtATime) {
+      _clearSearch();
+      await _load();
+    } else if (_search.isPhone) {
+      unawaited(_searchPhone(_search));
+    }
+  }
+
+  /// La boutique demande à le rattacher (migration 231) : accepter ou refuser
+  Future<void> _answerLink(LivreurLinkRequest request, bool accept) async {
+    setState(() => _busyId = request.id);
+    try {
+      await widget.repository.answerLinkRequest(request.id, accept);
+      if (!mounted) return;
+      showPartnerToast(context, accept ? 'Vous livrez maintenant pour ${request.businessName}' : 'Demande refusée');
+      await _load(silent: true);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final search = _search;
-    final active = _orders.where((o) => !o.isHandedOver && search.matchesOrder(o)).toList();
-    final done = _orders.where((o) => o.isHandedOver && search.matchesOrder(o)).toList();
+    bool inFilter(PartnerBusiness shop) => _filter == null || shop.id == _filter;
+    final shown = _orders.where((d) => inFilter(d.shop) && search.matchesOrder(d.order)).toList();
+    final active = shown.where((d) => !d.order.isHandedOver).toList();
+    final done = shown.where((d) => d.order.isHandedOver).toList();
     // Par numéro : réponse du serveur (vide en attendant) ; sinon par nom, ici
     final claimable = _phoneMatches ??
-        (search.isPhone ? const <ClaimableOrder>[] : _claimable.where(search.matchesClaimable).toList());
+        (search.isPhone
+            ? const <_Claim>[]
+            : _claimable.where((c) => inFilter(c.shop) && search.matchesClaimable(c.order)).toList());
     final nothingFound =
         !search.isEmpty && !_searchingPhone && active.isEmpty && done.isEmpty && claimable.isEmpty;
-    final cash = _cash;
-    final openAccount = cash != null && cash.balance != 0;
+    // Comptes d'argent à afficher : par boutique, non nuls (une seule boutique : même à 0
+    // reste accessible par le menu)
+    final cashShops = _shops.where((s) => inFilter(s) && (_cash[s.id]?.balance ?? 0) != 0).toList();
+    final openAccount = cashShops.isNotEmpty;
     final onExit = widget.onExit;
     final scaffold = Scaffold(
       appBar: AppBar(
@@ -524,19 +617,20 @@ class _LivreurHomeState extends State<LivreurHome> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Mes livraisons'),
-            Text(_business.name, style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              _filter != null
+                  ? _shops.firstWhere((s) => s.id == _filter, orElse: () => _shops.first).name
+                  : _multi
+                      ? '${_shops.length} boutiques'
+                      : _shops.first.name,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
         actions: [
-          if (widget.businesses.length > 1)
-            IconButton(
-              tooltip: 'Changer de boutique',
-              onPressed: _chooseBusiness,
-              icon: const Icon(Icons.swap_horiz_rounded),
-            ),
           PopupMenuButton<String>(
             onSelected: (value) {
-              if (value == 'cash') _openCash();
+              if (value == 'cash') _chooseCash();
               if (value == 'code') _showMyCode();
               if (value == 'notifications') _openNotifications();
               if (value == 'location') _setRecordLocation(_recordLocation != true);
@@ -544,7 +638,11 @@ class _LivreurHomeState extends State<LivreurHome> {
               if (value == 'signout') widget.onSignOut();
             },
             itemBuilder: (context) => [
-              if (_cash != null) PopupMenuItem(value: 'cash', child: Text(_cash!.accountTitle)),
+              if (_cash.isNotEmpty)
+                PopupMenuItem(
+                  value: 'cash',
+                  child: Text(_cash.length == 1 ? _cash.values.first.accountTitle : 'Mon argent par boutique'),
+                ),
               const PopupMenuItem(value: 'code', child: Text('Mon code livreur')),
               const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
               PopupMenuItem(
@@ -580,9 +678,11 @@ class _LivreurHomeState extends State<LivreurHome> {
                   child: _orders.isEmpty && _claimable.isEmpty && !openAccount
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          children: const [
-                            SizedBox(height: 80),
-                            PartnerEmptyState(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                          children: [
+                            ..._shopHeader(context, const []),
+                            const SizedBox(height: 60),
+                            const PartnerEmptyState(
                               icon: Icons.delivery_dining_outlined,
                               message: 'Aucune livraison attribuée.\n'
                                   'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
@@ -595,10 +695,7 @@ class _LivreurHomeState extends State<LivreurHome> {
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                           children: [
-                            if (openAccount) ...[
-                              LivreurCashCard(cash: cash, currency: _business.currency, onTap: _openCash),
-                              const SizedBox(height: 12),
-                            ],
+                            ..._shopHeader(context, cashShops),
                             TextField(
                               controller: _searchField,
                               onChanged: _onSearch,
@@ -644,18 +741,19 @@ class _LivreurHomeState extends State<LivreurHome> {
                               ),
                               const SizedBox(height: 12),
                             ],
-                            for (final order in active) ...[
+                            for (final (:shop, :order) in active) ...[
                               _DeliveryCard(
                                 order: order,
-                                currency: _business.currency,
+                                currency: shop.currency,
+                                shopName: _multi ? shop.name : null,
                                 busy: _busyId == order.id,
                                 onStart: () => _run(
                                   order,
                                   () => widget.repository.startDelivery(order.id),
                                   'Bonne route ! Commande en cours de livraison',
                                 ),
-                                onCollect: () => _collect(order),
-                                onArriving: () => _announce(order),
+                                onCollect: () => _collect(shop, order),
+                                onArriving: () => _announce(shop, order),
                                 onFailed: () => _reportFailed(order),
                                 onDelivered: () => _run(
                                   order,
@@ -671,15 +769,15 @@ class _LivreurHomeState extends State<LivreurHome> {
                                 padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
                                 child: Text('Livrées (24 h)', style: Theme.of(context).textTheme.titleSmall),
                               ),
-                              for (final order in done)
+                              for (final (:shop, :order) in done)
                                 ListTile(
                                   contentPadding: const EdgeInsets.symmetric(horizontal: 4),
                                   leading: const Icon(Icons.check_circle_outline_rounded),
                                   title: Text((order.customerName ?? '').trim().isEmpty
                                       ? order.reference
                                       : order.customerName!.trim()),
-                                  subtitle: Text(order.displayAddress),
-                                  trailing: Text(formatCurrency(order.total, _business.currency)),
+                                  subtitle: Text(_multi ? '${shop.name} · ${order.displayAddress}' : order.displayAddress),
+                                  trailing: Text(formatCurrency(order.total, shop.currency)),
                                 ),
                             ],
                           ],
@@ -700,19 +798,100 @@ class _LivreurHomeState extends State<LivreurHome> {
 
 /// ✋ « Je m'en charge » : commandes à livrer pas encore attribuées
 extension on _LivreurHomeState {
-  List<Widget> _claimSection(BuildContext context, List<ClaimableOrder> claimable) {
+  /// En haut de la liste : demandes des boutiques, filtre par boutique, argent par boutique
+  List<Widget> _shopHeader(BuildContext context, List<PartnerBusiness> cashShops) {
     final theme = Theme.of(context);
-    final open = claimable.first.myOpenCount;
-    final limit = claimable.first.claimLimit;
-    final full = open >= limit;
+    return [
+      for (final r in _linkRequests)
+        Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${r.businessName} veut vous ajouter à ses livreurs', style: theme.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if ((r.businessAddress ?? '').trim().isNotEmpty) r.businessAddress!.trim(),
+                    'En acceptant, vous verrez aussi ses livraisons ici. Votre argent reste compté boutique par boutique.',
+                  ].join('\n'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _busyId != null ? null : () => _answerLink(r, true),
+                        child: const Text('Accepter'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _busyId != null ? null : () => _answerLink(r, false),
+                      child: const Text('Refuser'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (_multi) ...[
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              if (!_oneAtATime) ...[
+                ChoiceChip(
+                  label: const Text('Toutes'),
+                  selected: _filter == null,
+                  onSelected: (_) => _setFilter(null),
+                ),
+                const SizedBox(width: 8),
+              ],
+              for (final s in _shops) ...[
+                ChoiceChip(
+                  label: Text(s.name),
+                  selected: _filter == s.id,
+                  onSelected: (_) => _setFilter(s.id),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+      for (final s in cashShops) ...[
+        LivreurCashCard(
+          cash: _cash[s.id]!,
+          currency: s.currency,
+          shopName: _multi ? s.name : null,
+          onTap: () => _openCash(s),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
+  List<Widget> _claimSection(BuildContext context, List<_Claim> claimable) {
+    final theme = Theme.of(context);
+    // Limite PAR boutique (une fiche livreur par boutique, migration 206)
+    final first = claimable.first.order;
+    final oneShop = claimable.every((c) => c.shop.id == claimable.first.shop.id);
+    final full = oneShop && first.myOpenCount >= first.claimLimit;
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
         child: Row(
           children: [
             Expanded(child: Text('À prendre', style: theme.textTheme.titleSmall)),
-            Text('✋ $open/$limit en cours',
-                style: theme.textTheme.bodySmall?.copyWith(color: full ? theme.colorScheme.error : null)),
+            if (oneShop)
+              Text('✋ ${first.myOpenCount}/${first.claimLimit} en cours',
+                  style: theme.textTheme.bodySmall?.copyWith(color: full ? theme.colorScheme.error : null)),
           ],
         ),
       ),
@@ -720,23 +899,27 @@ extension on _LivreurHomeState {
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
         child: Text(
           full
-              ? 'Vous avez $limit commandes en cours : terminez-en une (payée et livrée) pour en prendre une autre.'
-              : 'Levez la main sur une commande que vous voulez livrer : la boutique vous la proposera en premier.',
+              ? 'Vous avez ${first.claimLimit} commandes en cours : terminez-en une (payée et livrée) pour en prendre une autre.'
+              : oneShop
+                  ? 'Levez la main sur une commande que vous voulez livrer : la boutique vous la proposera en premier.'
+                  : 'Levez la main sur une commande que vous voulez livrer : la boutique vous la proposera en premier. '
+                      'Au plus ${first.claimLimit} commandes en cours par boutique.',
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
       ),
-      for (final c in claimable)
+      for (final (:shop, order: c) in claimable)
         Card(
           margin: const EdgeInsets.only(bottom: 8),
           child: ListTile(
             enabled: !c.claimedByOther,
             title: Text((c.customerName ?? '').trim().isEmpty ? 'Client' : c.customerName!.trim()),
             subtitle: Text([
+              if (_multi) shop.name,
               if ((c.deliveryAddress ?? '').trim().isNotEmpty) c.deliveryAddress!.trim(),
-              '${c.itemCount} article${c.itemCount > 1 ? 's' : ''} · ${formatCurrency(c.total, _business.currency)}'
+              '${c.itemCount} article${c.itemCount > 1 ? 's' : ''} · ${formatCurrency(c.total, shop.currency)}'
                   '${c.cashOnDelivery ? ' · à encaisser' : ''} · ${c.stageLabel}',
             ].join('\n')),
-            isThreeLine: (c.deliveryAddress ?? '').trim().isNotEmpty,
+            isThreeLine: _multi || (c.deliveryAddress ?? '').trim().isNotEmpty,
             trailing: c.claimedByMe
                 ? OutlinedButton(
                     onPressed: _busyId != null ? null : () => _claimAction(c, release: true),
@@ -745,7 +928,7 @@ extension on _LivreurHomeState {
                 : c.claimedByOther
                     ? const Text('Déjà pris')
                     : FilledButton(
-                        onPressed: full || _busyId != null ? null : () => _claimAction(c),
+                        onPressed: c.myOpenCount >= c.claimLimit || _busyId != null ? null : () => _claimAction(c),
                         style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                         child: Semantics(label: 'Je m’en charge', child: const Text('✋', style: TextStyle(fontSize: 20))),
                       ),
@@ -765,10 +948,14 @@ class _DeliveryCard extends StatelessWidget {
     required this.onArriving,
     required this.onFailed,
     required this.onDelivered,
+    this.shopName,
   });
 
   final PartnerOrder order;
   final String currency;
+
+  /// Livreur de plusieurs boutiques : la boutique de la commande
+  final String? shopName;
   final bool busy;
   final VoidCallback onStart;
   final VoidCallback onCollect;
@@ -829,6 +1016,22 @@ class _DeliveryCard extends StatelessWidget {
                   Text(order.reference, style: theme.textTheme.bodySmall),
                 ],
               ),
+              if (shopName != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(Icons.storefront_outlined, size: 16, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        shopName!,
+                        style: theme.textTheme.bodySmall?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               // Utile aussi au livreur suivant : ce qui a bloqué la dernière fois
               if (deliveryFailedText(order) case final failed?) ...[
                 const SizedBox(height: 8),

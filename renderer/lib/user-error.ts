@@ -24,6 +24,19 @@ export function toUserError(err: unknown): string {
     return delivery[1].charAt(0).toUpperCase() + delivery[1].slice(1) + '.';
   }
 
+  // Rattachement d'un livreur par son code ELM (migration 231)
+  const livreurLink: Record<string, string> = {
+    CODE_LIVREUR_INVALIDE: 'Code livreur incomplet : il a 6 caractères après « LV- » (exemple : LV-7K3Q9P).',
+    CODE_LIVREUR_INCONNU: 'Aucun livreur avec ce code. Vérifiez-le avec le livreur.',
+    TROP_DE_DEMANDES: 'Trop de demandes aujourd’hui. Réessayez demain.',
+    DEJA_MEMBRE: 'Ce compte fait déjà partie de l’équipe de cette boutique.',
+    DEMANDE_INTROUVABLE: 'Cette demande n’existe plus.',
+    DEMANDE_EXPIREE: 'Cette demande a expiré ou a déjà été traitée.',
+  };
+  for (const [code, text] of Object.entries(livreurLink)) {
+    if (raw.includes(code)) return text;
+  }
+
   // -- Réseau / connectivité -------------------------------------------------
   if (msg.includes('failed to fetch') || msg.includes('networkerror') ||
       msg.includes('network request failed') || msg.includes('load failed')) {

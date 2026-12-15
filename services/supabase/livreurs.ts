@@ -273,7 +273,7 @@ export interface MyLivreurProfile {
   name: string;
   phone: string | null;
   /** Boutiques où ce compte est livreur actif */
-  businesses: { id: string; name: string }[];
+  businesses: { id: string; name: string; currency?: string }[];
 }
 
 /** Profil ELM du livreur connecté ; null s'il n'est livreur nulle part ou sans la migration 230. */
@@ -285,4 +285,66 @@ export async function getMyLivreurProfile(): Promise<MyLivreurProfile | null> {
 
 export async function updateMyLivreurProfile(name: string, phone: string): Promise<void> {
   await q(supabase.rpc('update_my_livreur_profile', { p_name: name, p_phone: phone }));
+}
+
+// ── Plusieurs boutiques (migration 231) ────────────────────────────────────
+
+/** Livraison d'une des boutiques du livreur, avec le nom et la devise de la boutique */
+export type MyDelivery = import('@pos-types').Order & { business_name: string; currency: string };
+
+/**
+ * Livraisons du livreur connecté dans TOUTES ses boutiques, en une lecture.
+ * null : migration 231 absente (l'appelant lit alors boutique par boutique).
+ */
+export async function getMyDeliveriesAllShops(): Promise<MyDelivery[] | null> {
+  const { data, error } = await supabase.rpc('livreur_my_deliveries');
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') return null;
+    throw error;
+  }
+  return (data ?? []) as unknown as MyDelivery[];
+}
+
+export interface LivreurLinkRequest {
+  id: string;
+  /** « Awa D. » : la boutique ne voit rien d'autre avant l'accord */
+  livreur_name: string;
+  created_at: string;
+}
+
+/** La boutique demande à rattacher le livreur de ce code ELM ; il accepte dans son espace. */
+export async function requestLivreurLink(businessId: string, code: string): Promise<LivreurLinkRequest> {
+  return q<LivreurLinkRequest>(
+    supabase.rpc('request_livreur_link', { p_business_id: businessId, p_code: code }) as never,
+  );
+}
+
+/** Demandes en attente de la boutique ; vide sans la migration 231. */
+export async function getLivreurLinkRequests(businessId: string): Promise<LivreurLinkRequest[]> {
+  const { data, error } = await supabase.rpc('business_livreur_link_requests', { p_business_id: businessId });
+  if (error) return [];
+  return (data ?? []) as LivreurLinkRequest[];
+}
+
+export async function cancelLivreurLinkRequest(requestId: string): Promise<void> {
+  await q(supabase.rpc('cancel_livreur_link_request', { p_request_id: requestId }));
+}
+
+export interface MyLivreurLinkRequest {
+  id: string;
+  business_id: string;
+  business_name: string;
+  business_address: string | null;
+  created_at: string;
+}
+
+/** Boutiques qui demandent à rattacher le livreur connecté ; vide sans la migration 231. */
+export async function getMyLivreurLinkRequests(): Promise<MyLivreurLinkRequest[]> {
+  const { data, error } = await supabase.rpc('my_livreur_link_requests');
+  if (error) return [];
+  return (data ?? []) as MyLivreurLinkRequest[];
+}
+
+export async function answerLivreurLinkRequest(requestId: string, accept: boolean): Promise<void> {
+  await q(supabase.rpc('answer_livreur_link_request', { p_request_id: requestId, p_accept: accept }));
 }

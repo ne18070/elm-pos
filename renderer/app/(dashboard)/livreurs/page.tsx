@@ -14,6 +14,7 @@ import {
 } from '@services/supabase/livreurs';
 import { getLivreursCashBalances, type LivreurCashBalance } from '@services/supabase/livreur-cash';
 import { LivreurCashDrawer } from '@/components/livreurs/LivreurCashDrawer';
+import { LivreurLinkByCode } from '@/components/livreurs/LivreurLinkByCode';
 import { formatCurrency } from '@/lib/utils';
 import { getTeamMembers } from '@services/supabase/users';
 import type { User } from '@pos-types';
@@ -138,6 +139,9 @@ export default function LivreursPage() {
 
       {/* -- Corps -- */}
       <div className="flex-1 overflow-y-auto p-6">
+        {business && ['owner', 'admin', 'manager'].includes(user?.role ?? '') && (
+          <LivreurLinkByCode businessId={business.id} />
+        )}
 
         {loading && (
           <p className="text-center text-content-muted py-12">Chargement…</p>

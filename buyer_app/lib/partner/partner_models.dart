@@ -798,6 +798,28 @@ class ShopProfile {
 }
 
 
+/// Une boutique demande à rattacher ce livreur par son code ELM (migration 231)
+class LivreurLinkRequest {
+  const LivreurLinkRequest({
+    required this.id,
+    required this.businessId,
+    required this.businessName,
+    this.businessAddress,
+  });
+
+  factory LivreurLinkRequest.fromJson(Map<String, dynamic> json) => LivreurLinkRequest(
+        id: '${json['id']}',
+        businessId: '${json['business_id']}',
+        businessName: (json['business_name'] as String?) ?? 'Une boutique',
+        businessAddress: json['business_address'] as String?,
+      );
+
+  final String id;
+  final String businessId;
+  final String businessName;
+  final String? businessAddress;
+}
+
 /// Commande à livrer pas encore attribuée, vue par un livreur (livreur_claimable_orders,
 /// migration 206) : sans téléphone du client
 class ClaimableOrder {

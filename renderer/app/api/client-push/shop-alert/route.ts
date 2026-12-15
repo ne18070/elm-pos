@@ -278,6 +278,30 @@ async function livreurCashAlert(admin: ReturnType<typeof getSupabaseAdmin>, entr
   return { alert, recipients: { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] } };
 }
 
+/** Une boutique demande à rattacher ce livreur par son code ELM (migration 231) : tous ses téléphones */
+async function livreurLinkAlert(admin: ReturnType<typeof getSupabaseAdmin>, requestId: string) {
+  const { data } = await admin
+    .from('livreur_link_requests').select('id, business_id, status').eq('id', requestId).maybeSingle();
+  if (!data || data.status !== 'pending') return null;
+  const [{ data: biz }, { data: rec, error }] = await Promise.all([
+    admin.from('businesses').select('name').eq('id', data.business_id).maybeSingle(),
+    admin.rpc('livreur_link_recipients', { p_request_id: data.id }),
+  ]);
+  if (error) {
+    console.error('[client-push/shop-alert] livreur_link recipients', error.message);
+    return null;
+  }
+  const alert: Alert = {
+    businessId: data.business_id,
+    title: '🛵 Nouvelle boutique',
+    body: `${biz?.name || 'Une boutique'} veut vous ajouter à ses livreurs. Acceptez ou refusez dans « Mes livraisons ».`,
+    tag: `livreur-link-${data.id}`,
+    webUrl: null,
+    appPath: '/partenaire/livraisons',
+  };
+  return { alert, recipients: { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] } };
+}
+
 /** Livraison non aboutie (migration 218) : à relancer, confier à un autre ou annuler */
 async function failedAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
   const { data } = await admin
@@ -304,7 +328,7 @@ export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
     appointmentId?: string; event?: string; kind?: string; orderId?: string; serviceOrderId?: string;
-    entryId?: number;
+    entryId?: number; requestId?: string;
   };
   const admin = getSupabaseAdmin();
 
@@ -330,6 +354,15 @@ export async function POST(req: NextRequest) {
     if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const sent = await deliver(admin, res.alert, res.recipients);
     console.info('[client-push/shop-alert]', payload.kind, payload.orderId, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  if (payload.kind === 'livreur_link') {
+    if (!payload.requestId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const res = await livreurLinkAlert(admin, payload.requestId);
+    if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const sent = await deliver(admin, res.alert, res.recipients);
+    console.info('[client-push/shop-alert] livreur_link', payload.requestId, sent);
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 

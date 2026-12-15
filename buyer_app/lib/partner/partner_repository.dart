@@ -644,6 +644,58 @@ class PartnerRepository {
     return row is Map ? row['code'] as String? : null;
   }
 
+  // ── Livreur de plusieurs boutiques (migration 231) ───────────────────────
+
+  /// Boutiques où le compte connecté est livreur actif, d'après son profil ELM ;
+  /// null : migration 230 absente ou pas de profil (on garde la liste connue).
+  Future<List<PartnerBusiness>?> myLivreurShops() async {
+    try {
+      final row = await _db.rpc('my_livreur_profile');
+      if (row is! Map) return null;
+      return [
+        for (final b in (row['businesses'] as List? ?? const []).whereType<Map>())
+          PartnerBusiness(
+            id: '${b['id']}',
+            name: (b['name'] as String?) ?? 'Boutique',
+            role: 'livreur',
+            currency: (b['currency'] as String?) ?? 'XOF',
+          ),
+      ];
+    } on PostgrestException {
+      return null;
+    }
+  }
+
+  /// Livraisons du livreur dans TOUTES ses boutiques, en une lecture (sans basculer
+  /// l'en-tête x-business-id). Clé : id de la boutique. null : migration 231 absente.
+  Future<List<(String businessId, PartnerOrder order)>?> myDeliveriesAllShops() async {
+    final Object? rows;
+    try {
+      rows = await _db.rpc('livreur_my_deliveries');
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return null;
+      rethrow;
+    }
+    return [
+      for (final r in (rows as List? ?? const []).whereType<Map>())
+        ('${r['business_id']}', PartnerOrder.fromJson(Map<String, dynamic>.from(r))),
+    ];
+  }
+
+  /// Boutiques qui demandent à rattacher ce livreur (code ELM) ; vide sans la migration 231
+  Future<List<LivreurLinkRequest>> myLinkRequests() async {
+    try {
+      final rows = await _db.rpc('my_livreur_link_requests') as List;
+      return rows.whereType<Map>().map((r) => LivreurLinkRequest.fromJson(Map<String, dynamic>.from(r))).toList();
+    } on PostgrestException {
+      return const [];
+    }
+  }
+
+  Future<void> answerLinkRequest(String requestId, bool accept) async {
+    await _db.rpc('answer_livreur_link_request', params: {'p_request_id': requestId, 'p_accept': accept});
+  }
+
   /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)
   Future<void> claimOrder(String orderId) async {
     await _db.rpc('claim_order_delivery', params: {'p_order_id': orderId});
