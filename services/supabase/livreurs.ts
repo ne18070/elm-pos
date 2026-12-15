@@ -14,6 +14,8 @@ export interface Livreur {
   user_id?: string | null;
   /** Les frais des commandes qu'il livre lui reviennent (migration 229) ; absent : pas encore appliquée */
   keeps_delivery_fee?: boolean;
+  /** Livreur choisi par un client, hors équipe (migration 232) */
+  is_guest?: boolean;
   /** Profil livreur ELM du compte (migration 230) ; absent : pas de compte ou migration pas appliquée */
   profile_id?: string | null;
   created_at: string;
@@ -56,7 +58,8 @@ export async function getAllLivreurs(businessId: string): Promise<Livreur[]> {
   const rows = await q<Livreur[]>(
     supabase.from('livreurs').select('*').eq('business_id', businessId).order('name'),
   );
-  return rows ?? [];
+  // Fiches de livreurs invités (choisis par un client, migration 232) : pas dans l'équipe
+  return (rows ?? []).filter((l) => !l.is_guest);
 }
 
 export async function createLivreur(businessId: string, form: LivreurForm): Promise<Livreur> {
@@ -347,4 +350,44 @@ export async function getMyLivreurLinkRequests(): Promise<MyLivreurLinkRequest[]
 
 export async function answerLivreurLinkRequest(requestId: string, accept: boolean): Promise<void> {
   await q(supabase.rpc('answer_livreur_link_request', { p_request_id: requestId, p_accept: accept }));
+}
+
+// ── Livreur choisi par le client (migration 232) ───────────────────────────
+
+/** Commande où un client a choisi ce livreur, pas encore confiée */
+export interface ClientLivreurRequest {
+  id: string;
+  created_at: string;
+  business_id: string;
+  business_name: string;
+  business_address: string | null;
+  /** Prénom seulement */
+  customer_name: string | null;
+  delivery_address: string | null;
+  item_count: number;
+  paid: boolean;
+  /** ✋ Il a déjà dit oui */
+  raised: boolean;
+}
+
+/** Vide sans la migration 232. */
+export async function getClientLivreurRequests(): Promise<ClientLivreurRequest[]> {
+  const { data, error } = await supabase.rpc('livreur_client_requests');
+  if (error) return [];
+  return (data ?? []) as ClientLivreurRequest[];
+}
+
+/** ✋ D'accord pour livrer, ou refus. */
+export async function respondClientLivreur(orderId: string, accept: boolean): Promise<void> {
+  await q(supabase.rpc('respond_client_livreur', { p_order_id: orderId, p_accept: accept }));
+}
+
+/** Boutique : confie la commande (payée, main levée) au livreur choisi par le client. */
+export async function assignClientLivreur(orderId: string): Promise<void> {
+  await q(supabase.rpc('assign_client_livreur', { p_order_id: orderId }));
+}
+
+/** Boutique : écarte le livreur du client et livre avec ses livreurs. */
+export async function dismissClientLivreur(orderId: string): Promise<void> {
+  await q(supabase.rpc('dismiss_client_livreur', { p_order_id: orderId }));
 }

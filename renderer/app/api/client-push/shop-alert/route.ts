@@ -278,6 +278,56 @@ async function livreurCashAlert(admin: ReturnType<typeof getSupabaseAdmin>, entr
   return { alert, recipients: { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] } };
 }
 
+/** Un client a choisi ce livreur pour sa commande (migration 232) : tous ses téléphones */
+async function clientLivreurRequestAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string) {
+  const { data } = await admin
+    .from('orders').select('id, business_id, customer_name, delivery_address, client_livreur_status')
+    .eq('id', orderId).maybeSingle();
+  if (!data || data.client_livreur_status !== 'pending') return null;
+  const [{ data: biz }, { data: rec, error }] = await Promise.all([
+    admin.from('businesses').select('name').eq('id', data.business_id).maybeSingle(),
+    admin.rpc('client_livreur_recipients', { p_order_id: data.id }),
+  ]);
+  if (error) {
+    console.error('[client-push/shop-alert] livreur_client recipients', error.message);
+    return null;
+  }
+  const firstName = data.customer_name?.trim().split(/\s+/)[0] || 'Un client';
+  const alert: Alert = {
+    businessId: data.business_id,
+    title: '🛵 Un client vous choisit',
+    body: `${firstName} veut que vous livriez sa commande ${biz?.name ? `de ${biz.name}` : ''}${data.delivery_address ? ` · ${data.delivery_address}` : ''}. Répondez dans « Mes livraisons ».`,
+    tag: `livreur-client-${data.id}`,
+    webUrl: null,
+    appPath: '/partenaire/livraisons',
+  };
+  return { alert, recipients: { fcm_tokens: (rec as { fcm_tokens?: string[] } | null)?.fcm_tokens ?? [], web: [] } };
+}
+
+/** Le livreur choisi par le client a répondu (migration 232) : la boutique */
+async function clientLivreurAnswerAlert(
+  admin: ReturnType<typeof getSupabaseAdmin>, orderId: string, event: string | undefined,
+): Promise<Alert | null> {
+  const { data } = await admin
+    .from('orders').select('id, business_id, customer_name, status, client_livreur_label, client_livreur_status')
+    .eq('id', orderId).maybeSingle();
+  if (!data || (data.status !== 'pending' && data.status !== 'paid')) return null;
+  const raised = event === 'raised' && data.client_livreur_status === 'raised';
+  const declined = event === 'declined' && data.client_livreur_status === 'declined';
+  if (!raised && !declined) return null;
+  const who = data.client_livreur_label || 'Le livreur du client';
+  return {
+    businessId: data.business_id,
+    title: raised ? `✋ ${who} est prêt à livrer` : `${who} ne livrera pas`,
+    body: raised
+      ? `${data.customer_name?.trim() || 'Client'} · ${data.status === 'paid' ? 'confiez-lui la commande' : 'encaissez puis confiez-lui la commande'}`
+      : `${data.customer_name?.trim() || 'Client'} · livrez-la avec vos livreurs`,
+    tag: `shop-order-${data.id}`,
+    webUrl: '/orders?tab=online',
+    appPath: `/partenaire/commandes?business=${q(data.business_id)}&commande=${q(data.id)}`,
+  };
+}
+
 /** Une boutique demande à rattacher ce livreur par son code ELM (migration 231) : tous ses téléphones */
 async function livreurLinkAlert(admin: ReturnType<typeof getSupabaseAdmin>, requestId: string) {
   const { data } = await admin
@@ -354,6 +404,26 @@ export async function POST(req: NextRequest) {
     if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const sent = await deliver(admin, res.alert, res.recipients);
     console.info('[client-push/shop-alert]', payload.kind, payload.orderId, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  if (payload.kind === 'livreur_client') {
+    if (!payload.orderId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const res = await clientLivreurRequestAlert(admin, payload.orderId);
+    if (!res) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const sent = await deliver(admin, res.alert, res.recipients);
+    console.info('[client-push/shop-alert] livreur_client', payload.orderId, sent);
+    return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
+  }
+
+  if (payload.kind === 'client_livreur') {
+    if (!payload.orderId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    const alert = await clientLivreurAnswerAlert(admin, payload.orderId, payload.event);
+    if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
+    const recipients = await shopRecipients(admin, alert.businessId);
+    if (!recipients) return NextResponse.json({ error: 'Destinataires indisponibles' }, { status: 500 });
+    const sent = await deliver(admin, alert, recipients);
+    console.info('[client-push/shop-alert] client_livreur', payload.orderId, sent);
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 

@@ -18,6 +18,8 @@ String partnerErrorMessage(Object error) {
       'DEJA_MEMBRE': 'Vous faites déjà partie de l’équipe de cette boutique.',
       'DEMANDE_INTROUVABLE': 'Cette demande n’existe plus.',
       'DEMANDE_EXPIREE': 'Cette demande a expiré ou a déjà été traitée.',
+      'LIVREUR_CLIENT_PAS_PRET': 'Le livreur choisi par le client n’a pas encore levé la main.',
+      'ENCAISSER_AVANT_LIVREUR_CLIENT': 'Encaissez la commande avant de la confier au livreur du client.',
     };
     for (final entry in linkErrors.entries) {
       if (error.message.contains(entry.key)) return entry.value;

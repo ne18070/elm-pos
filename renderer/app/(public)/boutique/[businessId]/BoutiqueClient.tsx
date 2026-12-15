@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, boutiqueDeliveryFee,
-  deliveryDistance, deliveryZoneFor, hasDeliveryZones, type DeliveryLocation,
+  deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
 import { shopDirectionsUrl } from '@/lib/shop-location';
@@ -387,6 +387,9 @@ export default function BoutiquePage() {
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [paymentMethod,   setPaymentMethod]   = useState<PaymentMethod>('cash');
+  // Livreur du client, code ELM (migration 232) : pas de frais boutique, payé d'avance
+  const [ownLivreur,      setOwnLivreur]      = useState(false);
+  const [livreurCode,     setLivreurCode]     = useState('');
   const [notes,           setNotes]           = useState('');
   const [submitting,      setSubmitting]      = useState(false);
   const [submitError,     setSubmitError]     = useState<string | null>(null);
@@ -466,7 +469,9 @@ export default function BoutiquePage() {
   const cartTotal = cart.reduce((s, i) => s + i.price * i.quantity, 0);
   const cartCount = cart.reduce((s, i) => s + i.quantity, 0);
   // null : frais non indiqués par la boutique (ou retrait)
-  const deliveryFee = info && deliveryType === 'delivery' ? boutiqueDeliveryFee(info, cartTotal, location) : null;
+  const withOwnLivreur = ownLivreur && deliveryType === 'delivery';
+  const livreurCodeOk = normalizeLivreurCode(livreurCode) != null;
+  const deliveryFee = info && deliveryType === 'delivery' && !withOwnLivreur ? boutiqueDeliveryFee(info, cartTotal, location) : null;
   // Frais selon la distance (migration 216) : la position de livraison les détermine
   const byDistance  = !!info && deliveryType === 'delivery' && hasDeliveryZones(info);
   const distance    = info && byDistance ? deliveryDistance(info, location) : null;
@@ -519,6 +524,10 @@ export default function BoutiquePage() {
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (!info || cart.length === 0) return;
+    if (withOwnLivreur && !livreurCodeOk) {
+      setSubmitError('Code livreur incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.');
+      return;
+    }
     setSubmitError(null);
     setSubmitting(true);
     try {
@@ -529,7 +538,9 @@ export default function BoutiquePage() {
         delivery_address: deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
         delivery_type:    deliveryType,
         payment_method:   paymentMethod,
-        delivery_fee:     deliveryType === 'delivery' ? (deliveryFee ?? 0) : undefined,
+        // Son livreur : aucun frais boutique, rien à vérifier côté serveur
+        delivery_fee:     deliveryType === 'delivery' && !withOwnLivreur ? (deliveryFee ?? 0) : undefined,
+        livreur_code:     withOwnLivreur ? normalizeLivreurCode(livreurCode) ?? undefined : undefined,
         delivery_location: byDistance && location ? location : undefined,
         items:            cart.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, name: i.name, price: i.price, quantity: i.quantity })),
         notes:            notes.trim() || undefined,
@@ -555,7 +566,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^FRAIS_LIVRAISON_MODIFIES:\s*/, ''));
+      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT):\s*/, ''));
     } finally {
       setSubmitting(false);
     }
@@ -1115,7 +1126,11 @@ export default function BoutiquePage() {
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setDeliveryType(value as DeliveryType)}
+                      onClick={() => {
+                        setDeliveryType(value as DeliveryType);
+                        // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
+                        if (value === 'delivery' && ownLivreur && paymentMethod === 'cash') setPaymentMethod('mobile_money');
+                      }}
                       className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-colors ${
                         deliveryType === value ? 'border-brand-500 bg-brand-500/10' : 'border-surface-border hover:border-brand-500/30'
                       }`}
@@ -1134,7 +1149,51 @@ export default function BoutiquePage() {
                       className="w-full px-4 py-3 bg-surface-input border border-surface-border rounded-xl text-sm text-content-primary focus:outline-none focus:ring-2 focus:ring-brand-500" />
                   </div>
                 )}
-                {byDistance && (
+                {deliveryType === 'delivery' && (
+                  <div className="rounded-xl border border-surface-border p-3 space-y-2">
+                    <label className="flex items-start gap-3 min-h-[44px] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={ownLivreur}
+                        onChange={(e) => {
+                          setOwnLivreur(e.target.checked);
+                          // Payé d'avance : le livreur du client n'encaisse pas pour la boutique
+                          if (e.target.checked && paymentMethod === 'cash') setPaymentMethod('mobile_money');
+                        }}
+                        className="mt-1 w-4 h-4 accent-brand-600"
+                      />
+                      <span>
+                        <span className="block text-sm font-medium text-content-primary">J&apos;ai mon propre livreur</span>
+                        <span className="block text-xs text-content-muted">
+                          Il a l&apos;application ELM : vous réglez la livraison directement avec lui.
+                        </span>
+                      </span>
+                    </label>
+                    {ownLivreur && (
+                      <div>
+                        <label htmlFor="livreur-code" className="block text-xs font-medium text-content-muted mb-1.5">
+                          Code livreur ELM *
+                        </label>
+                        <input
+                          id="livreur-code"
+                          required
+                          type="text"
+                          autoComplete="off"
+                          value={livreurCode}
+                          onChange={(e) => setLivreurCode(e.target.value.toUpperCase())}
+                          placeholder="Ex : LV-7K3Q9P"
+                          className="w-full px-4 py-3 bg-surface-input border border-surface-border rounded-xl text-sm text-content-primary font-mono focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        />
+                        <p className={`text-xs mt-1 ${livreurCode && !livreurCodeOk ? 'text-status-error' : 'text-content-muted'}`}>
+                          {livreurCode && !livreurCodeOk
+                            ? 'Code incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.'
+                            : 'Demandez-le à votre livreur. La boutique lui confie la commande une fois payée.'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {byDistance && !withOwnLivreur && (
                   <div className="rounded-xl border border-surface-border p-3 space-y-2">
                     <p className="text-sm font-medium text-content-primary">Frais selon la distance</p>
                     <p className="text-xs text-content-muted">
@@ -1175,7 +1234,7 @@ export default function BoutiquePage() {
                     { value: 'cash' as PaymentMethod,           icon: <Banknote className="w-5 h-5" />,    label: deliveryType === 'delivery' ? 'À la livraison' : 'Sur place',       desc: deliveryType === 'delivery' ? 'Payez en espèces à la réception' : 'Payez en espèces en boutique' },
                     { value: 'mobile_money' as PaymentMethod,   icon: <CreditCard className="w-5 h-5" />,  label: 'Mobile Money',                                                      desc: 'Wave, Orange Money...' },
                     { value: 'lien_paiement' as PaymentMethod,  icon: <MessageCircle className="w-5 h-5" />, label: 'Lien de paiement sécurisé',                                      desc: 'Lien envoyé sur WhatsApp' },
-                  ].map(({ value, icon, label, desc }) => (
+                  ].filter(({ value }) => !(withOwnLivreur && value === 'cash')).map(({ value, icon, label, desc }) => (
                     <button key={value} type="button" onClick={() => setPaymentMethod(value)}
                       className={`w-full flex items-center gap-3 p-4 rounded-xl border-2 text-left transition-colors ${
                         paymentMethod === value ? 'border-brand-500 bg-brand-500/10' : 'border-surface-border hover:border-brand-500/30'
@@ -1211,10 +1270,10 @@ export default function BoutiquePage() {
                     <div className="flex items-center justify-between">
                       <span className="text-content-muted">Livraison</span>
                       <span className="font-medium text-content-primary">
-                        {deliveryFee == null ? 'À voir avec la boutique' : deliveryFee === 0 ? 'Gratuite' : formatCurrency(deliveryFee, info.currency)}
+                        {withOwnLivreur ? 'Avec votre livreur' : deliveryFee == null ? 'À voir avec la boutique' : deliveryFee === 0 ? 'Gratuite' : formatCurrency(deliveryFee, info.currency)}
                       </span>
                     </div>
-                    {info.delivery_free_from != null && deliveryFee !== 0 && (!byDistance || inZone) && (
+                    {!withOwnLivreur && info.delivery_free_from != null && deliveryFee !== 0 && (!byDistance || inZone) && (
                       <p className="text-xs text-content-muted mt-0.5">
                         Plus que {formatCurrency(Number(info.delivery_free_from) - cartTotal, info.currency)} d&apos;achats pour la livraison gratuite.
                       </p>

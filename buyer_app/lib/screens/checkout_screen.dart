@@ -57,15 +57,22 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   final _phone2 = TextEditingController();
   final _address = TextEditingController();
   final _notes = TextEditingController();
+  final _livreurCode = TextEditingController();
 
   DeliveryType _delivery = DeliveryType.pickup;
+
+  /// Livré par SON livreur, code ELM (migration 232) : pas de frais boutique (réglés
+  /// entre le client et lui), payé d'avance (le livreur n'encaisse pas pour la boutique)
+  bool _ownLivreur = false;
+  bool get _withOwnLivreur => _ownLivreur && _delivery == DeliveryType.delivery;
 
   /// Relue si la boutique a changé ses frais de livraison pendant la commande
   late BoutiqueInfo _info = widget.info;
 
   /// Frais ajoutés au total ; null = retrait, ou frais non indiqués par la boutique
-  double? get _deliveryFee =>
-      _delivery == DeliveryType.delivery ? _info.deliveryPricing.feeFor(widget.cart.total, _point) : null;
+  double? get _deliveryFee => _delivery == DeliveryType.delivery && !_withOwnLivreur
+      ? _info.deliveryPricing.feeFor(widget.cart.total, _point)
+      : null;
 
   double get _total => widget.cart.total + (_deliveryFee ?? 0);
 
@@ -214,6 +221,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     _phone2.dispose();
     _address.dispose();
     _notes.dispose();
+    _livreurCode.dispose();
     super.dispose();
   }
 
@@ -319,7 +327,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         customerPhone: _account.profile?.phone ?? withCountryCode(_phone.text),
         customerPhone2: phoneOrNull(_phone2.text),
         deliveryType: _delivery,
-        deliveryFee: isDelivery ? deliveryFee : null,
+        // Son livreur : aucun frais boutique, rien à vérifier côté serveur
+        deliveryFee: isDelivery && !_withOwnLivreur ? deliveryFee : null,
+        livreurCode: _withOwnLivreur ? normalizeLivreurCode(_livreurCode.text) : null,
         paymentMethod: _payment,
         deliveryAddress: isDelivery ? _address.text.trim() : null,
         deliveryLocation: isDelivery ? _point?.withAddress(_address.text) : null,
@@ -460,6 +470,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   isDelivery: _delivery == DeliveryType.delivery,
                   deliveryFee: _deliveryFee,
                   awaitingLocation: _info.deliveryPricing.byDistance && _point == null,
+                  ownLivreur: _withOwnLivreur,
                 ),
                 const SizedBox(height: 24),
                 const SectionTitle('Vos coordonnées'),
@@ -523,11 +534,48 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                   ],
                   selected: {_delivery},
-                  onSelectionChanged: (s) => setState(() => _delivery = s.first),
+                  onSelectionChanged: (s) => setState(() {
+                    _delivery = s.first;
+                    // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
+                    if (_withOwnLivreur && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
+                  }),
                 ),
                 if (_delivery == DeliveryType.delivery) ...[
-                  const SizedBox(height: 12),
-                  DeliveryFeeNotice(info: _info, subtotal: widget.cart.total, point: _point),
+                  if (!_withOwnLivreur) ...[
+                    const SizedBox(height: 12),
+                    DeliveryFeeNotice(info: _info, subtotal: widget.cart.total, point: _point),
+                  ],
+                  const SizedBox(height: 4),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _ownLivreur,
+                    onChanged: _submitting
+                        ? null
+                        : (on) => setState(() {
+                              _ownLivreur = on;
+                              // Payé d'avance : le livreur du client n'encaisse pas pour la boutique
+                              if (on && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
+                            }),
+                    title: const Text('J’ai mon propre livreur'),
+                    subtitle: const Text('Il a l’appli ELM : vous réglez la livraison directement avec lui'),
+                  ),
+                  if (_ownLivreur) ...[
+                    TextFormField(
+                      controller: _livreurCode,
+                      textCapitalization: TextCapitalization.characters,
+                      autocorrect: false,
+                      decoration: const InputDecoration(
+                        labelText: 'Code livreur ELM',
+                        hintText: 'Ex : LV-7K3Q9P',
+                        helperText: 'Demandez-le à votre livreur (« Mon code livreur » dans son appli). '
+                            'La boutique lui confie la commande une fois payée.',
+                        helperMaxLines: 3,
+                      ),
+                      validator: (v) => normalizeLivreurCode(v ?? '') == null
+                          ? 'Code incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.'
+                          : null,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _address,
@@ -559,6 +607,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SizedBox(height: 24),
                 const SectionTitle('Paiement'),
                 for (final option in _paymentOptions(_delivery))
+                  if (!(_withOwnLivreur && option.method == PaymentMethod.cash))
                   _ChoiceTile(
                     selected: _payment == option.method,
                     icon: option.icon,
@@ -643,11 +692,23 @@ String orderErrorMessage(String raw) {
         ? '« $name » n’est plus en stock. Retirez-le du panier pour commander.'
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
-  if (raw.startsWith('FRAIS_LIVRAISON_MODIFIES:')) return raw.substring(raw.indexOf(':') + 1).trim();
+  // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
+  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:']) {
+    if (raw.startsWith(code)) return raw.substring(code.length).trim();
+  }
   if (raw.startsWith('QUANTITE_INVALIDE')) {
     return 'Une quantité du panier n’est pas valide. Retirez l’article puis ajoutez-le à nouveau.';
   }
   return raw;
+}
+
+/// Code livreur ELM saisi (« lv 7k3q9p », « LV-7K3Q9P », « 7K3Q9P ») au format du
+/// serveur « LV-XXXXXX » (32 signes sans I, O, 0, 1) ; null s'il est incomplet
+@visibleForTesting
+String? normalizeLivreurCode(String input) {
+  var code = input.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
+  if (code.length == 8 && code.startsWith('LV')) code = code.substring(2);
+  return RegExp(r'^[A-HJ-NP-Z2-9]{6}$').hasMatch(code) ? 'LV-$code' : null;
 }
 
 /// Point de livraison sur la carte : bouton tant qu'aucun point n'est choisi,
@@ -882,7 +943,11 @@ class _CartSummary extends StatelessWidget {
     required this.isDelivery,
     required this.deliveryFee,
     this.awaitingLocation = false,
+    this.ownLivreur = false,
   });
+
+  /// Son propre livreur : la livraison se règle avec lui, pas avec la boutique
+  final bool ownLivreur;
 
   final Cart cart;
   final String currency;
@@ -943,6 +1008,7 @@ class _CartSummary extends StatelessWidget {
                     const Text('Livraison'),
                     const Spacer(),
                     Text(switch (deliveryFee) {
+                      null when ownLivreur => 'Avec votre livreur',
                       null => awaitingLocation ? 'Selon la distance' : 'À voir avec la boutique',
                       <= 0 => 'Gratuite',
                       final fee => formatCurrency(fee, currency),

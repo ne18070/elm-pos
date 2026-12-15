@@ -330,7 +330,7 @@ class PartnerRepository {
 
   // ── Commandes en ligne (boutique web + app) ────────────────────────────────
 
-  /// Colonnes arrivées avec une migration (211 à 218), dans l'ordre : tant qu'elle
+  /// Colonnes arrivées avec une migration (211 à 232), dans l'ordre : tant qu'elle
   /// n'est pas appliquée, la colonne manque (42703) et on relit sans elle.
   static const _recentOrderColumns = [
     'customer_phone2',
@@ -339,6 +339,7 @@ class PartnerRepository {
     'handover_location, handover_distance_m',
     'delivery_fee_open, delivery_fee_set_at',
     'delivery_failed_at, delivery_failed_reason, delivery_failed_note, delivery_failed_count, delivery_arriving_at',
+    'client_livreur_label, client_livreur_status',
   ];
   static int _recentOrderCount = _recentOrderColumns.length;
 
@@ -668,7 +669,10 @@ class PartnerRepository {
 
   /// Livraisons du livreur dans TOUTES ses boutiques, en une lecture (sans basculer
   /// l'en-tête x-business-id). Clé : id de la boutique. null : migration 231 absente.
-  Future<List<(String businessId, PartnerOrder order)>?> myDeliveriesAllShops() async {
+  ///
+  /// [guestShop] : boutique où il n'est pas dans l'équipe, qui lui a confié une
+  /// commande parce que le client l'a choisi (migration 232) ; null sinon.
+  Future<List<(String businessId, PartnerOrder order, PartnerBusiness? guestShop)>?> myDeliveriesAllShops() async {
     final Object? rows;
     try {
       rows = await _db.rpc('livreur_my_deliveries');
@@ -678,7 +682,18 @@ class PartnerRepository {
     }
     return [
       for (final r in (rows as List? ?? const []).whereType<Map>())
-        ('${r['business_id']}', PartnerOrder.fromJson(Map<String, dynamic>.from(r))),
+        (
+          '${r['business_id']}',
+          PartnerOrder.fromJson(Map<String, dynamic>.from(r)),
+          r['guest'] == true
+              ? PartnerBusiness(
+                  id: '${r['business_id']}',
+                  name: (r['business_name'] as String?) ?? 'Boutique',
+                  role: 'guest',
+                  currency: (r['currency'] as String?) ?? 'XOF',
+                )
+              : null,
+        ),
     ];
   }
 
@@ -694,6 +709,31 @@ class PartnerRepository {
 
   Future<void> answerLinkRequest(String requestId, bool accept) async {
     await _db.rpc('answer_livreur_link_request', params: {'p_request_id': requestId, 'p_accept': accept});
+  }
+
+  /// Commandes où un client a choisi ce livreur (migration 232) ; vide sans elle
+  Future<List<ClientLivreurRequest>> clientLivreurRequests() async {
+    try {
+      final rows = await _db.rpc('livreur_client_requests') as List;
+      return rows.whereType<Map>().map((r) => ClientLivreurRequest.fromJson(Map<String, dynamic>.from(r))).toList();
+    } on PostgrestException {
+      return const [];
+    }
+  }
+
+  /// Livreur : ✋ d'accord pour livrer (true) ou refus (false)
+  Future<void> respondClientLivreur(String orderId, bool accept) async {
+    await _db.rpc('respond_client_livreur', params: {'p_order_id': orderId, 'p_accept': accept});
+  }
+
+  /// Boutique : confie la commande (payée, main levée) au livreur choisi par le client
+  Future<void> assignClientLivreur(String orderId) async {
+    await _db.rpc('assign_client_livreur', params: {'p_order_id': orderId});
+  }
+
+  /// Boutique : écarte le choix du client et livre avec ses propres livreurs
+  Future<void> dismissClientLivreur(String orderId) async {
+    await _db.rpc('dismiss_client_livreur', params: {'p_order_id': orderId});
   }
 
   /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)

@@ -249,6 +249,8 @@ class PartnerOrder {
     this.deliveryFailedCount = 0,
     this.deliveryArrivingAt,
     this.canReportDelivery = false,
+    this.clientLivreurLabel,
+    this.clientLivreurStatus,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -293,6 +295,8 @@ class PartnerOrder {
         deliveryArrivingAt: DateTime.tryParse('${json['delivery_arriving_at']}')?.toLocal(),
         // Colonne absente : migration 218 pas appliquée, « Non livrée » et « J'arrive » cachés
         canReportDelivery: json.containsKey('delivery_failed_at'),
+        clientLivreurLabel: json['client_livreur_label'] as String?,
+        clientLivreurStatus: json['client_livreur_status'] as String?,
       );
 
   final String id;
@@ -364,6 +368,21 @@ class PartnerOrder {
 
   /// « J'arrive » envoyé au client pour ce départ
   final DateTime? deliveryArrivingAt;
+
+  /// Livreur choisi par le client à la commande (migration 232) : son nom, et
+  /// pending (pas encore répondu), raised (✋ prêt), declined, dismissed (la
+  /// boutique livre elle-même), assigned (attribué)
+  final String? clientLivreurLabel;
+  final String? clientLivreurStatus;
+
+  /// Choix du client encore à traiter par la boutique
+  bool get hasClientLivreurChoice =>
+      clientLivreurStatus != null &&
+      clientLivreurStatus != 'dismissed' &&
+      clientLivreurStatus != 'assigned' &&
+      livreurId == null &&
+      !isCancelled &&
+      !isHandedOver;
   final bool canReportDelivery;
 
   /// Non livrée, et pas encore repartie
@@ -818,6 +837,46 @@ class LivreurLinkRequest {
   final String businessId;
   final String businessName;
   final String? businessAddress;
+}
+
+/// Commande où un client a donné le code de ce livreur (livreur_client_requests,
+/// migration 232) : prénom du client et adresse, sans téléphone
+class ClientLivreurRequest {
+  const ClientLivreurRequest({
+    required this.id,
+    required this.createdAt,
+    required this.businessName,
+    this.businessAddress,
+    required this.customerName,
+    this.deliveryAddress,
+    required this.itemCount,
+    required this.paid,
+    required this.raised,
+  });
+
+  factory ClientLivreurRequest.fromJson(Map<String, dynamic> json) => ClientLivreurRequest(
+        id: '${json['id']}',
+        createdAt: DateTime.tryParse('${json['created_at']}')?.toLocal() ?? DateTime.now(),
+        businessName: (json['business_name'] as String?) ?? 'Une boutique',
+        businessAddress: json['business_address'] as String?,
+        customerName: ((json['customer_name'] as String?) ?? '').trim(),
+        deliveryAddress: json['delivery_address'] as String?,
+        itemCount: (json['item_count'] as num?)?.toInt() ?? 0,
+        paid: json['paid'] == true,
+        raised: json['raised'] == true,
+      );
+
+  final String id;
+  final DateTime createdAt;
+  final String businessName;
+  final String? businessAddress;
+  final String customerName;
+  final String? deliveryAddress;
+  final int itemCount;
+  final bool paid;
+
+  /// ✋ déjà levée : la boutique peut lui confier la commande une fois payée
+  final bool raised;
 }
 
 /// Commande à livrer pas encore attribuée, vue par un livreur (livreur_claimable_orders,

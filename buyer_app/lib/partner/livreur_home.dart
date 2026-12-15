@@ -82,6 +82,9 @@ class _LivreurHomeState extends State<LivreurHome> {
   /// Boutiques qui demandent à le rattacher par son code (migration 231)
   List<LivreurLinkRequest> _linkRequests = [];
 
+  /// Clients qui l’ont choisi comme livreur (migration 232)
+  List<ClientLivreurRequest> _clientRequests = [];
+
   /// Migration 231 absente : une boutique à la fois (pas de « Toutes »)
   bool _oneAtATime = false;
 
@@ -266,7 +269,8 @@ class _LivreurHomeState extends State<LivreurHome> {
     try {
       final token = await PushService.instance.deviceToken();
       if (token == null) return;
-      for (final shop in _shops) {
+      // Boutique « invitée » (232) : pas dans son équipe, ses alertes passent par le compte
+      for (final shop in _shops.where((s) => s.role != 'guest')) {
         await widget.repository.registerPartnerPushDevice(shop.id, token, PushService.instance.platform);
       }
     } catch (_) {
@@ -293,6 +297,7 @@ class _LivreurHomeState extends State<LivreurHome> {
       final repo = widget.repository;
       // Lancée en parallèle : jamais d'erreur non rattrapée si la suite échoue
       final requestsLoad = repo.myLinkRequests().catchError((Object _) => <LivreurLinkRequest>[]);
+      final clientLoad = repo.clientLivreurRequests().catchError((Object _) => <ClientLivreurRequest>[]);
       // Toutes les boutiques en une lecture (migration 231) ; sinon la première seule,
       // lue par l'en-tête x-business-id comme avant
       final all = await repo.myDeliveriesAllShops();
@@ -300,12 +305,21 @@ class _LivreurHomeState extends State<LivreurHome> {
       final shops = [...(oneAtATime ? _shops : (await repo.myLivreurShops() ?? _shops))];
       if (shops.isEmpty) shops.addAll(_shops);
       final current = shops.firstWhere((s) => s.id == _filter, orElse: () => shops.first);
-      final readShops = oneAtATime ? [current] : shops;
+      final readShops = oneAtATime ? [current] : shops.where((s) => s.role != 'guest').toList();
       final byId = {for (final s in shops) s.id: s};
+      // Boutique dont il n'est pas livreur, qui lui a confié la commande d'un client
+      // qui l'a choisi (migration 232) : ajoutée au filtre, sans « À prendre » ni argent
+      // (commande payée d'avance)
+      for (final (businessId, _, guestShop) in all ?? const <(String, PartnerOrder, PartnerBusiness?)>[]) {
+        if (guestShop != null && !byId.containsKey(businessId)) {
+          byId[businessId] = guestShop;
+          shops.add(guestShop);
+        }
+      }
       final orders = all == null
           ? [for (final o in await repo.myDeliveries(current.id)) (shop: current, order: o)]
           : [
-              for (final (businessId, order) in all)
+              for (final (businessId, order, _) in all)
                 if (byId[businessId] != null) (shop: byId[businessId]!, order: order),
             ];
       // Attendues l'une après l'autre (pas Future.wait / .wait) : une session
@@ -320,6 +334,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         if (c != null) cash[shop.id] = c;
       }
       final requests = await requestsLoad;
+      final clientRequests = await clientLoad;
       if (!mounted) return;
       final newShops = shops.any((s) => !_shops.any((k) => k.id == s.id));
       setState(() {
@@ -334,6 +349,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         _claimable = claimable;
         _cash = cash;
         _linkRequests = requests;
+        _clientRequests = clientRequests;
         _error = null;
       });
       // Boutique ajoutée (demande acceptée) : ce téléphone reçoit aussi ses alertes
@@ -570,6 +586,24 @@ class _LivreurHomeState extends State<LivreurHome> {
     }
   }
 
+  /// Un client l'a choisi (migration 232) : ✋ d'accord, ou refus
+  Future<void> _answerClient(ClientLivreurRequest request, bool accept) async {
+    setState(() => _busyId = request.id);
+    try {
+      await widget.repository.respondClientLivreur(request.id, accept);
+      if (!mounted) return;
+      showPartnerToast(
+        context,
+        accept ? '✋ Noté : ${request.businessName} vous confiera la commande une fois prête' : 'Livraison refusée',
+      );
+      await _load(silent: true);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _busyId = null);
+    }
+  }
+
   /// La boutique demande à le rattacher (migration 231) : accepter ou refuser
   Future<void> _answerLink(LivreurLinkRequest request, bool accept) async {
     setState(() => _busyId = request.id);
@@ -802,6 +836,57 @@ extension on _LivreurHomeState {
   List<Widget> _shopHeader(BuildContext context, List<PartnerBusiness> cashShops) {
     final theme = Theme.of(context);
     return [
+      for (final r in _clientRequests)
+        Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '🛵 ${r.customerName.isEmpty ? 'Un client' : r.customerName} vous choisit pour sa livraison',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    'Chez ${r.businessName}'
+                        '${(r.businessAddress ?? '').trim().isNotEmpty ? ' · ${r.businessAddress!.trim()}' : ''}',
+                    if ((r.deliveryAddress ?? '').trim().isNotEmpty) 'Livrer à : ${r.deliveryAddress!.trim()}',
+                    '${r.itemCount} article${r.itemCount > 1 ? 's' : ''} · '
+                        '${r.paid ? 'payée' : 'pas encore payée'} · ${formatDateTime(r.createdAt)}',
+                    r.raised
+                        ? '✋ Vous êtes d’accord : la boutique vous confiera la commande une fois payée.'
+                        : 'Les frais de livraison se règlent entre le client et vous. '
+                            'Vous n’encaissez rien pour la boutique : la commande est payée d’avance.',
+                  ].join('\n'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (!r.raised) ...[
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busyId != null ? null : () => _answerClient(r, true),
+                          icon: const Text('✋'),
+                          label: const Text('Je livre'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ] else
+                      const Spacer(),
+                    TextButton(
+                      onPressed: _busyId != null ? null : () => _answerClient(r, false),
+                      child: Text(r.raised ? 'Je ne peux plus' : 'Refuser'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       for (final r in _linkRequests)
         Card(
           margin: const EdgeInsets.only(bottom: 12),

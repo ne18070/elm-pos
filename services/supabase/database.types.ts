@@ -3445,6 +3445,7 @@ export type Database = {
           created_at: string
           id: string
           is_active: boolean
+          is_guest: boolean
           keeps_delivery_fee: boolean
           name: string
           notes: string | null
@@ -3457,6 +3458,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          is_guest?: boolean
           keeps_delivery_fee?: boolean
           name: string
           notes?: string | null
@@ -3469,6 +3471,7 @@ export type Database = {
           created_at?: string
           id?: string
           is_active?: boolean
+          is_guest?: boolean
           keeps_delivery_fee?: boolean
           name?: string
           notes?: string | null
@@ -3787,6 +3790,9 @@ export type Database = {
       orders: {
         Row: {
           amount_paid: number
+          client_livreur_label: string | null
+          client_livreur_profile_id: string | null
+          client_livreur_status: string | null
           balance_due: number
           business_id: string
           cancelled_at: string | null
@@ -3844,6 +3850,9 @@ export type Database = {
         }
         Insert: {
           amount_paid?: number
+          client_livreur_label?: string | null
+          client_livreur_profile_id?: string | null
+          client_livreur_status?: string | null
           business_id: string
           cancelled_at?: string | null
           cashier_id?: string | null
@@ -3900,6 +3909,9 @@ export type Database = {
         }
         Update: {
           amount_paid?: number
+          client_livreur_label?: string | null
+          client_livreur_profile_id?: string | null
+          client_livreur_status?: string | null
           business_id?: string
           cancelled_at?: string | null
           cashier_id?: string | null
@@ -8372,6 +8384,29 @@ export type Database = {
       livreur_link_recipients: {
         Args: { p_request_id: string }
         Returns: Json
+      }
+      client_livreur_recipients: {
+        Args: { p_order_id: string }
+        Returns: Json
+      }
+      livreur_client_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          id: string; created_at: string; business_id: string; business_name: string; business_address: string | null
+          customer_name: string | null; delivery_address: string | null; item_count: number; paid: boolean; raised: boolean
+        }[]
+      }
+      respond_client_livreur: {
+        Args: { p_order_id: string; p_accept: boolean }
+        Returns: undefined
+      }
+      assign_client_livreur: {
+        Args: { p_order_id: string }
+        Returns: undefined
+      }
+      dismiss_client_livreur: {
+        Args: { p_order_id: string }
+        Returns: undefined
       }
       update_my_livreur_profile: {
         Args: { p_name: string; p_phone: string }

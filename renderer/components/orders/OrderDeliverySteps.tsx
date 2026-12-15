@@ -11,7 +11,8 @@ import { startOrderPicking } from '@services/supabase/orders';
 import { useDeliveryCode } from './useDeliveryCode';
 import { useDeliveryFailure } from './useDeliveryFailure';
 import {
-  assignLivreur, getLivreurs, getLivreursAppStatus, relaunchOrderDelivery, reportDeliveryFailed, startOrderDelivery,
+  assignClientLivreur, assignLivreur, dismissClientLivreur, getLivreurs, getLivreursAppStatus, relaunchOrderDelivery,
+  reportDeliveryFailed, startOrderDelivery,
   type Livreur, type LivreurAppStatus,
 } from '@services/supabase/livreurs';
 import { deliveryFailedText, isCashOnDelivery, isDeliveryFailed } from '@/lib/order-delivery';
@@ -152,6 +153,41 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
         </p>
       )}
 
+      {/* Livreur choisi par le client au checkout (migration 232) */}
+      {order.client_livreur_status && order.client_livreur_status !== 'dismissed' && (
+        <div className="rounded-lg bg-badge-info px-2.5 py-2 space-y-2">
+          <p className="text-sm text-content-primary">
+            🛵 Le client a choisi son livreur : <span className="font-semibold">{order.client_livreur_label || 'Livreur ELM'}</span>
+          </p>
+          <p className="text-xs text-content-secondary">
+            {order.client_livreur_status === 'pending' && 'En attente de sa réponse. Le client le paie lui-même : pas de frais de livraison boutique.'}
+            {order.client_livreur_status === 'raised' && (paid
+              ? '✋ Il est prêt : confiez-lui la commande. Il viendra la chercher.'
+              : '✋ Il est prêt. Encaissez d\'abord la commande : il ne peut pas encaisser pour vous.')}
+            {order.client_livreur_status === 'declined' && 'Il ne peut pas livrer cette commande : livrez-la avec vos livreurs, ou voyez avec le client.'}
+            {order.client_livreur_status === 'assigned' && 'Commande confiée à ce livreur. Il la marquera livrée avec le code du client.'}
+          </p>
+          {canAssign && order.client_livreur_status !== 'assigned' && !order.livreur_id && status !== 'delivered' && (
+            <div className="flex flex-col sm:flex-row gap-2">
+              {order.client_livreur_status === 'raised' && (
+                <Button className="h-11 flex-1" loading={busy === 'assign'} disabled={busy !== null || !paid}
+                  onClick={() => run('assign', () => assignClientLivreur(order.id), {
+                    client_livreur_status: 'assigned',
+                    delivery_status: status === 'pending' || status === 'picking' ? 'assigned' : status,
+                  }, 'Commande confiée au livreur du client')}>
+                  <UserCheck className="w-4 h-4" /> Confier à {order.client_livreur_label || 'ce livreur'}
+                </Button>
+              )}
+              <Button variant="ghost" className="h-11" disabled={busy !== null}
+                onClick={() => run('assign', () => dismissClientLivreur(order.id), { client_livreur_status: 'dismissed' },
+                  'Vous livrez cette commande avec vos livreurs')}>
+                Livrer avec mes livreurs
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       {failed && (
         <div className="rounded-lg bg-badge-warning px-2.5 py-2 space-y-2">
           <p className="text-sm font-semibold text-status-warning">Non livrée : {deliveryFailedText(order)}</p>
@@ -181,6 +217,9 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
             </span>
             {s.label}
             {s.key === 'assign' && assigned && <span className="font-normal text-content-secondary">— {assigned.name}</span>}
+            {s.key === 'assign' && !assigned && order.client_livreur_status === 'assigned' && (
+              <span className="font-normal text-content-secondary">— {order.client_livreur_label || 'livreur du client'}</span>
+            )}
           </li>
         ))}
       </ol>

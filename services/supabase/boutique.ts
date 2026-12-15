@@ -116,6 +116,8 @@ export interface CreateBoutiqueOrderInput {
   delivery_fee?: number;
   /** Position de livraison, si le client l'a donnée (migration 208) */
   delivery_location?: DeliveryLocation;
+  /** Code ELM du livreur choisi par le client (« LV-XXXXXX », migration 232) : pas de frais boutique, payé d'avance */
+  livreur_code?: string;
 }
 
 export interface BoutiqueOrderResult {
@@ -174,6 +176,13 @@ export async function getBoutiqueProducts(businessId: string): Promise<BoutiqueP
   return (data ?? []) as unknown as BoutiqueProduct[];
 }
 
+/** Code livreur saisi (« lv 7k3q9p », « 7K3Q9P ») au format « LV-XXXXXX » ; null s'il est incomplet */
+export function normalizeLivreurCode(input: string): string | null {
+  let code = input.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length === 8 && code.startsWith('LV')) code = code.slice(2);
+  return /^[A-HJ-NP-Z2-9]{6}$/.test(code) ? `LV-${code}` : null;
+}
+
 export async function createBoutiqueOrder(
   input: CreateBoutiqueOrderInput,
 ): Promise<BoutiqueOrderResult> {
@@ -188,6 +197,7 @@ export async function createBoutiqueOrder(
       // delivery_fee_by_distance : cette page connaît les frais par distance (migration 216)
       ...(input.delivery_fee != null ? { delivery_fee: input.delivery_fee, delivery_fee_by_distance: true } : {}),
       ...(input.delivery_location ? { delivery_location: { ...input.delivery_location } } : {}),
+      ...(input.livreur_code ? { livreur_code: input.livreur_code } : {}),
       notes:            input.notes ?? null,
       items: input.items.map((i) => ({
         product_id: i.product_id,

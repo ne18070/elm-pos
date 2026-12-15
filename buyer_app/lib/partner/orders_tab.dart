@@ -731,7 +731,29 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
               const SizedBox(height: 12),
               DeliveryFeeToSetCard(onSet: _busy ? null : _setDeliveryFee),
             ],
-            if (deliveryFlow && order.livreurId != null && _livreurStatus?.hasApp == false) ...[
+            if (order.hasClientLivreurChoice) ...[
+              const SizedBox(height: 12),
+              _ClientLivreurCard(
+                order: order,
+                onAssign: _busy
+                    ? null
+                    : () => _run(
+                          () => widget.repository.assignClientLivreur(order.id),
+                          'Commande confiée à ${order.clientLivreurLabel ?? 'son livreur'}',
+                        ),
+                onDismiss: _busy
+                    ? null
+                    : () => _run(
+                          () => widget.repository.dismissClientLivreur(order.id),
+                          'Vous livrez avec vos livreurs',
+                        ),
+              ),
+            ],
+            // Livreur choisi par le client : il a forcément un compte et l'appli
+            if (deliveryFlow &&
+                order.livreurId != null &&
+                order.clientLivreurStatus != 'assigned' &&
+                _livreurStatus?.hasApp == false) ...[
               const SizedBox(height: 12),
               _LivreurWithoutAppCard(
                 name: order.livreurName ?? 'Votre livreur',
@@ -963,6 +985,63 @@ String livreurWhatsAppMessage(
 }
 
 /// Livreur attribué sans l'appli : le prévenir par WhatsApp
+/// Le client a donné le code ELM de son propre livreur (migration 232) : la boutique
+/// lui confie la commande une fois payée et sa main levée, ou livre elle-même
+class _ClientLivreurCard extends StatelessWidget {
+  const _ClientLivreurCard({required this.order, required this.onAssign, required this.onDismiss});
+
+  final PartnerOrder order;
+  final VoidCallback? onAssign;
+  final VoidCallback? onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final name = order.clientLivreurLabel ?? 'son livreur';
+    final raised = order.clientLivreurStatus == 'raised';
+    final declined = order.clientLivreurStatus == 'declined';
+    final String text;
+    if (declined) {
+      text = '$name a refusé cette livraison. Livrez avec vos livreurs et prévenez le client.';
+    } else if (!raised) {
+      text = 'En attente de sa réponse. Il a été prévenu.';
+    } else if (!order.isPaid) {
+      text = '✋ $name est prêt à livrer. Encaissez d’abord la commande : il n’encaisse pas pour vous.';
+    } else {
+      text = '✋ $name est prêt à livrer. Les frais de livraison se règlent entre le client et lui.';
+    }
+    return Card(
+      margin: EdgeInsets.zero,
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Le client a choisi son livreur : $name',
+              style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSecondaryContainer),
+            ),
+            const SizedBox(height: 4),
+            Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSecondaryContainer)),
+            const SizedBox(height: 12),
+            if (raised && order.isPaid) ...[
+              FilledButton.icon(
+                onPressed: onAssign,
+                icon: const Text('✋'),
+                label: Text('Confier à $name'),
+              ),
+              const SizedBox(height: 8),
+            ],
+            OutlinedButton(onPressed: onDismiss, child: const Text('Livrer avec mes livreurs')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _LivreurWithoutAppCard extends StatelessWidget {
   const _LivreurWithoutAppCard({
     required this.name,

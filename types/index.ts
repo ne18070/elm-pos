@@ -229,6 +229,11 @@ export interface Order {
   delivery_failed_reason?: 'absent' | 'unreachable' | 'address' | 'refused' | 'postponed' | null;
   delivery_failed_note?: string | null;
   delivery_failed_count?: number;
+  /** Livreur choisi par le client au checkout (migration 232) : « Awa D. » et où on en est.
+   *  pending : il n'a pas répondu · raised : ✋ prêt · declined : refuse · dismissed : la
+   *  boutique livre elle-même · assigned : commande confiée. undefined : migration absente. */
+  client_livreur_label?: string | null;
+  client_livreur_status?: 'pending' | 'raised' | 'declined' | 'dismissed' | 'assigned' | null;
   /** « J'arrive » envoyé au client pour ce départ */
   delivery_arriving_at?: string | null;
   delivery_type?: 'pickup' | 'delivery' | null;

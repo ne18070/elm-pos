@@ -19,9 +19,10 @@ export function toUserError(err: unknown): string {
     return 'Les points de fidélité ne peuvent pas être utilisés ici. Rien n’a été enregistré.';
   }
   // Circuit de livraison (migration 204) : messages déjà rédigés
-  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*(.+)$/);
+  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ENCAISSER_AVANT_LIVREUR_CLIENT|LIVREUR_CLIENT_PAS_PRET|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*(.+)$/);
   if (delivery) {
-    return delivery[1].charAt(0).toUpperCase() + delivery[1].slice(1) + '.';
+    const text = delivery[1].trim().replace(/\.$/, '');
+    return text.charAt(0).toUpperCase() + text.slice(1) + '.';
   }
 
   // Rattachement d'un livreur par son code ELM (migration 231)

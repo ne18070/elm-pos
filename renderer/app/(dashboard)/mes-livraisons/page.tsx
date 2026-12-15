@@ -22,7 +22,8 @@ import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handove
 import { completeOrderPayment, getMyDeliveries, recordHandoverLocation } from '@services/supabase/orders';
 import {
   announceDeliveryArrival, answerLivreurLinkRequest, claimOrderDelivery, getClaimableOrders, getMyDeliveriesAllShops,
-  getMyLivreurLinkRequests, getMyLivreurProfile, releaseOrderClaim, reportDeliveryFailed, startOrderDelivery,
+  getClientLivreurRequests, getMyLivreurLinkRequests, getMyLivreurProfile, releaseOrderClaim, reportDeliveryFailed,
+  respondClientLivreur, startOrderDelivery, type ClientLivreurRequest,
   type ClaimableOrder, type MyDelivery, type MyLivreurLinkRequest,
 } from '@services/supabase/livreurs';
 import type { Order } from '@pos-types';
@@ -57,6 +58,8 @@ export default function MesLivraisonsPage() {
   const [shops, setShops] = useState<Shop[]>([]);
   // Boutiques qui demandent à le rattacher (migration 231)
   const [linkRequests, setLinkRequests] = useState<MyLivreurLinkRequest[]>([]);
+  // Clients qui l'ont choisi comme livreur (migration 232)
+  const [clientRequests, setClientRequests] = useState<ClientLivreurRequest[]>([]);
   // Filtre par boutique (« all » : toutes), porté par l'URL
   const [shopFilter, setShopFilter] = useUrlTab<string>('all', () => ['all', ...shops.map((s) => s.id)], 'boutique');
 
@@ -67,10 +70,11 @@ export default function MesLivraisonsPage() {
       // Boutiques du livreur : profil ELM (230), sinon la boutique active seule
       const profile = await getMyLivreurProfile().catch(() => null);
       const active: Shop = { id: business.id, name: business.name, currency: business.currency ?? 'XOF' };
-      const [all, requests] = await Promise.all([
+      const [all, requests, fromClients] = await Promise.all([
         // Migration 231 absente : null, lecture de la boutique active seule
         getMyDeliveriesAllShops(),
         getMyLivreurLinkRequests(),
+        getClientLivreurRequests(),
       ]);
       const list: Shop[] = all && profile?.businesses.length
         ? profile.businesses.map((b) => ({ id: b.id, name: b.name, currency: b.currency ?? 'XOF' }))
@@ -87,7 +91,12 @@ export default function MesLivraisonsPage() {
           .catch(() => [s.id, null] as const))),
       ]);
       setMyCode(profile?.code ?? null);
-      setShops(list);
+      // Boutiques où il livre en invité (choisi par un client) : dans le filtre aussi
+      const guestShops = mine
+        .filter((o, i, rows) => !list.some((s) => s.id === o.business_id) && rows.findIndex((r) => r.business_id === o.business_id) === i)
+        .map((o) => ({ id: o.business_id, name: o.business_name, currency: o.currency }));
+      setShops([...list, ...guestShops]);
+      setClientRequests(fromClients);
       setLinkRequests(requests);
       setOrders(mine);
       setClaimable(open.flat());
@@ -251,6 +260,44 @@ export default function MesLivraisonsPage() {
               <Button className="h-11 flex-1" loading={busy === r.id} onClick={() => answerRequest(r, true)}>Accepter</Button>
               <Button variant="ghost" className="h-11" disabled={busy === r.id} onClick={() => answerRequest(r, false)}>Refuser</Button>
             </div>
+          </div>
+        ))}
+
+        {/* Clients qui l'ont choisi comme livreur (migration 232) */}
+        {clientRequests.map((r) => (
+          <div key={r.id} className="card max-w-xl p-4 mb-3 space-y-3">
+            <div>
+              <p className="font-semibold text-content-primary">
+                🛵 {r.customer_name || 'Un client'} vous choisit pour livrer sa commande
+              </p>
+              <p className="text-xs text-content-secondary">
+                À récupérer chez {r.business_name}{r.business_address ? ` (${r.business_address})` : ''}
+                {r.delivery_address ? ` · à livrer : ${r.delivery_address}` : ''} · {r.item_count} article{r.item_count > 1 ? 's' : ''}
+              </p>
+              <p className="text-xs text-content-muted mt-1">
+                Le client vous paie la livraison lui-même. {r.paid ? 'Commande déjà payée à la boutique.' : 'La boutique encaisse la commande avant de vous la confier.'}
+              </p>
+            </div>
+            {r.raised ? (
+              <div className="flex items-center gap-2">
+                <p className="flex-1 text-sm text-status-success">✋ Vous êtes d&apos;accord : la boutique vous confiera la commande.</p>
+                <Button variant="ghost" className="h-11" disabled={busy === r.id}
+                  onClick={() => act(r.id, () => respondClientLivreur(r.id, false), 'Vous ne livrerez pas cette commande')}>
+                  Annuler
+                </Button>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <Button className="h-11 flex-1" loading={busy === r.id}
+                  onClick={() => act(r.id, () => respondClientLivreur(r.id, true), '✋ Noté : la boutique est prévenue')}>
+                  ✋ Je livre
+                </Button>
+                <Button variant="ghost" className="h-11" disabled={busy === r.id}
+                  onClick={() => act(r.id, () => respondClientLivreur(r.id, false), 'Demande refusée')}>
+                  Refuser
+                </Button>
+              </div>
+            )}
           </div>
         ))}
 
