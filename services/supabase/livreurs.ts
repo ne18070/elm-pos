@@ -14,7 +14,27 @@ export interface Livreur {
   user_id?: string | null;
   /** Les frais des commandes qu'il livre lui reviennent (migration 229) ; absent : pas encore appliquée */
   keeps_delivery_fee?: boolean;
+  /** Profil livreur ELM du compte (migration 230) ; absent : pas de compte ou migration pas appliquée */
+  profile_id?: string | null;
   created_at: string;
+}
+
+/**
+ * Codes livreur ELM (« LV-7K3Q9P », migration 230) des fiches reliées à un compte,
+ * par id de fiche. Vide si la migration 230 n'est pas appliquée.
+ */
+export async function getLivreurCodes(livreurs: Livreur[]): Promise<Record<string, string>> {
+  const ids = Array.from(new Set(livreurs.map((l) => l.profile_id).filter((id): id is string => !!id)));
+  if (ids.length === 0) return {};
+  const { data, error } = await supabase.from('livreur_profiles').select('id, code').in('id', ids);
+  if (error || !data) return {};
+  const byProfile = new Map<string, string>(data.map((p): [string, string] => [p.id, p.code]));
+  const out: Record<string, string> = {};
+  for (const l of livreurs) {
+    const code = l.profile_id ? byProfile.get(l.profile_id) : undefined;
+    if (code) out[l.id] = code;
+  }
+  return out;
 }
 
 export type LivreurForm = {
@@ -242,4 +262,27 @@ export async function sendLocationToLivreur(
     const msg = data?.error?.message ?? `Erreur API Meta (${res.status})`;
     throw new Error(msg);
   }
+}
+
+// ── Profil livreur ELM (migration 230) ─────────────────────────────────────
+
+export interface MyLivreurProfile {
+  id: string;
+  /** « LV-7K3Q9P » : à donner à une boutique ou à un client */
+  code: string;
+  name: string;
+  phone: string | null;
+  /** Boutiques où ce compte est livreur actif */
+  businesses: { id: string; name: string }[];
+}
+
+/** Profil ELM du livreur connecté ; null s'il n'est livreur nulle part ou sans la migration 230. */
+export async function getMyLivreurProfile(): Promise<MyLivreurProfile | null> {
+  const { data, error } = await supabase.rpc('my_livreur_profile');
+  if (error || !data) return null;
+  return data as unknown as MyLivreurProfile;
+}
+
+export async function updateMyLivreurProfile(name: string, phone: string): Promise<void> {
+  await q(supabase.rpc('update_my_livreur_profile', { p_name: name, p_phone: phone }));
 }

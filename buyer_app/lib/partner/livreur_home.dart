@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, PostgrestException;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -402,6 +403,68 @@ class _LivreurHomeState extends State<LivreurHome> {
     );
   }
 
+  /// « Mon code livreur » (migration 230) : à donner à une boutique ou à un client.
+  Future<void> _showMyCode() async {
+    String? code;
+    var offline = false;
+    try {
+      code = await widget.repository.myLivreurCode();
+    } on PostgrestException {
+      code = null; // migration 230 absente ou pas de profil
+    } catch (_) {
+      offline = true;
+    }
+    if (!mounted) return;
+    if (code == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(offline
+            ? 'Pas de connexion : réessayez dans un instant.'
+            : 'Code livreur indisponible pour le moment. Réessayez plus tard.'),
+      ));
+      return;
+    }
+    final shown = code;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Mon code livreur ELM', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text('Le même pour toutes vos boutiques. Donnez-le à une boutique ou à un client.'),
+              const SizedBox(height: 20),
+              SelectableText(
+                shown,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 2,
+                    ),
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: shown));
+                  if (!context.mounted) return;
+                  Navigator.of(context).pop();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(this.context).showSnackBar(const SnackBar(content: Text('Code copié')));
+                },
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Copier'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openCash() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => LivreurCashScreen(repository: widget.repository, business: _business)),
@@ -474,6 +537,7 @@ class _LivreurHomeState extends State<LivreurHome> {
           PopupMenuButton<String>(
             onSelected: (value) {
               if (value == 'cash') _openCash();
+              if (value == 'code') _showMyCode();
               if (value == 'notifications') _openNotifications();
               if (value == 'location') _setRecordLocation(_recordLocation != true);
               if (value == 'contact') showContactSheet(context);
@@ -481,6 +545,7 @@ class _LivreurHomeState extends State<LivreurHome> {
             },
             itemBuilder: (context) => [
               if (_cash != null) PopupMenuItem(value: 'cash', child: Text(_cash!.accountTitle)),
+              const PopupMenuItem(value: 'code', child: Text('Mon code livreur')),
               const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
               PopupMenuItem(
                 value: 'location',

@@ -3364,6 +3364,12 @@ export type Database = {
           },
         ]
       }
+      livreur_profiles: {
+        Row: { code: string; created_at: string; id: string; name: string; phone: string | null; updated_at: string; user_id: string }
+        Insert: { code: string; created_at?: string; id?: string; name: string; phone?: string | null; updated_at?: string; user_id: string }
+        Update: { code?: string; created_at?: string; id?: string; name?: string; phone?: string | null; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
       livreur_cash_entries: {
         Row: {
           actor_id: string | null
@@ -3437,6 +3443,7 @@ export type Database = {
           name: string
           notes: string | null
           phone: string
+          profile_id: string | null
           user_id: string | null
         }
         Insert: {
@@ -3448,6 +3455,7 @@ export type Database = {
           name: string
           notes?: string | null
           phone: string
+          profile_id?: string | null
           user_id?: string | null
         }
         Update: {
@@ -3459,6 +3467,7 @@ export type Database = {
           name?: string
           notes?: string | null
           phone?: string
+          profile_id?: string | null
           user_id?: string | null
         }
         Relationships: [
@@ -8325,6 +8334,14 @@ export type Database = {
       livreurs_cash_balances: {
         Args: { p_business_id: string }
         Returns: { livreur_id: string; name: string; balance: number; declared_7d: number; keeps_delivery_fee: boolean }[]
+      }
+      my_livreur_profile: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      update_my_livreur_profile: {
+        Args: { p_name: string; p_phone: string }
+        Returns: undefined
       }
       pay_livreur: {
         Args: { p_amount: number; p_balance: number; p_livreur_id: string; p_method: string }

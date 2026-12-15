@@ -20,7 +20,7 @@ import { readCurrentPosition } from '@/lib/current-position';
 import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handover-location';
 import { completeOrderPayment, getMyDeliveries, recordHandoverLocation } from '@services/supabase/orders';
 import {
-  announceDeliveryArrival, claimOrderDelivery, getClaimableOrders, releaseOrderClaim, reportDeliveryFailed,
+  announceDeliveryArrival, claimOrderDelivery, getClaimableOrders, getMyLivreurProfile, releaseOrderClaim, reportDeliveryFailed,
   startOrderDelivery, type ClaimableOrder,
 } from '@services/supabase/livreurs';
 import type { Order } from '@pos-types';
@@ -43,6 +43,9 @@ export default function MesLivraisonsPage() {
   // Espèces à remettre à la boutique ; null : migration 219 absente
   const [cashDue, setCashDue] = useState<number | null>(null);
   const [showCash, setShowCash] = useState(false);
+  // Code livreur ELM (migration 230) : à donner aux boutiques et aux clients
+  const [myCode, setMyCode] = useState<string | null>(null);
+  useEffect(() => { getMyLivreurProfile().then((p) => setMyCode(p?.code ?? null)).catch(() => {}); }, [user?.id]);
 
   const load = useCallback(async (silent = false) => {
     if (!business?.id || !user?.id) return;
@@ -170,6 +173,11 @@ export default function MesLivraisonsPage() {
           <p className="text-xs text-content-secondary">
             {active.length} à livrer{done.length ? ` · ${done.length} livrée${done.length > 1 ? 's' : ''} (24 h)` : ''}
           </p>
+          {myCode && (
+            <p className="text-xs text-content-secondary mt-0.5">
+              Mon code livreur ELM : <span className="font-mono font-semibold text-content-primary select-all">{myCode}</span>
+            </p>
+          )}
         </div>
         <button onClick={() => load()} aria-label="Actualiser"
           className="h-11 w-11 flex items-center justify-center rounded-xl text-content-secondary hover:text-content-primary hover:bg-surface-hover">

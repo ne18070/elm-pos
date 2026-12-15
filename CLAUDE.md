@@ -213,6 +213,13 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Cash register: `livreur_remitted` is NET of what was paid in cash to livreurs (shown as « Payé aux livreurs » when negative); the expected-cash formula is unchanged.
 - Accounting: `sync_livreurs_accounting` (SQL, called by « Synchroniser »; `source 'livreur'`, `source_id` = `livreur_cash_entries.uid`). 571 = drawer + livreur balances, so a fee = 612 / 571, a cash payment or a remittance = no entry, a mobile money payment = 571 / 576.
 
+### ELM livreur profile (migration 230 — step A of « one livreur, several shops »)
+
+- `livreur_profiles` = ONE profile per livreur account (`user_id` unique), with an ELM code `LV-XXXXXX` (32 unambiguous signs, `_new_livreur_code`) to give to a shop or a client. Read: the livreur himself, or members of a shop where he is a livreur; no direct write (`update_my_livreur_profile`, `my_livreur_profile` → code + active shops).
+- `livreurs` rows stay PER SHOP = the shop ↔ livreur links: name given by the shop, `is_active`, `keeps_delivery_fee`, cash ledger (219/229 — a debt to shop A never offsets shop B). `livreurs.profile_id` follows `livreurs.user_id` ONLY when that account is a `livreur` member of the shop (the shop writes `user_id` itself: an arbitrary id must neither create a profile nor expose one) — triggers `trg_livreurs_sync_profile` + `trg_business_members_zlivreur_profile`, never set it by hand. Shops read profiles through `_can_read_livreur_profile` (SECURITY DEFINER: `bm_select` only shows the active business's members); other livreurs of the shop can't.
+- Never show a livreur the orders of a shop he is not linked to (no « all ELM orders » pool): client names, addresses and positions stay per shop.
+- Code shown: web `/livreurs` (per card), `/mes-livraisons` (header), app `LivreurHome` › « Mon code livreur ».
+
 ### Buyer app home for a livreur
 
 - A livreur-only account signed in on the phone gets « Mes livraisons » as the app HOME, not the directory: `PartnerSession.livreurOnly` (saved flag + saved session, read in `main()` before the first screen, updated by `_loadBusinesses`, cleared at sign-out) makes `HomeScreen` render `PartnerScreen` as the first route. `HomeScreen` stays the host of links, notification taps and update checks. A partner alert must not push a second `PartnerScreen` on top of it (`_livreurAlert`).

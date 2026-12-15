@@ -9,7 +9,7 @@ import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
 import {
-  getAllLivreurs, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount,
+  getAllLivreurs, getLivreurCodes, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount,
   type Livreur, type LivreurForm,
 } from '@services/supabase/livreurs';
 import { getLivreursCashBalances, type LivreurCashBalance } from '@services/supabase/livreur-cash';
@@ -37,6 +37,8 @@ export default function LivreursPage() {
   // Espèces à remettre, par fiche (migration 219 ; absente : rien n'est affiché). Négatif : à lui payer
   const [cash, setCash] = useState<Record<string, LivreurCashBalance>>({});
   const [cashOf, setCashOf] = useState<string | null>(null);
+  // Code livreur ELM des fiches reliées à un compte (migration 230), par id de fiche
+  const [codes, setCodes] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!business) return;
@@ -47,7 +49,9 @@ export default function LivreursPage() {
     if (!business) return;
     setLoading(true);
     try {
-      setLivreurs(await getAllLivreurs(business.id));
+      const rows = await getAllLivreurs(business.id);
+      setLivreurs(rows);
+      getLivreurCodes(rows).then(setCodes).catch(() => {});
       loadCash();
       getTeamMembers(business.id)
         .then((members) => setAccounts(members.filter((m) => m.role === 'livreur')))
@@ -191,6 +195,11 @@ export default function LivreursPage() {
                     <p className="text-xs text-content-brand flex items-center gap-1">
                       <Smartphone className="w-3 h-3 shrink-0" />
                       Compte : {accounts.find((a) => a.id === l.user_id)?.full_name ?? 'livreur'} — voit ses livraisons
+                    </p>
+                  )}
+                  {codes[l.id] && (
+                    <p className="text-xs text-content-secondary">
+                      Code livreur ELM : <span className="font-mono font-semibold text-content-primary select-all">{codes[l.id]}</span>
                     </p>
                   )}
                   {cash[l.id] && (

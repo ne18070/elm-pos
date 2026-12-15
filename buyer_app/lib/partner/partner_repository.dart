@@ -637,6 +637,13 @@ class PartnerRepository {
     };
   }
 
+  /// Code livreur ELM du compte connecté (« LV-7K3Q9P », migration 230) ; null s'il
+  /// n'est livreur nulle part ou si la migration n'est pas appliquée. Erreur réseau : lève.
+  Future<String?> myLivreurCode() async {
+    final row = await _db.rpc('my_livreur_profile');
+    return row is Map ? row['code'] as String? : null;
+  }
+
   /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)
   Future<void> claimOrder(String orderId) async {
     await _db.rpc('claim_order_delivery', params: {'p_order_id': orderId});
