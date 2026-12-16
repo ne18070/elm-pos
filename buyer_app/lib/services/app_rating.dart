@@ -40,6 +40,10 @@ class AppRating {
   static const minSuccesses = 2;
   static const cooldown = Duration(days: 120);
 
+  /// Une réussite vue ici ne peut plus déclencher la demande au-delà : ouvrir pour
+  /// la première fois une commande livrée il y a des mois n'est pas un moment réussi.
+  static const pendingFor = Duration(days: 30);
+
   /// Laisse l'écran s'afficher avant la fenêtre du store
   static const _settleDelay = Duration(milliseconds: 1500);
 
@@ -51,9 +55,14 @@ class AppRating {
   /// notification) écraseraient sinon l'un l'ajout de l'autre.
   static Future<void> _queue = Future<void>.value();
 
-  static Future<T> _serialized<T>(Future<T> Function() action) {
-    final result = _queue.then((_) => action());
-    _queue = result.then<void>((_) {}, onError: (Object _) {});
+  /// [fallback] en cas d'erreur : appelé sans attendre (unawaited) par les écrans,
+  /// un échec d'enregistrement ne doit jamais remonter (ni passer pour un crash).
+  static Future<T> _serialized<T>(Future<T> Function() action, T fallback) {
+    final result = _queue.then((_) => action()).catchError((Object e) {
+      debugPrint('Note de l’app : enregistrement impossible : $e');
+      return fallback;
+    });
+    _queue = result.then<void>((_) {});
     return result;
   }
 
@@ -113,7 +122,7 @@ class AppRating {
       final added = open.difference(known.toSet());
       if (added.isEmpty) return;
       await prefs.setStringList(_openKey, _lastKept([...known, ...added]));
-    });
+    }, null);
   }
 
   /// Retient des réussites ; renvoie le nombre de NOUVELLES (jamais comptées).
@@ -128,7 +137,7 @@ class AppRating {
   static Future<int> recordSuccesses(Iterable<String?> keys) {
     final fresh = keys.whereType<String>().where((k) => k.isNotEmpty).toSet();
     if (fresh.isEmpty) return Future.value(0);
-    return _serialized(() => _record(fresh));
+    return _serialized(() => _record(fresh), 0);
   }
 
   static Future<int> _record(Set<String> fresh) async {
@@ -141,7 +150,8 @@ class AppRating {
     final seenHere = added.intersection(open.toSet());
     if (seenHere.isNotEmpty) {
       final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
-      await prefs.setStringList(_pendingKey, _lastKept([...pending, ...seenHere]));
+      final since = DateTime.now().millisecondsSinceEpoch;
+      await prefs.setStringList(_pendingKey, _lastKept([...pending, for (final k in seenHere) '$k$_sinceMark$since']));
       await prefs.setStringList(_openKey, [...open.where((k) => !seenHere.contains(k))]);
     }
     return added.length;
@@ -161,16 +171,33 @@ class AppRating {
     if (key == null) return;
     await recordSuccess(key);
     if (reviewPending) return;
-    if (await _serialized(() => _takePending(key)) && context.mounted) await _maybeAsk(context);
+    if (await _serialized(() => _takePending(key), false) && context.mounted) await _maybeAsk(context);
   }
 
-  /// Retire [key] des réussites en attente ; vrai si elle y était
+  /// Séparateur clé / date de la réussite dans [_pendingKey] (absent des clés)
+  static const _sinceMark = '@';
+
+  /// Retire [key] des réussites en attente, et celles qui ont dépassé [pendingFor] ;
+  /// vrai si [key] y était depuis moins de [pendingFor]
   static Future<bool> _takePending(String key) async {
     final prefs = await SharedPreferences.getInstance();
     final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
-    if (!pending.contains(key)) return false;
-    await prefs.setStringList(_pendingKey, [...pending.where((k) => k != key)]);
-    return true;
+    final now = DateTime.now();
+    var found = false;
+    final kept = <String>[];
+    for (final entry in pending) {
+      final at = entry.lastIndexOf(_sinceMark);
+      final entryKey = at < 0 ? entry : entry.substring(0, at);
+      final since = at < 0 ? null : int.tryParse(entry.substring(at + 1));
+      final fresh = since != null && now.difference(DateTime.fromMillisecondsSinceEpoch(since)) <= pendingFor;
+      if (entryKey == key) {
+        found = found || fresh;
+      } else if (fresh) {
+        kept.add(entry);
+      }
+    }
+    if (kept.length != pending.length) await prefs.setStringList(_pendingKey, kept);
+    return found;
   }
 
   /// Demande la note si c'est le moment. [context] : l'écran du moment réussi —

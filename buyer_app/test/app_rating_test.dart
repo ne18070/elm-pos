@@ -43,8 +43,11 @@ void main() {
   group('AppRating : réussites en attente', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    Future<List<String>> pending() async =>
-        (await SharedPreferences.getInstance()).getStringList('app_rating_pending') ?? const [];
+    /// Clés en attente, sans leur date
+    Future<List<String>> pending() async => [
+          for (final e in (await SharedPreferences.getInstance()).getStringList('app_rating_pending') ?? const <String>[])
+            e.substring(0, e.lastIndexOf('@')),
+        ];
 
     test('seule une réussite vue en cours ici est en attente', () async {
       // Historique restauré / achats des boutiques liées : jamais vus en cours ici
@@ -68,6 +71,23 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getStringList('app_rating_successes'), containsAll(['order:old', 'order:a', 'order:b', 'order:c']));
       expect(await pending(), containsAll(['order:a', 'order:b', 'order:c']));
+    });
+
+    testWidgets('au-delà de 30 jours, une réussite ne demande plus rien', (tester) async {
+      await tester.runAsync(() async {
+        final old = DateTime.now().subtract(const Duration(days: 31)).millisecondsSinceEpoch;
+        final recent = DateTime.now().subtract(const Duration(days: 2)).millisecondsSinceEpoch;
+        SharedPreferences.setMockInitialValues({
+          'app_rating_successes': ['order:old', 'order:other', 'order:recent'],
+          'app_rating_pending': ['order:old@$old', 'order:other@$old', 'order:recent@$recent'],
+        });
+        await tester.pumpWidget(const SizedBox());
+        final context = tester.element(find.byType(SizedBox));
+
+        await AppRating.noteSuccess(context, 'order:old', reviewPending: false);
+        // Expirées retirées (y compris d'autres commandes), la récente reste
+        expect(await pending(), ['order:recent']);
+      });
     });
 
     testWidgets('avis à donner : reste en attente ; ensuite une seule chance', (tester) async {
