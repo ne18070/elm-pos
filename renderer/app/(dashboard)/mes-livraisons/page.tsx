@@ -428,6 +428,8 @@ function DeliveryCard({ order, fmt, busy, shopName, onOut, onArriving, onTell, o
 }) {
   const remaining = getRemainingAmount(order);
   const paid      = remaining <= 0.01;
+  // Frais de livraison pas encore fixés : encaissement refusé par le serveur (241)
+  const feeToSet  = isDeliveryFeeToSet(order);
   const onTheWay  = order.delivery_status === 'out_for_delivery';
   const badge     = deliveryStatusBadge(order);
   const failed    = isDeliveryFailed(order);
@@ -478,7 +480,7 @@ function DeliveryCard({ order, fmt, busy, shopName, onOut, onArriving, onTell, o
         </span>
       </div>
 
-      {isDeliveryFeeToSet(order) && (
+      {feeToSet && (
         <p className="text-sm text-status-warning">
           Frais de livraison pas encore fixés : appelez la boutique avant d&apos;encaisser.
         </p>
@@ -525,10 +527,10 @@ function DeliveryCard({ order, fmt, busy, shopName, onOut, onArriving, onTell, o
         <div className="space-y-1.5">
           <p className="text-xs text-content-secondary">Encaisser {fmt(remaining)} :</p>
           <div className="grid grid-cols-2 gap-2">
-            <Button className="h-12" loading={busy} onClick={() => onCollect('cash')}>
+            <Button className="h-12" loading={busy} disabled={feeToSet} onClick={() => onCollect('cash')}>
               <Banknote className="w-4 h-4" /> Espèces
             </Button>
-            <Button variant="secondary" className="h-12" disabled={busy} onClick={() => onCollect('mobile_money')}>
+            <Button variant="secondary" className="h-12" disabled={busy || feeToSet} onClick={() => onCollect('mobile_money')}>
               <Smartphone className="w-4 h-4" /> Mobile Money
             </Button>
           </div>

@@ -19,7 +19,7 @@ export function toUserError(err: unknown): string {
     return 'Les points de fidélité ne peuvent pas être utilisés ici. Rien n’a été enregistré.';
   }
   // Circuit de livraison (migration 204) : messages déjà rédigés
-  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ENCAISSER_AVANT_LIVREUR_CLIENT|LIVREUR_CLIENT_PAS_PRET|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|DEPENSE_INVALIDE|DEPENSE_INTROUVABLE|PERIODE_INVALIDE):\s*(.+)$/);
+  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ENCAISSER_AVANT_LIVREUR_CLIENT|LIVREUR_CLIENT_PAS_PRET|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|DEPENSE_INVALIDE|DEPENSE_INTROUVABLE|PERIODE_INVALIDE|FRAIS_A_FIXER):\s*(.+)$/);
   if (delivery) {
     const text = delivery[1].trim().replace(/\.$/, '');
     return text.charAt(0).toUpperCase() + text.slice(1) + '.';

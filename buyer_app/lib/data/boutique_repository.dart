@@ -208,6 +208,7 @@ class BoutiqueRepository {
     required String customerPhone,
     String? customerPhone2,
     double? deliveryFee,
+    double? expectedSubtotal,
     required DeliveryType deliveryType,
     required PaymentMethod paymentMethod,
     required List<Map<String, Object?>> items,
@@ -239,6 +240,9 @@ class BoutiqueRepository {
             'delivery_fee_by_distance': true,
           },
           'payment_method': paymentMethod.apiValue,
+          // Total des articles affiché (migration 241) : le serveur refuse la commande
+          // (PRIX_MODIFIES) si des prix ont changé depuis — catalogue hors ligne compris
+          if (expectedSubtotal != null) 'expected_subtotal': expectedSubtotal,
           // Livreur choisi par le client, code ELM « LV-… » (migration 232) : pas de
           // frais boutique, jamais en espèces à la livraison
           if (livreurCode != null) 'livreur_code': livreurCode,

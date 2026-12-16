@@ -23,7 +23,7 @@ import { RefundModal } from './RefundModal';
 import { Badge } from '@/components/ui/Badge';
 import { getMoneyReceived, getPaidAmount, getRemainingAmount, isAcompte, isOnlineOrder, isOnlineToCollect, orderStatusBadge } from '@/lib/order-payment';
 import { OrderDeliveryFee } from './OrderDeliveryFee';
-import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge } from '@/lib/order-delivery';
+import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge, isDeliveryFeeToSet } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
@@ -843,7 +843,14 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
               (footer fixe) — et non plus dans le panneau de contenu défilant
               au-dessus, où il pouvait apparaître hors champ et donner
               l'impression que le bouton "Encaisser" ne faisait rien. */}
-          {toCollect && (
+          {/* Frais de livraison à fixer d'abord (formulaire des frais, plus haut) : le
+              serveur refuse l'encaissement, la commande serait payée sans eux (241) */}
+          {toCollect && isDeliveryFeeToSet(order) && (
+            <p className="text-xs text-status-warning text-center">
+              Fixez d&apos;abord les frais de livraison (0 si elle est offerte) pour pouvoir encaisser.
+            </p>
+          )}
+          {toCollect && !isDeliveryFeeToSet(order) && (
             showCompleteForm ? (
               <div className="bg-badge-warning border border-status-warning rounded-xl p-3 space-y-3">
                 <p className="text-xs text-status-warning font-medium uppercase tracking-wider">

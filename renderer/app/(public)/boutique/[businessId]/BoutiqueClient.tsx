@@ -550,6 +550,7 @@ export default function BoutiquePage() {
         payment_method:   paymentMethod,
         // Son livreur : aucun frais boutique, rien à vérifier côté serveur
         delivery_fee:     deliveryType === 'delivery' && !withOwnLivreur ? (deliveryFee ?? 0) : undefined,
+        expected_subtotal: cartTotal,
         livreur_code:     withOwnLivreur && !invitesLivreur ? normalizeLivreurCode(livreurCode) ?? undefined : undefined,
         livreur_phone:    invitesLivreur ? livreurPhone.trim() : undefined,
         livreur_name:     invitesLivreur ? livreurName.trim() : undefined,
@@ -567,7 +568,7 @@ export default function BoutiquePage() {
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
       let message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
-      if (message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
+      if (message.startsWith('FRAIS_LIVRAISON_MODIFIES') || message.startsWith('PRIX_MODIFIES')) {
         // Nouveau total affiché : le client le revoit avant de confirmer. Les prix aussi sont
         // relus : les frais dépendent du sous-total (livraison gratuite dès un montant).
         const [fresh, freshProducts] = await Promise.all([
@@ -584,7 +585,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE):\s*/, ''));
+      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE|PRIX_MODIFIES):\s*/, ''));
     } finally {
       setSubmitting(false);
     }

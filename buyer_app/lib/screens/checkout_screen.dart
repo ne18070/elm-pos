@@ -348,6 +348,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         deliveryType: _delivery,
         // Son livreur : aucun frais boutique, rien à vérifier côté serveur
         deliveryFee: isDelivery && !_withOwnLivreur ? deliveryFee : null,
+        expectedSubtotal: widget.cart.total,
         livreurCode: _withOwnLivreur && !_invitesLivreur ? normalizeLivreurCode(_livreurCode.text) : null,
         livreurPhone: _invitesLivreur ? withCountryCode(_livreurPhone.text) : null,
         livreurName: _invitesLivreur ? _livreurName.text.trim() : null,
@@ -359,7 +360,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
     } on PostgrestException catch (e) {
       var message = orderErrorMessage(e.message);
-      if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES')) {
+      if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES') || e.message.startsWith('PRIX_MODIFIES')) {
         // Nouveau total affiché : le client le revoit avant de commander. Les prix aussi
         // sont relus : les frais dépendent du sous-total (gratuits dès un montant).
         final before = widget.cart.total;
@@ -764,7 +765,7 @@ String orderErrorMessage(String raw) {
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
   // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
-  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:', 'PROPRE_BOUTIQUE:']) {
+  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:', 'PROPRE_BOUTIQUE:', 'PRIX_MODIFIES:']) {
     if (raw.startsWith(code)) return raw.substring(code.length).trim();
   }
   if (raw.startsWith('QUANTITE_INVALIDE')) {

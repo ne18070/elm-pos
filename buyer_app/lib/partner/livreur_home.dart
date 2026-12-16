@@ -1097,7 +1097,8 @@ class _DeliveryCard extends StatelessWidget {
       );
     } else if (!paid) {
       action = FilledButton.icon(
-        onPressed: busy ? null : onCollect,
+        // Frais pas encore fixés : le serveur refuse l'encaissement (migration 241)
+        onPressed: busy || order.isDeliveryFeeToSet ? null : onCollect,
         icon: const Icon(Icons.payments_outlined),
         label: Text('Encaisser ${formatCurrency(order.balanceDue, currency)}'),
       );

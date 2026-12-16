@@ -603,11 +603,19 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     final order = _order;
     final (label, tone) = orderStatusOf(order);
 
-    final collectButton = FilledButton.icon(
-      onPressed: _busy ? null : _collect,
-      icon: const Icon(Icons.payments_outlined),
-      label: Text('Encaisser ${formatCurrency(order.balanceDue, _currency)}'),
-    );
+    // Frais de livraison à fixer : d'abord eux, sinon la commande serait payée sans
+    // les frais — le serveur refuse l'encaissement (migration 241)
+    final collectButton = order.isDeliveryFeeToSet
+        ? FilledButton.icon(
+            onPressed: _busy ? null : _setDeliveryFee,
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: const Text('Fixer les frais de livraison'),
+          )
+        : FilledButton.icon(
+            onPressed: _busy ? null : _collect,
+            icon: const Icon(Icons.payments_outlined),
+            label: Text('Encaisser ${formatCurrency(order.balanceDue, _currency)}'),
+          );
     final deliveredButton = FilledButton.icon(
       onPressed: _busy ? null : _handOver,
       icon: const Icon(Icons.local_shipping_outlined),
@@ -895,7 +903,11 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ),
             ],
-            if (deliveryFlow && order.isCashOnDelivery && order.isAwaitingDeparture && order.canCollect) ...[
+            if (deliveryFlow &&
+                order.isCashOnDelivery &&
+                order.isAwaitingDeparture &&
+                order.canCollect &&
+                !order.isDeliveryFeeToSet) ...[
               const SizedBox(height: 12),
               Center(
                 child: TextButton.icon(

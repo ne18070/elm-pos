@@ -1,5 +1,6 @@
 import { supabase } from './client';
 import { findPublicBusinessWithOptional } from './public-business-ref';
+import { supabasePublic } from './public-client';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
@@ -114,6 +115,8 @@ export interface CreateBoutiqueOrderInput {
   notes?: string;
   /** Frais affichés au client : le serveur refuse s'ils ont changé (FRAIS_LIVRAISON_MODIFIES) */
   delivery_fee?: number;
+  /** Total des articles affiché au client : le serveur refuse si des prix ont changé (PRIX_MODIFIES, migration 241) */
+  expected_subtotal?: number;
   /** Position de livraison, si le client l'a donnée (migration 208) */
   delivery_location?: DeliveryLocation;
   /** Code ELM du livreur choisi par le client (« LV-XXXXXX », migration 232) : pas de frais boutique, payé d'avance */
@@ -164,8 +167,14 @@ export async function getBoutiqueInfo(businessId: string): Promise<BoutiqueInfo 
   );
 }
 
+/**
+ * Catalogue public. Toujours en anonyme : la lecture publique des produits est `TO anon`
+ * (013) ; avec la session d'un compte ELM ouvert dans ce navigateur (commerçant,
+ * équipe, livreur), RLS ne montrerait que ses propres boutiques → catalogue vide et
+ * « produit plus en vente » à tort. Une erreur est levée, jamais un catalogue vide.
+ */
 export async function getBoutiqueProducts(businessId: string): Promise<BoutiqueProduct[]> {
-  const { data } = await supabase
+  const { data, error } = await supabasePublic
     .from('products')
     .select(`
       id, name, description, price, image_url,
@@ -176,6 +185,7 @@ export async function getBoutiqueProducts(businessId: string): Promise<BoutiqueP
     .eq('business_id', businessId)
     .eq('is_active', true)
     .order('name');
+  if (error) throw new Error(error.message);
   return (data ?? []) as unknown as BoutiqueProduct[];
 }
 
@@ -199,6 +209,7 @@ export async function createBoutiqueOrder(
       payment_method:   input.payment_method,
       // delivery_fee_by_distance : cette page connaît les frais par distance (migration 216)
       ...(input.delivery_fee != null ? { delivery_fee: input.delivery_fee, delivery_fee_by_distance: true } : {}),
+      ...(input.expected_subtotal != null ? { expected_subtotal: input.expected_subtotal } : {}),
       ...(input.delivery_location ? { delivery_location: { ...input.delivery_location } } : {}),
       ...(input.livreur_code ? { livreur_code: input.livreur_code } : {}),
       ...(input.livreur_phone ? { livreur_phone: input.livreur_phone, livreur_name: input.livreur_name ?? null } : {}),
