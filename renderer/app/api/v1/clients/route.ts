@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { validateApiKey, getApiKey, apiError, handleAuthError, corsHeaders } from '@/lib/api-v1-auth';
 import { getSupabaseAdmin as getAdmin } from '@/lib/supabase-admin';
+import { normalizePhone } from '@services/supabase/phone';
 
 export const runtime = 'nodejs';
 
@@ -54,21 +55,59 @@ export async function POST(request: NextRequest) {
 
     if (!body.name?.trim()) return apiError('"name" is required.', 400);
 
-    const record = {
-      business_id: businessId,
-      name: body.name.trim(),
-      phone: body.phone?.trim() ?? null,
-      email: body.email?.trim() ?? null,
-      address: body.address?.trim() ?? null,
-    };
+    const name    = body.name.trim();
+    const phone   = body.phone?.trim() || null;
+    const phoneKey = normalizePhone(phone);
+
+    // Upsert par numéro (un numéro = un client, migration 234), quel que soit son format :
+    // « 77 123 45 67 » et « +221771234567 » désignent le même client. Pas d'upsert SQL :
+    // le trigger trg_clients_phone_guard refuse l'INSERT avant tout ON CONFLICT.
+    if (phoneKey) {
+      const { data: existing, error: findError } = await admin
+        .from('clients')
+        .select('id')
+        .eq('business_id', businessId)
+        .eq('phone_normalized', phoneKey)
+        .order('created_at')
+        .limit(1)
+        .maybeSingle();
+      if (findError) return apiError(findError.message, 502);
+
+      if (existing) {
+        // Champs absents de la requête : la fiche garde ses valeurs
+        const patch: { name: string; email?: string | null; address?: string | null } = { name };
+        if (body.email !== undefined) patch.email = body.email?.trim() || null;
+        if (body.address !== undefined) patch.address = body.address?.trim() || null;
+        const { data, error } = await admin
+          .from('clients')
+          .update(patch)
+          .eq('id', existing.id)
+          .select()
+          .single();
+        if (error) return apiError(error.message, 502);
+        return Response.json({ data }, { status: 200, headers: corsHeaders() });
+      }
+    }
 
     const { data, error } = await admin
       .from('clients')
-      .upsert(record, { onConflict: 'business_id,phone', ignoreDuplicates: false })
+      .insert({
+        business_id: businessId,
+        name,
+        phone,
+        email: body.email?.trim() || null,
+        address: body.address?.trim() || null,
+      })
       .select()
       .single();
 
-    if (error) return apiError(error.message, 502);
+    if (error) {
+      // Même numéro créé entre-temps (autre appel, commande reçue au même moment)
+      if (error.hint === 'client_phone_exists') {
+        return apiError('A client with this phone number already exists. Retry to update it.', 409);
+      }
+      return apiError(error.message, 502);
+    }
 
     return Response.json({ data }, { status: 201, headers: corsHeaders() });
   } catch (err) {

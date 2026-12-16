@@ -1,5 +1,6 @@
 import { supabase } from './client';
 import { q } from './q';
+import { normalizePhone } from './phone';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
@@ -52,12 +53,7 @@ export async function deleteClient(id: string): Promise<void> {
   await q(supabase.from('clients').delete().eq('id', id));
 }
 
-/** Même règle que `public.normalize_phone` (SQL) : chiffres seuls, sans 00, +221 pour 9 chiffres en 7/3. */
-export function normalizePhone(phone: string | null | undefined): string | null {
-  const d = (phone ?? '').replace(/\D/g, '').replace(/^00/, '');
-  if (!d) return null;
-  return d.length === 9 && /^[37]/.test(d) ? `221${d}` : d;
-}
+export { normalizePhone };
 
 /** Autre client de la liste qui a déjà ce numéro (un numéro = un client, migration 234). */
 export function clientWithPhone(clients: Client[], phone: string | null | undefined, exceptId?: string): Client | null {

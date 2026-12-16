@@ -5,7 +5,7 @@ import { useCan } from '@/hooks/usePermission';
 import { supabase } from '@/lib/supabase';
 import { toUserError } from '@/lib/user-error';
 import { getReferenceData, upsertRefItem, type RefItem } from '@services/supabase/reference-data';
-import { getClients, type Client } from '@services/supabase/clients';
+import { getClients, clientWithPhone, type Client } from '@services/supabase/clients';
 import { 
   getInstancesByDossier, getWorkflows, 
 } from '@services/supabase/workflows';
@@ -18,13 +18,15 @@ import type { WorkflowInstance, Workflow } from '@pos-types';
 
 // --- Sub-Modals -------------------------------------------------------------
 
-function QuickClientModal({ businessId, onClose, onCreated }: { businessId: string; onClose: () => void; onCreated: (c: any) => void; }) {
+function QuickClientModal({ businessId, clients, onClose, onCreated }: { businessId: string; clients: Client[]; onClose: () => void; onCreated: (c: any) => void; }) {
   const [form, setForm] = useState({ name: '', email: '', phone: '', type: 'personne_physique', identification_number: '' });
   const [saving, setSaving] = useState(false);
   const { error: notifError, success } = useNotificationStore();
+  // Un numéro = un client (migration 234) : on propose la fiche existante au lieu d'échouer
+  const phoneOwner = clientWithPhone(clients, form.phone);
 
   async function handleSave() {
-    if (!form.name.trim()) return;
+    if (!form.name.trim() || phoneOwner) return;
     setSaving(true);
     try {
       const { data, error } = await supabase.from('clients').insert({
@@ -65,13 +67,20 @@ function QuickClientModal({ businessId, onClose, onCreated }: { businessId: stri
           <div><label className="label-sm">Nom complet / Raison sociale</label><input autoFocus className="input h-11" value={form.name} onChange={e => setForm({...form, name: e.target.value})} placeholder="Ex: Jean Dupont" /></div>
           
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="label-sm">Téléphone</label><input className="input h-11" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} placeholder="+221..." /></div>
+            <div><label className="label-sm">Téléphone</label><input className="input h-11" value={form.phone} onChange={e => setForm({...form, phone: e.target.value})} placeholder="+221..." />
+              {phoneOwner && (
+                <p className="mt-1 text-xs text-status-error">
+                  Déjà enregistré pour « {phoneOwner.name} ».{' '}
+                  <button type="button" className="underline font-bold" onClick={() => onCreated(phoneOwner)}>Choisir ce client</button>
+                </p>
+              )}
+            </div>
             <div><label className="label-sm">Email</label><input className="input h-11" value={form.email} onChange={e => setForm({...form, email: e.target.value})} placeholder="client@exemple.com" /></div>
           </div>
           
           <div className="flex gap-3 pt-4">
             <button onClick={onClose} className="btn-secondary flex-1 h-11 font-black uppercase text-[10px] tracking-widest">Annuler</button>
-            <button onClick={handleSave} disabled={saving || !form.name.trim()} className="btn-primary flex-1 h-11 font-black uppercase text-[10px] tracking-widest flex items-center justify-center gap-2">
+            <button onClick={handleSave} disabled={saving || !form.name.trim() || !!phoneOwner} className="btn-primary flex-1 h-11 font-black uppercase text-[10px] tracking-widest flex items-center justify-center gap-2">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Créer
             </button>
           </div>
@@ -423,6 +432,7 @@ export function DossierModal({
       {showQuickClient && (
         <QuickClientModal 
           businessId={businessId} 
+          clients={allClients}
           onClose={() => setShowQuickClient(false)} 
           onCreated={(newClient) => {
             setShowQuickClient(false);

@@ -153,12 +153,25 @@ CREATE TRIGGER trg_service_orders_feed_clients
   FOR EACH ROW EXECUTE FUNCTION public._service_orders_feed_clients();
 
 -- ── 3. Rattrapage des commandes et travaux déjà reçus ───────────────────────
-INSERT INTO public.clients (business_id, name, phone, address)
+-- Garde-fou désactivé le temps du rattrapage : il prend un verrou consultatif par
+-- numéro, gardé jusqu'à la fin de la transaction ; sur des milliers de clients la
+-- table des verrous déborde (out of shared memory) et toute la migration échoue.
+-- Inutile ici : DISTINCT ON + NOT EXISTS n'insèrent jamais de doublon, et la
+-- migration est appliquée seule. phone_normalized est donc rempli directement.
+-- Bloc DO : désactivation, rattrapage et réactivation réussissent ou échouent
+-- ensemble — même exécuté instruction par instruction, le garde-fou ne peut pas
+-- rester désactivé après une erreur.
+DO $backfill$
+BEGIN
+ALTER TABLE public.clients DISABLE TRIGGER trg_clients_phone_guard;
+
+INSERT INTO public.clients (business_id, name, phone, address, phone_normalized)
 SELECT DISTINCT ON (s.business_id, s.phone_key)
        s.business_id,
        COALESCE(NULLIF(btrim(s.name), ''), btrim(s.phone)),
        btrim(s.phone),
-       NULLIF(btrim(s.address), '')
+       NULLIF(btrim(s.address), ''),
+       s.phone_key
   FROM (
     SELECT o.business_id, o.customer_name AS name, o.customer_phone AS phone,
            o.delivery_address AS address, o.created_at,
@@ -178,3 +191,7 @@ SELECT DISTINCT ON (s.business_id, s.phone_key)
  ORDER BY s.business_id, s.phone_key,
           (NULLIF(btrim(s.name), '') IS NULL),   -- une commande avec un nom d'abord
           s.created_at DESC;
+
+ALTER TABLE public.clients ENABLE TRIGGER trg_clients_phone_guard;
+END;
+$backfill$;

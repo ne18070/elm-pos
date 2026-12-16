@@ -105,7 +105,7 @@ const SECTIONS: Section[] = [
       },
       {
         method: 'POST', path: '/api/v1/clients', scope: 'write:clients',
-        description: "Crée ou met à jour un client (upsert par téléphone).",
+        description: "Crée un client (201) ou met à jour celui qui a déjà ce numéro (200), quel que soit son format : « 77 123 45 67 » = « +221771234567 ». Email et adresse absents : la fiche garde les siens.",
         body: { name: 'Fatou Diop', phone: '+221771234567', email: 'fatou@example.com', address: 'Dakar' },
         response: { data: { id: 'uuid', name: 'Fatou Diop', phone: '+221771234567' } },
       },

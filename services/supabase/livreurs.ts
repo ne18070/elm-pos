@@ -176,7 +176,7 @@ export async function linkLivreurAccount(livreurId: string, userId: string | nul
   await q(supabase.rpc('link_livreur_account', { p_livreur_id: livreurId, p_user_id: userId as string }));
 }
 
-function normalizePhone(phone: string): string {
+function toWhatsAppPhone(phone: string): string {
   const cleaned = phone.replace(/\s+/g, '').replace(/[^\d+]/g, '');
   if (cleaned.startsWith('+')) return cleaned;
   return `+${cleaned}`;
@@ -188,7 +188,7 @@ export async function sendDeliveryConfirmationToClient(
   msgTemplate?: string | null,
 ): Promise<void> {
   if (!order.customer_phone) return;
-  const phone = normalizePhone(order.customer_phone);
+  const phone = toWhatsAppPhone(order.customer_phone);
   const orderId = order.id.slice(0, 8).toUpperCase();
 
   const defaultTemplate =
@@ -238,7 +238,7 @@ export async function sendLocationToLivreur(
     total: number;
   },
 ): Promise<void> {
-  const phone = normalizePhone(livreur.phone);
+  const phone = toWhatsAppPhone(livreur.phone);
   const orderId = order.id.slice(0, 8).toUpperCase();
 
   let body = `🚗 *Nouvelle livraison assignée !*\n\n`;
