@@ -29,6 +29,7 @@ class AppRating {
 
   static const _successesKey = 'app_rating_successes';
   static const _lastAskedKey = 'app_rating_last_asked';
+  static const _pendingKey = 'app_rating_pending';
 
   /// Réussites retenues (les plus récentes) : de quoi reconnaître celles déjà comptées
   static const _maxKept = 50;
@@ -76,28 +77,53 @@ class AppRating {
     }
   }
 
-  /// Retient des réussites ; renvoie le nombre de NOUVELLES (jamais comptées)
+  /// Retient des réussites ; renvoie le nombre de NOUVELLES (jamais comptées).
+  ///
+  /// Une nouvelle réussite reste « en attente » ([_pendingKey]) jusqu'à ce que
+  /// l'écran de la commande / demande puisse demander la note ([noteSuccess]) :
+  /// rouvrir une commande déjà traitée ne redemande jamais. Premier remplissage
+  /// (aucune réussite connue sur ce téléphone : installation, compte restauré sur
+  /// un nouveau téléphone) = point de départ, compté sans être en attente — ce ne
+  /// sont pas des réussites vues ici.
   static Future<int> recordSuccesses(Iterable<String> keys) async {
     final fresh = keys.where((k) => k.isNotEmpty).toSet();
     if (fresh.isEmpty) return 0;
     final prefs = await SharedPreferences.getInstance();
+    final baseline = !prefs.containsKey(_successesKey);
     final known = prefs.getStringList(_successesKey) ?? const <String>[];
     final added = fresh.difference(known.toSet());
     if (added.isEmpty) return 0;
-    final next = [...known, ...added];
-    await prefs.setStringList(
-      _successesKey,
-      next.length > _maxKept ? next.sublist(next.length - _maxKept) : next,
-    );
+    await prefs.setStringList(_successesKey, _lastKept([...known, ...added]));
+    if (!baseline) {
+      final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
+      await prefs.setStringList(_pendingKey, _lastKept([...pending, ...added]));
+    }
     return added.length;
   }
 
   /// Retient une réussite (sans demander)
   static Future<int> recordSuccess(String key) => recordSuccesses([key]);
 
+  static List<String> _lastKept(List<String> keys) =>
+      keys.length > _maxKept ? keys.sublist(keys.length - _maxKept) : keys;
+
+  /// Réussite vue sur l'écran de la commande / demande. [reviewPending] : l'avis sur
+  /// la boutique reste à donner → on attend son envoi (l'écran se recharge alors et
+  /// rappelle ceci) pour ne pas lui superposer la fenêtre du store. Sinon, demande
+  /// la note si cette réussite est en attente — une seule chance par réussite.
+  static Future<void> noteSuccess(BuildContext context, String key, {required bool reviewPending}) async {
+    await recordSuccess(key);
+    if (reviewPending) return;
+    final prefs = await SharedPreferences.getInstance();
+    final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
+    if (!pending.contains(key)) return;
+    await prefs.setStringList(_pendingKey, [...pending.where((k) => k != key)]);
+    if (context.mounted) await _maybeAsk(context);
+  }
+
   /// Demande la note si c'est le moment. [context] : l'écran du moment réussi —
   /// rien ne s'ouvre s'il a été quitté ou recouvert entre-temps.
-  static Future<void> maybeAsk(BuildContext context) async {
+  static Future<void> _maybeAsk(BuildContext context) async {
     if (_askedThisLaunch) return;
     try {
       if (!await isStoreInstall()) return;
@@ -110,20 +136,16 @@ class AppRating {
       if (_askedThisLaunch || !context.mounted) return;
       if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
 
+      // Pris AVANT le moindre await : deux écrans qui arrivent ici en même temps
+      // ne demandent pas deux fois.
+      _askedThisLaunch = true;
       final review = InAppReview.instance;
       if (!await review.isAvailable()) return;
-      _askedThisLaunch = true;
       await prefs.setString(_lastAskedKey, DateTime.now().toIso8601String());
       await review.requestReview();
     } catch (e) {
       debugPrint('Demande de note impossible : $e');
     }
-  }
-
-  /// Retient une réussite puis demande la note si c'est le moment
-  static Future<void> recordAndMaybeAsk(BuildContext context, String key) async {
-    await recordSuccess(key);
-    if (context.mounted) await maybeAsk(context);
   }
 
   /// « Noter l'application » (menu) : fiche du store, où le client laisse son avis

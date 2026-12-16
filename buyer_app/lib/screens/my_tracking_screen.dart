@@ -91,13 +91,13 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   }
 
   /// Commandes en ligne livrées / retirées : comptées pour la note de l'app
-  /// (AppRating), qui n'est demandée que si l'une d'elles est nouvelle ici.
+  /// (AppRating), sans la demander ici — la liste ne sait pas si l'avis sur la
+  /// boutique reste à donner. La demande vient de l'écran de la commande.
   Future<void> _noteSuccesses() async {
     final done = (_orders ?? const <MyOrder>[])
         .where((o) => o.isOnline && o.stage == MyOrderStage.done && o.id != null)
         .map((o) => AppRating.orderKey(o.id!));
-    final added = await AppRating.recordSuccesses(done);
-    if (added > 0 && mounted) await AppRating.maybeAsk(context);
+    await AppRating.recordSuccesses(done);
   }
 
   /// Boutiques liées au compte client : ordres de travail (rejoignent la liste des

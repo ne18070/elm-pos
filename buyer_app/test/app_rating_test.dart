@@ -1,4 +1,5 @@
 import 'package:elm_boutique/services/app_rating.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -36,6 +37,39 @@ void main() {
       final kept = prefs.getStringList('app_rating_successes')!;
       expect(kept, hasLength(50));
       expect(kept.last, 'order:59');
+    });
+  });
+
+  group('AppRating : réussites en attente', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    Future<List<String>> pending() async =>
+        (await SharedPreferences.getInstance()).getStringList('app_rating_pending') ?? const [];
+
+    test('premier remplissage = point de départ, rien en attente', () async {
+      await AppRating.recordSuccesses(['order:a', 'order:b', 'order:c']);
+      expect(await pending(), isEmpty);
+      await AppRating.recordSuccess('order:d');
+      expect(await pending(), ['order:d']);
+    });
+
+    testWidgets('avis à donner : reste en attente ; ensuite une seule chance', (tester) async {
+      await tester.runAsync(() async {
+        await AppRating.recordSuccess('order:old');
+        await tester.pumpWidget(const SizedBox());
+        final context = tester.element(find.byType(SizedBox));
+
+        await AppRating.noteSuccess(context, 'order:new', reviewPending: true);
+        expect(await pending(), ['order:new']);
+
+        await AppRating.noteSuccess(context, 'order:new', reviewPending: false);
+        expect(await pending(), isEmpty);
+
+        // Commande déjà traitée rouverte : jamais remise en attente
+        await AppRating.noteSuccess(context, 'order:new', reviewPending: false);
+        await AppRating.noteSuccess(context, 'order:old', reviewPending: false);
+        expect(await pending(), isEmpty);
+      });
     });
   });
 

@@ -73,7 +73,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
         // la boutique reste à donner, après son envoi (ce _load-ci revient alors).
         if (data.isService && (data.status == ServiceStatus.termine || data.status == ServiceStatus.paye)) {
           final key = AppRating.serviceKey(data.business.name, data.reference);
-          unawaited(data.canRate ? AppRating.recordSuccess(key) : AppRating.recordAndMaybeAsk(context, key));
+          unawaited(AppRating.noteSuccess(context, key, reviewPending: data.canRate));
         }
       }
       // Ordre créé au comptoir, lien reçu de la boutique : client au numéro
