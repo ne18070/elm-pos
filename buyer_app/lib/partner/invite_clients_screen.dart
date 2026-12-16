@@ -433,7 +433,13 @@ class _ContactRow extends StatelessWidget {
       trailing: switch (contact.status) {
         InviteStatus.inApp => const StatusChip(label: 'Dans l’appli', tone: StatusTone.success),
         InviteStatus.invited => TextButton(onPressed: onInvite, child: const Text('Relancer')),
-        InviteStatus.toInvite => FilledButton.tonal(onPressed: onInvite, child: const Text('Inviter')),
+        // Le thème donne aux FilledButton une largeur infinie (Size.fromHeight) :
+        // dans un trailing, le bouton prendrait toute la ligne et masquerait le nom.
+        InviteStatus.toInvite => FilledButton.tonal(
+            onPressed: onInvite,
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            child: const Text('Inviter'),
+          ),
       },
     );
   }
