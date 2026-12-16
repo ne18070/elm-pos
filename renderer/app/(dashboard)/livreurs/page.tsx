@@ -8,8 +8,9 @@ import { SideDrawer } from '@/components/ui/SideDrawer';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
+import { normalizePhone } from '@services/supabase/clients';
 import {
-  getAllLivreurs, getLivreurCodes, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount,
+  getAllLivreurs, getLivreurCodes, createLivreur, updateLivreur, deleteLivreur, linkLivreurAccount, livreurWithPhone,
   type Livreur, type LivreurForm,
 } from '@services/supabase/livreurs';
 import { getLivreursCashBalances, type LivreurCashBalance } from '@services/supabase/livreur-cash';
@@ -73,6 +74,11 @@ export default function LivreursPage() {
     setAccountId(item?.user_id ?? '');
     setPanel({ item });
   }
+
+  // Un numéro = un livreur (migration 235) : prévenu dès la saisie. Un ancien doublon
+  // reste modifiable tant que son numéro ne change pas.
+  const phoneChanged = !!panel && normalizePhone(form.phone) !== normalizePhone(panel.item?.phone);
+  const phoneOwner = phoneChanged ? livreurWithPhone(livreurs, form.phone, panel?.item?.id) : null;
 
   async function save() {
     if (!business || !form.name.trim() || !form.phone.trim()) return;
@@ -263,7 +269,7 @@ export default function LivreursPage() {
         footer={
           <button
             onClick={save}
-            disabled={saving || !form.name.trim() || !form.phone.trim()}
+            disabled={saving || !form.name.trim() || !form.phone.trim() || !!phoneOwner}
             className="btn-primary w-full h-10"
           >
             {saving ? 'Enregistrement…' : <><Check className="w-4 h-4 mr-2 inline" /> Enregistrer</>}
@@ -289,6 +295,12 @@ export default function LivreursPage() {
               onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
               placeholder="+221 77 000 00 00"
             />
+            {phoneOwner && (
+              <p className="mt-1 text-xs text-status-error">
+                Déjà le numéro de « {phoneOwner.name} »{phoneOwner.is_active ? '' : ' (désactivé)'}.{' '}
+                <button type="button" className="underline" onClick={() => openPanel(phoneOwner)}>Ouvrir sa fiche</button>
+              </p>
+            )}
           </div>
           {panel?.item && (
             <div>

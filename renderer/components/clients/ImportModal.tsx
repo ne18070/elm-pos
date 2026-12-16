@@ -4,6 +4,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { useState, useRef } from 'react';
 import { Upload, X, Check, AlertTriangle, Download, Loader2, FileText } from 'lucide-react';
 import { createClient } from '@services/supabase/clients';
+import { toUserError } from '@/lib/user-error';
 
 interface RowResult {
   index: number;
@@ -101,7 +102,7 @@ export function ClientsImportModal({ businessId, onClose, onDone }: Props) {
         });
         updated[i] = { ...updated[i], status: 'ok' };
       } catch (e) {
-        updated[i] = { ...updated[i], status: 'error', message: String(e) };
+        updated[i] = { ...updated[i], status: 'error', message: toUserError(e) };
       }
       setResults([...updated]);
     }

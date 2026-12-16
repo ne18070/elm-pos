@@ -1474,6 +1474,7 @@ export type Database = {
           name: string
           notes: string | null
           phone: string | null
+          phone_normalized: string | null
           representative_name: string | null
           type: string | null
         }
@@ -1487,6 +1488,7 @@ export type Database = {
           name: string
           notes?: string | null
           phone?: string | null
+          phone_normalized?: string | null
           representative_name?: string | null
           type?: string | null
         }
@@ -1500,6 +1502,7 @@ export type Database = {
           name?: string
           notes?: string | null
           phone?: string | null
+          phone_normalized?: string | null
           representative_name?: string | null
           type?: string | null
         }
@@ -3163,6 +3166,7 @@ export type Database = {
           reference: string | null
           source: string
           source_id: string | null
+          vehicle_id: string | null
         }
         Insert: {
           business_id: string
@@ -3174,6 +3178,7 @@ export type Database = {
           reference?: string | null
           source?: string
           source_id?: string | null
+          vehicle_id?: string | null
         }
         Update: {
           business_id?: string
@@ -3185,6 +3190,7 @@ export type Database = {
           reference?: string | null
           source?: string
           source_id?: string | null
+          vehicle_id?: string | null
         }
         Relationships: [
           {
@@ -8279,6 +8285,13 @@ export type Database = {
       cleanup_whatsapp_sessions: { Args: never; Returns: undefined }
       clear_journal: { Args: { p_business_id: string; p_limit?: number }; Returns: number }
       delete_journal_entries: { Args: { p_business_id: string; p_ids: string[] }; Returns: number }
+      record_expense: {
+        Args: { p_business_id: string; p_category: string; p_amount: number; p_date: string; p_description?: string; p_method?: string; p_vehicle_id?: string }
+        Returns: string
+      }
+      delete_expense: { Args: { p_entry_id: string }; Returns: undefined }
+      list_expenses: { Args: { p_business_id: string; p_start: string; p_end: string }; Returns: Json }
+      partner_dashboard: { Args: { p_business_id: string; p_start: string; p_end: string }; Returns: Json }
       import_journal_entries: { Args: { p_business_id: string; p_entries: Json }; Returns: number }
       journal_page: { Args: { p_from?: string; p_to?: string; p_source?: string; p_limit?: number; p_offset?: number }; Returns: Json }
       journal_dupes: { Args: { p_from?: string; p_to?: string }; Returns: Json }

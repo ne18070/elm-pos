@@ -1,5 +1,6 @@
 import { supabase } from './client';
 import { q } from './q';
+import { normalizePhone } from './clients';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 
@@ -60,6 +61,13 @@ export async function getAllLivreurs(businessId: string): Promise<Livreur[]> {
   );
   // Fiches de livreurs invités (choisis par un client, migration 232) : pas dans l'équipe
   return (rows ?? []).filter((l) => !l.is_guest);
+}
+
+/** Autre livreur de la liste qui a déjà ce numéro (un numéro = un livreur, migration 235). */
+export function livreurWithPhone(livreurs: Livreur[], phone: string | null | undefined, exceptId?: string): Livreur | null {
+  const key = normalizePhone(phone);
+  if (!key) return null;
+  return livreurs.find((l) => l.id !== exceptId && !l.is_guest && normalizePhone(l.phone) === key) ?? null;
 }
 
 export async function createLivreur(businessId: string, form: LivreurForm): Promise<Livreur> {

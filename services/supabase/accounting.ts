@@ -364,6 +364,41 @@ export async function createManualEntry(input: CreateEntryInput): Promise<Journa
   return { ...entry, lines: input.lines } as unknown as JournalEntry;
 }
 
+// --- Dépenses (migration 236) ----------------------------------------------
+
+export type ExpenseMethod = 'cash' | 'card' | 'mobile';
+
+/** Dépense = écriture + 2 lignes en une transaction ; le serveur choisit les comptes
+ *  (`_expense_category`, même table que EXPENSE_TYPES de /depenses) et vérifie le droit
+ *  manage_expenses de l'établissement (le gérant compris, contrairement à la policy je_insert). */
+export async function recordExpense(input: {
+  businessId:   string;
+  category:     string;
+  amount:       number;
+  date:         string;
+  description?: string;
+  method:       ExpenseMethod;
+  vehicleId?:   string | null;
+}): Promise<string> {
+  const { data, error } = await rpc('record_expense', {
+    p_business_id: input.businessId,
+    p_category:    input.category,
+    p_amount:      input.amount,
+    p_date:        input.date,
+    p_description: input.description?.trim() || undefined,
+    p_method:      input.method,
+    p_vehicle_id:  input.vehicleId || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+/** Supprime une dépense (droit delete_expense de l'établissement). */
+export async function deleteExpense(entryId: string): Promise<void> {
+  const { error } = await rpc('delete_expense', { p_entry_id: entryId });
+  if (error) throw new Error(error.message);
+}
+
 export async function deleteManualEntry(entryId: string): Promise<void> {
   const { error } = await db('journal_entries')
     .delete()

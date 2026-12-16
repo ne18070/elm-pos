@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../models/appointment.dart';
 import 'business_header_client.dart';
+import 'dashboard_screen.dart';
+import 'expenses_screen.dart';
 import 'livreur_cash.dart';
 import 'partner_models.dart';
 import '../models/review.dart';
@@ -566,6 +568,51 @@ class PartnerRepository {
   Future<List<LivreurCash>> livreursCash(String businessId) async {
     final rows = await _db.rpc('livreurs_cash_balances', params: {'p_business_id': businessId}) as List;
     return rows.whereType<Map>().map((r) => LivreurCash.fromJson(Map<String, dynamic>.from(r))).toList();
+  }
+
+  // ── Tableau de bord et dépenses (migration 236) ──────────────────────────
+
+  /// Ventes, reste à encaisser, dépenses et meilleures ventes de la période
+  Future<PartnerDashboard> dashboard(String businessId, StatsPeriod period) async {
+    final row = await _db.rpc('partner_dashboard', params: {
+      'p_business_id': businessId,
+      'p_start': StatsPeriod.iso(period.start),
+      'p_end': StatsPeriod.iso(period.end),
+    });
+    return PartnerDashboard.fromJson(Map<String, dynamic>.from(row as Map));
+  }
+
+  /// Dépenses de la période (300 au plus) + total par type
+  Future<ExpenseList> expenses(String businessId, StatsPeriod period) async {
+    final row = await _db.rpc('list_expenses', params: {
+      'p_business_id': businessId,
+      'p_start': StatsPeriod.iso(period.start),
+      'p_end': StatsPeriod.iso(period.end),
+    });
+    return ExpenseList.fromJson(Map<String, dynamic>.from(row as Map));
+  }
+
+  /// Écriture de dépense (le serveur choisit les comptes selon [category] et [method])
+  Future<void> recordExpense({
+    required String businessId,
+    required String category,
+    required double amount,
+    required DateTime date,
+    required String description,
+    required String method,
+  }) async {
+    await _db.rpc('record_expense', params: {
+      'p_business_id': businessId,
+      'p_category': category,
+      'p_amount': amount,
+      'p_date': StatsPeriod.iso(date),
+      'p_description': description.isEmpty ? null : description,
+      'p_method': method,
+    });
+  }
+
+  Future<void> deleteExpense(String entryId) async {
+    await _db.rpc('delete_expense', params: {'p_entry_id': entryId});
   }
 
   /// Compte d'un livreur, ou celui du livreur connecté ([livreurId] null).

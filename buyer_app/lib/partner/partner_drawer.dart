@@ -153,6 +153,8 @@ class PartnerDrawer extends StatelessWidget {
     this.onOpenDeliveries,
     this.onOpenLivreursCash,
     this.livreursCashLabel,
+    this.onOpenDashboard,
+    this.onOpenExpenses,
     this.onInviteClients,
     this.onLeave,
     this.onShowAllTabs,
@@ -181,6 +183,10 @@ class PartnerDrawer extends StatelessWidget {
   /// « Argent des livreurs » (migration 219). null : aucun livreur
   final VoidCallback? onOpenLivreursCash;
   final String? livreursCashLabel;
+
+  /// « Tableau de bord » / « Dépenses » (migration 236). null : pas le droit
+  final VoidCallback? onOpenDashboard;
+  final VoidCallback? onOpenExpenses;
 
   /// Contacts du téléphone → invitation par WhatsApp (invite_clients_screen.dart)
   final VoidCallback? onInviteClients;
@@ -234,6 +240,23 @@ class PartnerDrawer extends StatelessWidget {
                       steps: setupSteps,
                       onOpen: (step) => _closeThen(context, () => onOpenTarget(step.target))(),
                       onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
+                    ),
+
+                  if (onOpenDashboard != null || onOpenExpenses != null)
+                    const DrawerGroupTitle('Gestion'),
+                  if (onOpenDashboard != null)
+                    DrawerItem(
+                      icon: Icons.insights_outlined,
+                      label: 'Tableau de bord',
+                      subtitle: 'Ventes, reste à encaisser, meilleures ventes',
+                      onTap: _closeThen(context, onOpenDashboard!),
+                    ),
+                  if (onOpenExpenses != null)
+                    DrawerItem(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'Dépenses',
+                      subtitle: 'Loyer, salaires, transport…',
+                      onTap: _closeThen(context, onOpenExpenses!),
                     ),
 
                   if (onOpenDeliveries != null || onOpenLivreursCash != null)

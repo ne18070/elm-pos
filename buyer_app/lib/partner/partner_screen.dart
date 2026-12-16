@@ -16,6 +16,8 @@ import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
+import 'dashboard_screen.dart';
+import 'expenses_screen.dart';
 import 'invite_clients_screen.dart';
 import 'livreur_cash.dart';
 import 'livreur_home.dart';
@@ -451,6 +453,22 @@ class _ProductsHomeState extends State<_ProductsHome> {
       MaterialPageRoute(builder: (_) => PartnerReviewsScreen(repository: _repository, business: business)),
     );
     await _loadMenuState();
+  }
+
+  Future<void> _openDashboard() async {
+    final business = _business;
+    if (business == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => DashboardScreen(repository: _repository, business: business)),
+    );
+  }
+
+  Future<void> _openExpenses() async {
+    final business = _business;
+    if (business == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ExpensesScreen(repository: _repository, business: business)),
+    );
   }
 
   Future<void> _openLivreursCash() async {
@@ -1144,6 +1162,12 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onOpenDeliveries: _livreurBusinesses.isEmpty || _businesses.isEmpty ? null : _openDeliveries,
         onOpenLivreursCash: _ready && _livreursCash.isNotEmpty ? _openLivreursCash : null,
         livreursCashLabel: _livreursCashLabel,
+        onOpenDashboard: _ready && business != null && PartnerMenuAccessExpenses(business).canSeeDashboard
+            ? _openDashboard
+            : null,
+        onOpenExpenses: _ready && business != null && PartnerMenuAccessExpenses(business).canSeeExpenses
+            ? _openExpenses
+            : null,
         onOpenTarget: _openSetupTarget,
         onOpenReviews: _openReviews,
         onInviteClients: _openInviteClients,

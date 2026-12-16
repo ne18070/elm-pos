@@ -6,7 +6,7 @@ import { Plus, TrendingDown, Trash2, ChevronDown, ChevronRight, Loader2 } from '
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { SkeletonRows } from '@/components/ui/Skeleton';
-import { getJournalEntries, createManualEntry, deleteManualEntry } from '@services/supabase/accounting';
+import { getJournalEntries, recordExpense, deleteExpense } from '@services/supabase/accounting';
 import type { JournalEntry } from '@services/supabase/accounting';
 import { getVehicles, type RentalVehicle } from '@services/supabase/contracts';
 import { getVoitures, type Voiture } from '@services/supabase/voitures';
@@ -15,19 +15,21 @@ import { displayCurrency } from '@/lib/utils';
 
 // --- Catégories de dépenses ---------------------------------------------------
 
+// Mêmes ids que _expense_category (migration 236), qui choisit les comptes, et que
+// expenseCategories de l'app (buyer_app/lib/partner/expenses_screen.dart).
 const EXPENSE_TYPES = [
-  { id: 'loyer',        label: 'Loyer',                  debit: { code: '613', name: 'Loyers et charges locatives' },           credit: { code: '571', name: 'Caisse' } },
-  { id: 'salaire',      label: 'Salaires',               debit: { code: '641', name: 'Rémunérations du personnel' },            credit: { code: '571', name: 'Caisse' } },
-  { id: 'cs',           label: 'Charges sociales',       debit: { code: '646', name: 'Charges sociales' },                      credit: { code: '571', name: 'Caisse' } },
-  { id: 'transport',    label: 'Transport',              debit: { code: '611', name: 'Transports sur achats' },                  credit: { code: '571', name: 'Caisse' } },
-  { id: 'telephone',    label: 'Téléphone / Internet',   debit: { code: '625', name: 'Frais de télécommunications' },            credit: { code: '571', name: 'Caisse' } },
-  { id: 'publicite',    label: 'Publicité',              debit: { code: '621', name: 'Publicité, publications' },                credit: { code: '571', name: 'Caisse' } },
-  { id: 'frais_banque', label: 'Frais bancaires',        debit: { code: '631', name: 'Frais bancaires' },                       credit: { code: '521', name: 'Banques —comptes courants' } },
-  { id: 'impots',       label: 'Impôts / Taxes',         debit: { code: '444', name: 'État —impôts et taxes divers' },         credit: { code: '571', name: 'Caisse' } },
-  { id: 'fournitures',  label: 'Fournitures',            debit: { code: '604', name: 'Achats de fournitures' },                  credit: { code: '571', name: 'Caisse' } },
-  { id: 'eau_electricite', label: 'Eau / Électricité',   debit: { code: '626', name: 'Eau, gaz, électricité' },                 credit: { code: '571', name: 'Caisse' } },
-  { id: 'entretien',    label: 'Entretien / Réparation', debit: { code: '615', name: 'Entretien et réparations' },               credit: { code: '571', name: 'Caisse' } },
-  { id: 'autre',        label: 'Autre dépense',          debit: { code: '628', name: 'Divers services extérieurs' },            credit: { code: '571', name: 'Caisse' } },
+  { id: 'loyer', label: 'Loyer' },
+  { id: 'salaire', label: 'Salaires' },
+  { id: 'cs', label: 'Charges sociales' },
+  { id: 'transport', label: 'Transport' },
+  { id: 'telephone', label: 'Téléphone / Internet' },
+  { id: 'publicite', label: 'Publicité' },
+  { id: 'frais_banque', label: 'Frais bancaires' },
+  { id: 'impots', label: 'Impôts / Taxes' },
+  { id: 'fournitures', label: 'Fournitures' },
+  { id: 'eau_electricite', label: 'Eau / Électricité' },
+  { id: 'entretien', label: 'Entretien / Réparation' },
+  { id: 'autre', label: 'Autre dépense' },
 ] as const;
 
 function todayStr() {
@@ -105,26 +107,17 @@ export default function DepensesPage() {
     const amount = parseFloat(form.amount);
     if (!amount || amount <= 0) { notifError('Montant invalide'); return; }
 
-    const tpl = EXPENSE_TYPES.find((t) => t.id === form.type) ?? EXPENSE_TYPES[EXPENSE_TYPES.length - 1];
-    const creditAccount = form.payMethod === 'card'
-      ? { code: '521', name: 'Banques —comptes courants' }
-      : form.payMethod === 'mobile'
-      ? { code: '576', name: 'Mobile Money' }
-      : tpl.credit;
-
-    const description = form.description.trim() || tpl.label;
-
     setSaving(true);
     try {
-      await createManualEntry({
+      // Écriture + lignes en une transaction, comptes choisis par le serveur (migration 236)
+      await recordExpense({
         businessId:  business.id,
-        entry_date:  form.date,
-        source_id:   form.vehicleId || null,
-        description,
-        lines: [
-          { account_code: tpl.debit.code, account_name: tpl.debit.name, debit: amount, credit: 0 },
-          { account_code: creditAccount.code, account_name: creditAccount.name, debit: 0, credit: amount },
-        ],
+        category:    form.type,
+        amount,
+        date:        form.date,
+        description: form.description,
+        method:      form.payMethod,
+        vehicleId:   form.vehicleId || null,
       });
       success('Dépense enregistrée');
       setForm({ type: EXPENSE_TYPES[0].id, amount: '', date: todayStr(), description: '', payMethod: 'cash', vehicleId: '' });
@@ -140,7 +133,7 @@ export default function DepensesPage() {
   async function handleDelete(id: string) {
     if (deletingId !== id) { setDeletingId(id); return; }
     try {
-      await deleteManualEntry(id);
+      await deleteExpense(id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
       setDeletingId(null);
       success('Dépense supprimée');

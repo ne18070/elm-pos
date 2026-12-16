@@ -39,3 +39,4 @@ Thumbs.db
 
 # Cache de compilation TypeScript (régénéré par tsc)
 *.tsbuildinfo
+renderer/.env.development

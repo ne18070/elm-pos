@@ -19,10 +19,24 @@ export function toUserError(err: unknown): string {
     return 'Les points de fidélité ne peuvent pas être utilisés ici. Rien n’a été enregistré.';
   }
   // Circuit de livraison (migration 204) : messages déjà rédigés
-  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ENCAISSER_AVANT_LIVREUR_CLIENT|LIVREUR_CLIENT_PAS_PRET|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE):\s*(.+)$/);
+  const delivery = raw.match(/(?:ENCAISSER_AVANT_LIVRAISON|ENCAISSER_AVANT_LIVREUR_CLIENT|LIVREUR_CLIENT_PAS_PRET|CODE_LIVREUR_INCONNU|PAIEMENT_AVANT_LIVREUR_CLIENT|ACCES_REFUSE|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|DEPENSE_INVALIDE|DEPENSE_INTROUVABLE|PERIODE_INVALIDE):\s*(.+)$/);
   if (delivery) {
     const text = delivery[1].trim().replace(/\.$/, '');
     return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  }
+
+  // Base clients : un numéro = un client (migration 234)
+  const clientExists = raw.match(/CLIENT_EXISTE:\s*(.+)$/);
+  if (clientExists) {
+    const text = clientExists[1].trim().replace(/\.$/, '');
+    return text.charAt(0).toUpperCase() + text.slice(1) + '. Ouvrez sa fiche pour la modifier.';
+  }
+
+  // Un numéro = un livreur (migration 235)
+  const livreurExists = raw.match(/LIVREUR_EXISTE:\s*(.+)$/);
+  if (livreurExists) {
+    const text = livreurExists[1].trim().replace(/\.$/, '');
+    return text.charAt(0).toUpperCase() + text.slice(1) + '. Modifiez ou réactivez sa fiche.';
   }
 
   // Rattachement d'un livreur par son code ELM (migration 231)

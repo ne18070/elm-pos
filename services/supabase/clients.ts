@@ -52,48 +52,16 @@ export async function deleteClient(id: string): Promise<void> {
   await q(supabase.from('clients').delete().eq('id', id));
 }
 
-/**
- * Trouve un client par téléphone (dédup), le crée s'il n'existe pas.
- * Met à jour le nom si différent. Ne lève pas d'erreur — silencieux.
- */
-export async function upsertClientByPhone(
-  businessId: string,
-  name: string,
-  phone: string,
-): Promise<Client | null> {
-  if (!phone.trim()) return null;
-  try {
-    const normalizedPhone = phone.trim();
-    // Cherche d'abord par téléphone exact
-    const { data: existing } = await supabase
-      .from('clients')
-      .select('*')
-      .eq('business_id', businessId)
-      .eq('phone', normalizedPhone)
-      .maybeSingle();
+/** Même règle que `public.normalize_phone` (SQL) : chiffres seuls, sans 00, +221 pour 9 chiffres en 7/3. */
+export function normalizePhone(phone: string | null | undefined): string | null {
+  const d = (phone ?? '').replace(/\D/g, '').replace(/^00/, '');
+  if (!d) return null;
+  return d.length === 9 && /^[37]/.test(d) ? `221${d}` : d;
+}
 
-    if (existing) {
-      // Met à jour le nom si nécessaire
-      if (name.trim() && existing.name !== name.trim()) {
-        const { data: updated } = await supabase
-          .from('clients')
-          .update({ name: name.trim() })
-          .eq('id', existing.id)
-          .select()
-          .single();
-        return updated ?? existing;
-      }
-      return existing;
-    }
-
-    // Crée un nouveau client
-    const { data: created } = await supabase
-      .from('clients')
-      .insert({ business_id: businessId, name: name.trim(), phone: normalizedPhone })
-      .select()
-      .single();
-    return created ?? null;
-  } catch {
-    return null; // silencieux — ne bloque pas la création de l'OT
-  }
+/** Autre client de la liste qui a déjà ce numéro (un numéro = un client, migration 234). */
+export function clientWithPhone(clients: Client[], phone: string | null | undefined, exceptId?: string): Client | null {
+  const key = normalizePhone(phone);
+  if (!key) return null;
+  return clients.find((c) => c.id !== exceptId && normalizePhone(c.phone) === key) ?? null;
 }

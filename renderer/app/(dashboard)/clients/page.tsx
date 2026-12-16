@@ -15,7 +15,7 @@ import { ClientsImportModal } from '@/components/clients/ImportModal';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import {
-  getClients, createClient, updateClient, deleteClient,
+  getClients, createClient, updateClient, deleteClient, clientWithPhone, normalizePhone,
   type Client, type ClientForm,
 } from '@services/supabase/clients';
 import { getReferenceData, type RefItem } from '@services/supabase/reference-data';
@@ -95,6 +95,11 @@ export default function ClientsPage() {
     );
     setPanel({ item });
   }
+
+  // Un numéro = un client (migration 234) : prévenu dès la saisie. Un ancien doublon
+  // reste modifiable tant que son numéro ne change pas.
+  const phoneChanged = !!panel && normalizePhone(form.phone) !== normalizePhone(panel.item?.phone);
+  const phoneOwner = phoneChanged ? clientWithPhone(clients, form.phone, panel?.item?.id) : null;
 
   async function save() {
     if (!business || !form.name.trim()) return;
@@ -353,7 +358,7 @@ export default function ClientsPage() {
         footer={
           <button
             onClick={save}
-            disabled={saving || !form.name.trim() || !form.type}
+            disabled={saving || !form.name.trim() || !form.type || !!phoneOwner}
             className="btn-primary w-full py-3.5 flex items-center justify-center gap-3 shadow-xl shadow-brand-500/20"
           >
             {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
@@ -400,6 +405,12 @@ export default function ClientsPage() {
               <div>
                 <label className="label">Téléphone</label>
                 <input className="input" value={form.phone || ''} onChange={(e) => setForm(f => ({ ...f, phone: e.target.value }))} placeholder="+221 ..." />
+                {phoneOwner && (
+                  <p className="mt-1 text-xs text-status-error">
+                    Déjà enregistré pour « {phoneOwner.name} ».{' '}
+                    <button type="button" className="underline" onClick={() => openPanel(phoneOwner)}>Ouvrir sa fiche</button>
+                  </p>
+                )}
               </div>
               <div>
                 <label className="label">Email</label>

@@ -1,7 +1,6 @@
 import { supabase } from './client';
 import { syncServiceOrdersAccounting } from './accounting';
 import { logAction } from './logger';
-import { upsertClientByPhone } from './clients';
 import { getLoyaltyConfig, earnPoints } from './loyalty';
 
 type ServiceOrderActor = { userId?: string; userName?: string; role?: string };
@@ -503,11 +502,8 @@ export interface CreateServiceOrderInput {
 }
 
 export async function createServiceOrder(input: CreateServiceOrderInput): Promise<ServiceOrder> {
-  // Enregistre / met à jour le client automatiquement (dédup par téléphone)
-  if (input.clientName?.trim() && input.clientPhone?.trim()) {
-    upsertClientByPhone(input.businessId, input.clientName, input.clientPhone);
-  }
-
+  // La fiche client est créée par le serveur si le numéro est nouveau
+  // (trg_service_orders_feed_clients, migration 234)
   let subjectId: string | null = null;
   if (input.subjectRef?.trim()) {
     const subject = await upsertSubject(input.businessId, {
