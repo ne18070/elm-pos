@@ -385,7 +385,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     return ProductShare.share(
       buttonContext,
       ShareItem.product(
-        ref: info.id,
+        ref: info.publicRef,
         id: product.id,
         name: product.name,
         price: product.price,

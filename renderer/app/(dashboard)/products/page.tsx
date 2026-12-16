@@ -18,6 +18,7 @@ import { BarcodePrintModal } from '@/components/products/BarcodePrintModal';
 import { deleteProduct, restoreProduct } from '@services/supabase/products';
 import type { Product } from '@pos-types';
 import { getPublicSiteUrl } from '@/lib/public-links';
+import { buildPublicBusinessRef } from '@services/supabase/public-business-ref';
 
 type ViewMode = 'grid' | 'list';
 type StatusFilter = 'active' | 'archived' | 'all';
@@ -59,7 +60,8 @@ export default function ProductsPage() {
   });
   const { lowStock } = useLowStockAlerts(business?.id ?? '');
 
-  const shopUrl = `${getPublicSiteUrl()}/boutique/${business?.id ?? ''}`;
+  // Lien lisible (/boutique/<slug>) : même référence que la page Services et l'app
+  const shopUrl = `${getPublicSiteUrl()}/boutique/${business ? buildPublicBusinessRef(business.name, business.public_slug) : ''}`;
 
   async function copyShopLink() {
     try {

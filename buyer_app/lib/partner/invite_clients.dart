@@ -46,7 +46,7 @@ const minInviteDigits = 10;
 /// de prestations d'un établissement de services seul (comme « Ma boutique »)
 String shopPublicUrl(PartnerBusiness business) => business.sellsProducts
     ? '${AppConfig.siteUrl}/boutique/${business.publicRef}'
-    : '${AppConfig.siteUrl}/services/${business.id}';
+    : '${AppConfig.siteUrl}/services/${business.publicRef}';
 
 enum InviteStatus { inApp, invited, toInvite }
 

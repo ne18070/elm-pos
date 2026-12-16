@@ -15,6 +15,7 @@ class BoutiqueInfo {
     required this.id,
     required this.name,
     required this.currency,
+    this.publicSlug,
     this.logoUrl,
     this.phone,
     this.phone2,
@@ -30,6 +31,7 @@ class BoutiqueInfo {
         id: json['id'] as String,
         name: json['name'] as String,
         currency: (json['currency'] as String?) ?? 'XOF',
+        publicSlug: json['public_slug'] as String?,
         logoUrl: json['logo_url'] as String?,
         phone: phoneOrNull(json['phone'] as String?),
         phone2: phoneOrNull(json['phone2'] as String?),
@@ -44,6 +46,18 @@ class BoutiqueInfo {
   final String id;
   final String name;
   final String currency;
+
+  /// Nom lisible du lien public (`/boutique/<slug>`), unique, rempli par le trigger de
+  /// la migration 017. null : ligne lue avant ce champ (cache hors ligne)
+  final String? publicSlug;
+
+  /// Référence des liens partagés : le slug, sinon l'id (toujours valide). Pas de
+  /// slug deviné du nom : deux boutiques du même nom donneraient le même lien.
+  String get publicRef {
+    final slug = (publicSlug ?? '').trim();
+    return slug.isEmpty ? id : slug;
+  }
+
   final String? logoUrl;
   final String? phone;
 

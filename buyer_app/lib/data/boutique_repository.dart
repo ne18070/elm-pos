@@ -63,7 +63,7 @@ class BoutiqueRepository {
     }
   }
 
-  static const _baseInfoColumns = 'id, name, logo_url, currency, phone, address';
+  static const _baseInfoColumns = 'id, name, public_slug, logo_url, currency, phone, address';
 
   /// Colonnes arrivées avec une migration (181, 211, 212, 214, 216), dans l'ordre : tant
   /// qu'elle n'est pas appliquée, la colonne manque (42703) et on relit sans les

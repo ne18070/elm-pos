@@ -72,7 +72,7 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
   PartnerBusiness get _business => widget.business;
 
   String get _shopUrl => '${AppConfig.siteUrl}/boutique/${_business.publicRef}';
-  String get _servicesUrl => '${AppConfig.siteUrl}/services/${_business.id}';
+  String get _servicesUrl => '${AppConfig.siteUrl}/services/${_business.publicRef}';
 
   /// Lien principal : la vitrine produits, ou le catalogue de prestations pour un
   /// établissement de services seul

@@ -227,7 +227,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
     return ProductShare.share(
       buttonContext,
       ShareItem.service(
-        ref: info.id,
+        ref: info.publicRef,
         id: item.id,
         name: item.name,
         price: item.price,
