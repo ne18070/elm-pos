@@ -1,6 +1,26 @@
 /// Fiche ouverte : vitrine produits (/boutique) ou catalogue de prestations (/services).
 enum VisitKind { boutique, service }
 
+/// Boutique récente ou favorite encore dans l'annuaire ? — RPC directory_visibility
+/// (migration 237), mêmes conditions que list_directory_businesses.
+class DirectoryVisibility {
+  const DirectoryVisibility({required this.listed, required this.hasProducts, required this.hasServices});
+
+  factory DirectoryVisibility.fromJson(Map<String, dynamic> json) => DirectoryVisibility(
+        listed: json['listed'] == true,
+        hasProducts: json['has_products'] == true,
+        hasServices: json['has_services'] == true,
+      );
+
+  final bool listed;
+  final bool hasProducts;
+  final bool hasServices;
+
+  /// Visible pour ce type de visite : la vitrine s'il reste des produits, le
+  /// catalogue s'il reste des prestations (comme le filtre de l'annuaire)
+  bool shows(VisitKind kind) => listed && (kind == VisitKind.boutique ? hasProducts : hasServices);
+}
+
 /// Ligne de l'annuaire — RPC list_directory_businesses (migrations 156, 180).
 class DirectoryEntry {
   const DirectoryEntry({

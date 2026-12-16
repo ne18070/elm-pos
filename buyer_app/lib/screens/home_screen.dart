@@ -66,6 +66,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   /// Boutiques bloquées sur ce téléphone : masquées de l'annuaire et des récents
   Set<String> _blockedIds = {};
 
+  /// Récentes / favorites sorties de l'annuaire (LocalStore.visitKey) : masquées
+  /// tant qu'elles n'y sont pas revenues (directory_visibility, migration 237)
+  Set<String> _hiddenVisits = {};
+
   /// « Près de moi » : position approximative qui trie l'annuaire ; null = éteint
   DeliveryPoint? _near;
   bool _locating = false;
@@ -134,12 +138,39 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Future<void> _loadRecents() async {
     final recents = await widget.store.recentBoutiques();
     final favorites = await widget.store.favorites();
+    final hidden = await widget.store.hiddenVisits();
     if (mounted) {
       setState(() {
         _recents = recents;
         _favorites = favorites;
+        _hiddenVisits = hidden;
       });
     }
+    unawaited(_checkVisibility([...recents, ...favorites]));
+  }
+
+  /// Récentes et favorites encore dans l'annuaire ? Masque celles qui n'y sont plus,
+  /// oublie les établissements supprimés. Hors ligne : rien ne change.
+  Future<void> _checkVisibility(List<RecentBoutique> visits) async {
+    if (visits.isEmpty) return;
+    final ids = {for (final v in visits) v.id};
+    final states = await widget.repository.directoryVisibility(ids);
+    if (states == null) return;
+    final deleted = ids.where((id) => isUuid(id) && !states.containsKey(id)).toSet();
+    final hidden = {
+      for (final v in visits)
+        if (states[v.id] case final state? when !state.shows(v.kind)) LocalStore.visitKey(v.id, v.kind),
+    };
+    await widget.store.saveHiddenVisits(hidden);
+    await widget.store.forgetBusinesses(deleted);
+    final recents = await widget.store.recentBoutiques();
+    final favorites = await widget.store.favorites();
+    if (!mounted) return;
+    setState(() {
+      _recents = recents;
+      _favorites = favorites;
+      _hiddenVisits = hidden;
+    });
   }
 
   /// Choix gardé d'une ouverture à l'autre, seulement si la position se lit sans
@@ -199,12 +230,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   bool _isFavorite(RecentBoutique visit) => _favorites.any((f) => f.id == visit.id && f.kind == visit.kind);
 
+  /// Bloquée sur ce téléphone, ou sortie de l'annuaire
+  bool _isHidden(RecentBoutique visit) =>
+      _blockedIds.contains(visit.id) || _hiddenVisits.contains(LocalStore.visitKey(visit.id, visit.kind));
+
   /// Récents sans les favoris : déjà affichés juste au-dessus
   List<RecentBoutique> get _visibleRecents =>
-      _recents.where((r) => !_blockedIds.contains(r.id) && !_isFavorite(r)).toList();
+      _recents.where((r) => !_isHidden(r) && !_isFavorite(r)).toList();
 
   List<RecentBoutique> get _visibleFavorites =>
-      _favorites.where((f) => !_blockedIds.contains(f.id)).toList();
+      _favorites.where((f) => !_isHidden(f)).toList();
 
   /// L'onglet affiché relance sa recherche quand [_query] change (didUpdateWidget)
   void _onSearchChanged(String value) {

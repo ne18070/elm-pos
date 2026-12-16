@@ -170,6 +170,23 @@ class BoutiqueRepository {
     return list.map(DirectoryEntry.fromJson).toList();
   }
 
+  /// État dans l'annuaire des boutiques gardées sur le téléphone (récentes, favorites).
+  /// Un id absent de la réponse = établissement supprimé. null : réponse inconnue
+  /// (hors ligne, migration 237 absente) — rien ne doit alors être masqué ni oublié.
+  Future<Map<String, DirectoryVisibility>?> directoryVisibility(Iterable<String> ids) async {
+    final list = ids.where(isUuid).toSet().take(200).toList();
+    if (list.isEmpty) return const {};
+    try {
+      final rows = await _db.rpc('directory_visibility', params: {'p_ids': list});
+      return {
+        for (final r in (rows as List).whereType<Map>())
+          '${r['id']}': DirectoryVisibility.fromJson(Map<String, dynamic>.from(r)),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<BoutiqueProduct>> products(String businessId) async {
     final rows = await _db
         .from('products')

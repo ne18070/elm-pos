@@ -233,6 +233,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Store rules: never ask « do you like the app? » first, never reward a rating, never put `requestReview` behind a button (the store may show nothing). The drawer's « Noter l'application » opens the store listing (`openStore`).
 - Only for store installs (`AppRating.isStoreInstall`: iOS, or Android installed by Play / `ELM_DISTRIBUTION=play`): not with the site APK. Success keys are order ids / shop + reference, never the client token (migration 220).
 
+### Recent and favorite shops out of the directory (migration 237)
+
+- Recents and favorites live on the phone; the home screen asks `directory_visibility(ids)` at each load (`HomeScreen._checkVisibility`). Same conditions as `list_directory_businesses` (listed, not suspended, organization not blocked, an active product / service for that kind of visit): change both together.
+- Out of the directory → HIDDEN, not forgotten (`LocalStore.hiddenVisits`, key `kind:id`; it comes back if the shop does). Id missing from the answer = deleted → forgotten (`forgetBusinesses`). No answer (offline, migration missing) → nothing changes.
+
 ### Buyer app home for a livreur
 
 - A livreur-only account signed in on the phone gets « Mes livraisons » as the app HOME, not the directory: `PartnerSession.livreurOnly` (saved flag + saved session, read in `main()` before the first screen, updated by `_loadBusinesses`, cleared at sign-out) makes `HomeScreen` render `PartnerScreen` as the first route. `HomeScreen` stays the host of links, notification taps and update checks. A partner alert must not push a second `PartnerScreen` on top of it (`_livreurAlert`).

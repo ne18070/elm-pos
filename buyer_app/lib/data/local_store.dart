@@ -187,6 +187,7 @@ class LocalStore {
   static const _recentMax = 20;
   static const _favoritesKey = 'favorite_businesses';
   static const _favoritesMax = 100;
+  static const _hiddenVisitsKey = 'directory_hidden_visits';
   static const _trackedKey = 'tracked_requests';
   static const _trackedMax = 50;
   static const _dismissedKey = 'dismissed_trackings';
@@ -319,6 +320,31 @@ class LocalStore {
               : f,
       ]);
     }
+  }
+
+  // ── Boutiques sorties de l'annuaire (migration 237) ─────────────────────
+  // Récentes et favorites masquées tant qu'elles ne sont plus dans l'annuaire
+  // (retirées, suspendues, sans offre…) — pas oubliées : elles peuvent revenir.
+  // Gardé ici pour ne pas les réafficher au lancement, avant la vérification.
+
+  /// Clé d'une visite : une même boutique peut être récente en vitrine et en prestations
+  static String visitKey(String businessId, VisitKind kind) => '${kind.name}:$businessId';
+
+  Future<Set<String>> hiddenVisits() async {
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_hiddenVisitsKey) ?? const <String>[]).toSet();
+  }
+
+  Future<void> saveHiddenVisits(Set<String> keys) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_hiddenVisitsKey, keys.toList());
+  }
+
+  /// Établissements supprimés : retirés des récents et des favoris pour de bon
+  Future<void> forgetBusinesses(Set<String> businessIds) async {
+    if (businessIds.isEmpty) return;
+    await _saveRecents((await recentBoutiques()).where((r) => !businessIds.contains(r.id)).toList());
+    await _saveFavorites((await favorites()).where((f) => !businessIds.contains(f.id)).toList());
   }
 
   Future<List<RecentBoutique>> forgetBoutique(RecentBoutique visit) async {
