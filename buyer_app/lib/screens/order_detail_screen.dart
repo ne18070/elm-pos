@@ -71,8 +71,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       if (fresh.placedInApp) await widget.store.saveMyOrder(fresh);
       // Commande en ligne livrée / retirée : moment réussi pour la note de l'app,
       // après l'avis sur la boutique s'il reste à donner (_submitReview rappelle _refresh).
+      final ratingKey = AppRating.orderKey(token: token, id: detail.id);
+      if (fresh.isOnline && fresh.isOpen) unawaited(AppRating.noteOpen([ratingKey]));
       if (fresh.isOnline && fresh.stage == MyOrderStage.done && mounted) {
-        unawaited(AppRating.noteSuccess(context, AppRating.orderKey(detail.id), reviewPending: detail.canReview));
+        unawaited(AppRating.noteSuccess(context, ratingKey, reviewPending: detail.canReview));
       }
     } catch (_) {
       // Hors ligne : le dernier état connu reste affiché

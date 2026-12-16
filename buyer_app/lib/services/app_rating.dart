@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -30,6 +33,7 @@ class AppRating {
   static const _successesKey = 'app_rating_successes';
   static const _lastAskedKey = 'app_rating_last_asked';
   static const _pendingKey = 'app_rating_pending';
+  static const _openKey = 'app_rating_open';
 
   /// Réussites retenues (les plus récentes) : de quoi reconnaître celles déjà comptées
   static const _maxKept = 50;
@@ -42,6 +46,17 @@ class AppRating {
   static bool _askedThisLaunch = false;
   static Future<bool>? _storeInstall;
 
+  /// File des lectures-écritures des listes (réussites, en attente) : deux écrans
+  /// qui enregistrent en même temps (« Mon espace » + la commande ouverte par une
+  /// notification) écraseraient sinon l'un l'ajout de l'autre.
+  static Future<void> _queue = Future<void>.value();
+
+  static Future<T> _serialized<T>(Future<T> Function() action) {
+    final result = _queue.then((_) => action());
+    _queue = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
   /// Règle de décision, sans état : testable
   @visibleForTesting
   static bool shouldAsk({required int successes, required DateTime? lastAsked, required DateTime now}) {
@@ -49,12 +64,22 @@ class AppRating {
     return lastAsked == null || now.difference(lastAsked) >= cooldown;
   }
 
-  /// Clé d'une commande réussie : son id (UUID, pas secret). Jamais le jeton client,
-  /// qui ouvre le code de livraison (migration 220).
-  static String orderKey(String orderId) => 'order:$orderId';
+  /// Clé d'une commande : empreinte de son jeton client (le seul identifiant connu
+  /// dès la commande — create_boutique_order ne renvoie pas l'id), sinon son id
+  /// (achat d'une boutique liée, sans jeton). Jamais le jeton lui-même, qui ouvre
+  /// le code de livraison (migration 220).
+  static String? orderKey({String? token, String? id}) {
+    if (token != null && token.isNotEmpty) return 'order:${_fingerprint(token)}';
+    if (id != null && id.isNotEmpty) return 'order:id:$id';
+    return null;
+  }
 
-  /// Clé d'une demande réussie : boutique + numéro (le jeton de suivi reste secret)
-  static String serviceKey(String businessName, String reference) => 'service:$businessName|$reference';
+  /// Clé d'une demande : empreinte de son jeton de suivi (qui reste secret). Stable
+  /// même si la boutique change de nom, unique même si deux boutiques ont le même.
+  static String serviceKey(String trackingToken) => 'service:${_fingerprint(trackingToken)}';
+
+  /// SHA-256 tronqué : ne permet pas de retrouver le jeton
+  static String _fingerprint(String token) => sha256.convert(utf8.encode(token)).toString().substring(0, 32);
 
   /// Installée par un store où l'app peut être notée
   static Future<bool> isStoreInstall() => _storeInstall ??= _detectStoreInstall();
@@ -77,32 +102,53 @@ class AppRating {
     }
   }
 
+  /// Commandes / demandes vues EN COURS sur ce téléphone (passée ici, ou affichée
+  /// avant d'être terminée) : seule leur réussite est « vue ici ».
+  static Future<void> noteOpen(Iterable<String?> keys) {
+    final open = keys.whereType<String>().where((k) => k.isNotEmpty).toSet();
+    if (open.isEmpty) return Future.value();
+    return _serialized(() async {
+      final prefs = await SharedPreferences.getInstance();
+      final known = prefs.getStringList(_openKey) ?? const <String>[];
+      final added = open.difference(known.toSet());
+      if (added.isEmpty) return;
+      await prefs.setStringList(_openKey, _lastKept([...known, ...added]));
+    });
+  }
+
   /// Retient des réussites ; renvoie le nombre de NOUVELLES (jamais comptées).
   ///
-  /// Une nouvelle réussite reste « en attente » ([_pendingKey]) jusqu'à ce que
-  /// l'écran de la commande / demande puisse demander la note ([noteSuccess]) :
-  /// rouvrir une commande déjà traitée ne redemande jamais. Premier remplissage
-  /// (aucune réussite connue sur ce téléphone : installation, compte restauré sur
-  /// un nouveau téléphone) = point de départ, compté sans être en attente — ce ne
-  /// sont pas des réussites vues ici.
-  static Future<int> recordSuccesses(Iterable<String> keys) async {
-    final fresh = keys.where((k) => k.isNotEmpty).toSet();
-    if (fresh.isEmpty) return 0;
+  /// Une nouvelle réussite déjà vue en cours ici ([noteOpen]) reste « en attente »
+  /// ([_pendingKey]) jusqu'à ce que l'écran de la commande / demande puisse demander
+  /// la note ([noteSuccess]) : une seule chance, rouvrir une commande déjà traitée ne
+  /// redemande jamais. Les autres (historique restauré sur un nouveau téléphone,
+  /// achats des boutiques liées, suivi ouvert déjà terminé) comptent pour la
+  /// 2e réussite sans jamais déclencher la demande : ce ne sont pas des réussites
+  /// vues ici.
+  static Future<int> recordSuccesses(Iterable<String?> keys) {
+    final fresh = keys.whereType<String>().where((k) => k.isNotEmpty).toSet();
+    if (fresh.isEmpty) return Future.value(0);
+    return _serialized(() => _record(fresh));
+  }
+
+  static Future<int> _record(Set<String> fresh) async {
     final prefs = await SharedPreferences.getInstance();
-    final baseline = !prefs.containsKey(_successesKey);
     final known = prefs.getStringList(_successesKey) ?? const <String>[];
     final added = fresh.difference(known.toSet());
     if (added.isEmpty) return 0;
     await prefs.setStringList(_successesKey, _lastKept([...known, ...added]));
-    if (!baseline) {
+    final open = prefs.getStringList(_openKey) ?? const <String>[];
+    final seenHere = added.intersection(open.toSet());
+    if (seenHere.isNotEmpty) {
       final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
-      await prefs.setStringList(_pendingKey, _lastKept([...pending, ...added]));
+      await prefs.setStringList(_pendingKey, _lastKept([...pending, ...seenHere]));
+      await prefs.setStringList(_openKey, [...open.where((k) => !seenHere.contains(k))]);
     }
     return added.length;
   }
 
   /// Retient une réussite (sans demander)
-  static Future<int> recordSuccess(String key) => recordSuccesses([key]);
+  static Future<int> recordSuccess(String? key) => recordSuccesses([key]);
 
   static List<String> _lastKept(List<String> keys) =>
       keys.length > _maxKept ? keys.sublist(keys.length - _maxKept) : keys;
@@ -111,14 +157,20 @@ class AppRating {
   /// la boutique reste à donner → on attend son envoi (l'écran se recharge alors et
   /// rappelle ceci) pour ne pas lui superposer la fenêtre du store. Sinon, demande
   /// la note si cette réussite est en attente — une seule chance par réussite.
-  static Future<void> noteSuccess(BuildContext context, String key, {required bool reviewPending}) async {
+  static Future<void> noteSuccess(BuildContext context, String? key, {required bool reviewPending}) async {
+    if (key == null) return;
     await recordSuccess(key);
     if (reviewPending) return;
+    if (await _serialized(() => _takePending(key)) && context.mounted) await _maybeAsk(context);
+  }
+
+  /// Retire [key] des réussites en attente ; vrai si elle y était
+  static Future<bool> _takePending(String key) async {
     final prefs = await SharedPreferences.getInstance();
     final pending = prefs.getStringList(_pendingKey) ?? const <String>[];
-    if (!pending.contains(key)) return;
+    if (!pending.contains(key)) return false;
     await prefs.setStringList(_pendingKey, [...pending.where((k) => k != key)]);
-    if (context.mounted) await _maybeAsk(context);
+    return true;
   }
 
   /// Demande la note si c'est le moment. [context] : l'écran du moment réussi —

@@ -51,6 +51,8 @@ dependencies:
   flutter_contacts: ^2.6.4
   # Note de l'app sur Google Play / l'App Store (lib/services/app_rating.dart)
   in_app_review: ^2.0.12
+  # Empreinte des jetons dans les clés de note de l'app (jamais le jeton lui-même)
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:

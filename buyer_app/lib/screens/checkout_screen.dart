@@ -13,6 +13,7 @@ import '../models/delivery_point.dart';
 import '../models/delivery_pricing.dart';
 import '../models/my_order.dart';
 import '../partner/partner_session.dart';
+import '../services/app_rating.dart';
 import '../services/crash_reporting.dart';
 import '../services/location_service.dart';
 import '../services/push_service.dart';
@@ -421,6 +422,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           placedInApp: true,
         ),
       );
+      // Passée sur ce téléphone : sa livraison sera une réussite « vue ici » (AppRating)
+      await AppRating.noteOpen([AppRating.orderKey(token: token)]);
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'Commande non enregistrée sur le téléphone');
     }

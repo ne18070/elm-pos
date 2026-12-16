@@ -69,11 +69,15 @@ class _TrackingScreenState extends State<TrackingScreen> {
           _data = data;
           _fromAccount = entry.fromAccount;
         });
-        // Prestation terminée : moment réussi pour la note de l'app ; si l'avis sur
-        // la boutique reste à donner, après son envoi (ce _load-ci revient alors).
+        // Note de l'app : prestation vue en cours ici, puis terminée = moment réussi ;
+        // si l'avis sur la boutique reste à donner, après son envoi (ce _load-ci
+        // revient alors).
+        final ratingKey = AppRating.serviceKey(widget.token);
+        if (data.isService && (data.status == ServiceStatus.attente || data.status == ServiceStatus.enCours)) {
+          unawaited(AppRating.noteOpen([ratingKey]));
+        }
         if (data.isService && (data.status == ServiceStatus.termine || data.status == ServiceStatus.paye)) {
-          final key = AppRating.serviceKey(data.business.name, data.reference);
-          unawaited(AppRating.noteSuccess(context, key, reviewPending: data.canRate));
+          unawaited(AppRating.noteSuccess(context, ratingKey, reviewPending: data.canRate));
         }
       }
       // Ordre créé au comptoir, lien reçu de la boutique : client au numéro

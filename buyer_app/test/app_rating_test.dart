@@ -46,16 +46,34 @@ void main() {
     Future<List<String>> pending() async =>
         (await SharedPreferences.getInstance()).getStringList('app_rating_pending') ?? const [];
 
-    test('premier remplissage = point de départ, rien en attente', () async {
+    test('seule une réussite vue en cours ici est en attente', () async {
+      // Historique restauré / achats des boutiques liées : jamais vus en cours ici
       await AppRating.recordSuccesses(['order:a', 'order:b', 'order:c']);
       expect(await pending(), isEmpty);
+      // Commande passée sur ce téléphone, puis livrée
+      await AppRating.noteOpen(['order:d', null]);
       await AppRating.recordSuccess('order:d');
       expect(await pending(), ['order:d']);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('app_rating_open'), isEmpty);
+    });
+
+    test('enregistrements simultanés : aucun ajout perdu', () async {
+      await AppRating.recordSuccess('order:old');
+      await AppRating.noteOpen(['order:a', 'order:b', 'order:c']);
+      await Future.wait([
+        AppRating.recordSuccesses(['order:a', 'order:b']),
+        AppRating.recordSuccess('order:c'),
+      ]);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('app_rating_successes'), containsAll(['order:old', 'order:a', 'order:b', 'order:c']));
+      expect(await pending(), containsAll(['order:a', 'order:b', 'order:c']));
     });
 
     testWidgets('avis à donner : reste en attente ; ensuite une seule chance', (tester) async {
       await tester.runAsync(() async {
         await AppRating.recordSuccess('order:old');
+        await AppRating.noteOpen(['order:new']);
         await tester.pumpWidget(const SizedBox());
         final context = tester.element(find.byType(SizedBox));
 
@@ -73,8 +91,19 @@ void main() {
     });
   });
 
-  test('les clés ne contiennent jamais le jeton client', () {
-    expect(AppRating.orderKey('6f1c…'), 'order:6f1c…');
-    expect(AppRating.serviceKey('Atelier Diop', 'Demande n° 42'), 'service:Atelier Diop|Demande n° 42');
+  test('les clés ne contiennent jamais le jeton', () {
+    const token = 'b3f1c0de-secret-token';
+    final order = AppRating.orderKey(token: token, id: 'order-id')!;
+    final service = AppRating.serviceKey(token);
+    expect(order, isNot(contains(token)));
+    expect(service, isNot(contains(token)));
+    // Même clé quel que soit l'écran (le jeton prime sur l'id)
+    expect(AppRating.orderKey(token: token), order);
+    expect(AppRating.serviceKey(token), service);
+    expect(order, startsWith('order:'));
+    expect(service, startsWith('service:'));
+    // Sans jeton (achat d'une boutique liée) : l'id ; sans rien : pas de clé
+    expect(AppRating.orderKey(id: 'order-id'), 'order:id:order-id');
+    expect(AppRating.orderKey(), isNull);
   });
 }
