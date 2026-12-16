@@ -273,6 +273,11 @@ export default function ConfirmationPage() {
           <p className="text-sm text-content-muted">
             {order.notes?.includes('lien_paiement')
               ? 'Vous recevrez un lien de paiement sécurisé sur votre numéro WhatsApp très prochainement.'
+              : isDelivery && order.delivery_fee_pending
+              // Frais à fixer par la boutique : le total va changer
+              ? order.notes?.includes('mobile_money')
+                ? 'Vous réglerez par Mobile Money (Wave, Orange Money…) à la livraison. La boutique vous communiquera le montant exact avec les frais de livraison.'
+                : 'Vous réglerez en espèces à la livraison. La boutique vous communiquera le montant exact avec les frais de livraison.'
               : order.notes?.includes('mobile_money')
               ? isDelivery
                 ? 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler à la livraison.'
