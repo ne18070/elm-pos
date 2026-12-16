@@ -335,7 +335,7 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
                               _InfoLine(
                                 icon: Icons.local_shipping_outlined,
                                 text: profile.deliveryPricing.label(_business.currency),
-                                missing: 'Frais de livraison pas indiqués',
+                                missing: 'Pas de livraison : indiquez vos frais pour la proposer',
                               ),
                           ],
                         ),
@@ -597,6 +597,15 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
     return null;
   }
 
+  /// Distances ou « gratuite dès » sans frais : la livraison ne serait pas proposée (244)
+  String? _requireFeeForDelivery(String? value) {
+    if ((value ?? '').trim().isNotEmpty) return null;
+    if (_zones.zones.isNotEmpty || _freeFrom.text.trim().isNotEmpty) {
+      return 'Indiquez vos frais (0 = gratuite) : sans eux, la livraison n’est pas proposée.';
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -751,19 +760,20 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
-                    labelText: _byDistance ? 'Plus loin, ou sans position (optionnel)' : 'Frais de livraison (optionnel)',
+                    labelText: _byDistance ? 'Plus loin, ou sans position' : 'Frais de livraison',
                     hintText: 'Ex : 1500',
                     suffixText: currencyLabel(widget.business.currency),
                     helperText: _byDistance
                         ? 'Appliqué au-delà de vos distances et aux clients qui ne donnent pas leur position. '
-                            'Vide = « à voir avec la boutique ».'
-                        : 'Ajoutés au total des commandes à livrer. 0 = livraison gratuite. '
-                            'Vide = « à voir avec la boutique ».',
+                            'Obligatoire pour proposer la livraison.'
+                        : 'Ajoutés au total des commandes à livrer : le client voit le total exact. '
+                            '0 = livraison gratuite. Vide = pas de livraison, retrait en boutique seulement.',
                     helperMaxLines: 4,
                     errorMaxLines: 4,
                   ),
                   validator: (v) =>
                       _validateAmount(v) ??
+                      _requireFeeForDelivery(v) ??
                       (_byDistance ? _zones.validateFallback(parseAmount(v ?? ''), widget.business.currency) : null),
                 ),
               ),

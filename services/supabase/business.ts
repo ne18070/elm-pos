@@ -312,7 +312,7 @@ export async function setBusinessDescription(businessId: string, description: st
 }
 
 export interface DeliveryFeeSettings {
-  /** null = pas réglé (« à voir avec la boutique »), 0 = livraison gratuite */
+  /** null = pas de livraison, retrait seulement (migration 244), 0 = livraison gratuite */
   delivery_fee: number | null;
   /** Livraison gratuite à partir de ce sous-total */
   delivery_free_from: number | null;

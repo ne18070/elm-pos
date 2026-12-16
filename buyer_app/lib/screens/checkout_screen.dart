@@ -79,6 +79,16 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// Relue si la boutique a changé ses frais de livraison pendant la commande
   late BoutiqueInfo _info = widget.info;
 
+  /// Livraison proposée seulement si la boutique a indiqué ses frais (migration 244) :
+  /// le client voit le total exact avant de commander, sans appel à la boutique
+  bool get _canDeliver => _info.deliveryPricing.offersDelivery;
+
+  /// Boutique relue : sans frais de livraison, la commande repasse en retrait
+  void _setInfo(BoutiqueInfo info) {
+    _info = info;
+    if (!_canDeliver) _delivery = DeliveryType.pickup;
+  }
+
   /// Frais ajoutés au total ; null = retrait, ou frais non indiqués par la boutique
   double? get _deliveryFee => _delivery == DeliveryType.delivery && !_withOwnLivreur
       ? _info.deliveryPricing.feeFor(widget.cart.total, _point)
@@ -366,11 +376,20 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         final before = widget.cart.total;
         try {
           final fresh = await widget.repository.refreshBoutique(_info.id);
-          if (fresh != null && mounted) setState(() => _info = fresh);
+          if (fresh != null && mounted) setState(() => _setInfo(fresh));
           widget.cart.refresh(await widget.repository.products(_info.id));
           if (widget.cart.total != before) {
             message = 'Des prix ont changé dans la boutique. Vérifiez le nouveau total avant de commander.';
           }
+        } catch (_) {
+          // Réseau : relu au prochain essai
+        }
+      }
+      if (e.message.startsWith('LIVRAISON_INDISPONIBLE')) {
+        // La boutique a retiré ses frais entre-temps : retrait seulement
+        try {
+          final fresh = await widget.repository.refreshBoutique(_info.id);
+          if (fresh != null && mounted) setState(() => _setInfo(fresh));
         } catch (_) {
           // Réseau : relu au prochain essai
         }
@@ -558,26 +577,34 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 ),
                 const SizedBox(height: 24),
                 const SectionTitle('Réception'),
-                SegmentedButton<DeliveryType>(
-                  segments: const [
-                    ButtonSegment(
-                      value: DeliveryType.pickup,
-                      icon: Icon(Icons.storefront_outlined),
-                      label: Text('En boutique'),
-                    ),
-                    ButtonSegment(
-                      value: DeliveryType.delivery,
-                      icon: Icon(Icons.local_shipping_outlined),
-                      label: Text('Livraison'),
-                    ),
-                  ],
-                  selected: {_delivery},
-                  onSelectionChanged: (s) => setState(() {
-                    _delivery = s.first;
-                    // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
-                    if (_withOwnLivreur && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
-                  }),
-                ),
+                if (!_canDeliver)
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.storefront_outlined),
+                    title: Text('Retrait en boutique'),
+                    subtitle: Text('Cette boutique ne propose pas la livraison pour le moment.'),
+                  )
+                else
+                  SegmentedButton<DeliveryType>(
+                    segments: const [
+                      ButtonSegment(
+                        value: DeliveryType.pickup,
+                        icon: Icon(Icons.storefront_outlined),
+                        label: Text('En boutique'),
+                      ),
+                      ButtonSegment(
+                        value: DeliveryType.delivery,
+                        icon: Icon(Icons.local_shipping_outlined),
+                        label: Text('Livraison'),
+                      ),
+                    ],
+                    selected: {_delivery},
+                    onSelectionChanged: (s) => setState(() {
+                      _delivery = s.first;
+                      // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
+                      if (_withOwnLivreur && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
+                    }),
+                  ),
                 if (_delivery == DeliveryType.delivery) ...[
                   if (!_withOwnLivreur) ...[
                     const SizedBox(height: 12),
@@ -658,9 +685,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                       hintText: 'Ex : Rue 10, Médina — près de la pharmacie',
                       helperText: _lookingUpAddress ? 'Recherche de l’adresse du point…' : null,
                     ),
-                    validator: (v) => (v ?? '').trim().isEmpty
-                        ? 'Indiquez l’adresse où livrer la commande.'
-                        : null,
+                    validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez l’adresse où livrer la commande.' : null,
                   ),
                   const SizedBox(height: 12),
                   _LocationField(
@@ -680,13 +705,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                 const SectionTitle('Paiement'),
                 for (final option in _paymentOptions(_delivery))
                   if (!(_withOwnLivreur && option.method == PaymentMethod.cash))
-                  _ChoiceTile(
-                    selected: _payment == option.method,
-                    icon: option.icon,
-                    title: option.title,
-                    subtitle: option.subtitle,
-                    onTap: () => setState(() => _payment = option.method),
-                  ),
+                    _ChoiceTile(
+                      selected: _payment == option.method,
+                      icon: option.icon,
+                      title: option.title,
+                      subtitle: option.subtitle,
+                      onTap: () => setState(() => _payment = option.method),
+                    ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _notes,
@@ -765,7 +790,15 @@ String orderErrorMessage(String raw) {
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
   // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
-  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:', 'PROPRE_BOUTIQUE:', 'PRIX_MODIFIES:']) {
+  for (final code in const [
+    'FRAIS_LIVRAISON_MODIFIES:',
+    'CODE_LIVREUR_INCONNU:',
+    'NUMERO_LIVREUR_INVALIDE:',
+    'PAIEMENT_AVANT_LIVREUR_CLIENT:',
+    'PROPRE_BOUTIQUE:',
+    'PRIX_MODIFIES:',
+    'LIVRAISON_INDISPONIBLE:'
+  ]) {
     if (raw.startsWith(code)) return raw.substring(code.length).trim();
   }
   if (raw.startsWith('QUANTITE_INVALIDE')) {

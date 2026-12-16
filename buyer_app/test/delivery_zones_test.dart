@@ -47,8 +47,10 @@ void main() {
   });
 
   test('ligne de la vitrine', () {
-    expect(_plain(_shop().deliveryPricing.label('XOF')!), 'Livraison : dès 1 000 FCFA selon la distance');
-    expect(_plain(_shop(freeFrom: 20000).deliveryPricing.label('XOF')!),
+    // Sans frais indiqués : pas de livraison (migration 244)
+    expect(_shop().deliveryPricing.label('XOF'), isNull);
+    expect(_plain(_shop(fee: 3000).deliveryPricing.label('XOF')!), 'Livraison : dès 1 000 FCFA selon la distance');
+    expect(_plain(_shop(fee: 3000, freeFrom: 20000).deliveryPricing.label('XOF')!),
         'Livraison : dès 1 000 FCFA selon la distance, gratuite dès 20 000 FCFA jusqu’à 8 km');
     expect(_plain(_shop(fee: 1500, located: false).deliveryPricing.label('XOF')!), 'Livraison : 1 500 FCFA');
   });

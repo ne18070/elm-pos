@@ -55,8 +55,16 @@ export function deliveryZoneFor(info: DeliveryPricing, to: DeliveryLocation | nu
 }
 
 /**
+ * La boutique livre : frais indiqués (0 = gratuite). Sans frais, retrait seulement —
+ * create_boutique_order refuse la livraison (LIVRAISON_INDISPONIBLE, migration 244).
+ */
+export function offersDelivery(info: DeliveryPricing): boolean {
+  return info.delivery_fee != null;
+}
+
+/**
  * Frais de livraison pour ce panier, même règle que `_boutique_delivery_fee`
- * (migrations 212 et 216). null = à voir avec la boutique.
+ * (migrations 212 et 216). null = position nécessaire, ou boutique sans livraison.
  */
 export function boutiqueDeliveryFee(
   info: DeliveryPricing, subtotal: number, to: DeliveryLocation | null = null,

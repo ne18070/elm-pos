@@ -160,7 +160,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 ### Delivery fees of online orders (migration 212)
 
-- Shop settings: `businesses.delivery_fee` (NULL = not set, « à voir avec la boutique »; 0 = free) and `delivery_free_from` (free from this subtotal), edited in the app (« Ma boutique ») and on the web (Settings). `orders.delivery_fee` is INCLUDED in `orders.total` (`subtotal - discount + tax + delivery_fee`): anything that recomputes or breaks down an order total must handle it (receipts, `update_pending_order`, accounting → account 706).
+- Shop settings: `businesses.delivery_fee` (NULL = the shop does NOT deliver, pickup only — migration 244; 0 = free) and `delivery_free_from` (free from this subtotal), edited in the app (« Ma boutique ») and on the web (Settings). `orders.delivery_fee` is INCLUDED in `orders.total` (`subtotal - discount + tax + delivery_fee`): anything that recomputes or breaks down an order total must handle it (receipts, `update_pending_order`, accounting → account 706).
 - Same rule in three places: `_boutique_delivery_fee` (SQL), `DeliveryPricing.feeFor` (app), `boutiqueDeliveryFee` (web). The client sends the fee it DISPLAYED; the server recomputes and refuses a mismatch (`FRAIS_LIVRAISON_MODIFIES`). No `delivery_fee` in the payload (old app versions) = no fee charged.
 - Item prices: same principle (migration 241). The client sends the item total it DISPLAYED (`order_data.expected_subtotal`); prices always come from the catalogue and a mismatch is refused (`PRIX_MODIFIES`, hint `prices_changed`), the client reloads its cart. No `expected_subtotal` (old versions) = not checked.
 
@@ -187,6 +187,8 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Same rule in three places, same rounding (meters, point at 6 decimals): `_boutique_delivery_fee(id, subtotal, point)` (SQL), `DeliveryPricing` (app), `boutiqueDeliveryFee` (web). Clients that know zones send `delivery_fee_by_distance: true`; without it the server checks the flat fee, otherwise every order from an old app version would be refused.
 
 ### Delivery fee set by the shop (migration 217)
+
+- No delivery without a fee (migration 244): the client must see the exact total before ordering, with no call to the shop. A shop without `delivery_fee` gets no « Livraison » choice (app `DeliveryPricing.offersDelivery`, web `offersDelivery`; shop page « Retrait en boutique uniquement ») and `create_boutique_order` refuses a delivery (`LIVRAISON_INDISPONIBLE`, hint `delivery_unavailable`) — except with the client's own livreur (232/233). The settings (app « Ma boutique », web Settings) refuse distances or « gratuite dès » without a fee. « À fixer » orders below now only come from old app versions that send no fee.
 
 - `orders.delivery_fee_open` = no fee was announced to the client when ordering (« à voir avec la boutique », or an old app version); « à fixer » while `delivery_fee_set_at` is NULL. The shop sets it with `set_order_delivery_fee` (app `DeliveryFeeDialog`, web `OrderDeliveryFee`): online delivery orders, unpaid, not delivered, never by a livreur. A fee the client DID see when ordering can only go down.
 - The client is told by push (`trg_orders_client_notify_fee` → `/order-notify` `event: 'delivery_fee'`, one per change); `client_notified: false` → the shop is offered a WhatsApp message.

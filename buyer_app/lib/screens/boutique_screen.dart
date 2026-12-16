@@ -860,7 +860,7 @@ class _ShopHeader extends StatelessWidget {
             details: [
               if ((info.address ?? '').isNotEmpty) info.address!,
               productCount == 1 ? '1 produit' : '$productCount produits',
-              if (info.deliveryPricing.label(info.currency) case final label?) label,
+              info.deliveryPricing.label(info.currency) ?? 'Retrait en boutique uniquement',
             ],
           ),
           if (hasPhone || info.location != null) ...[

@@ -221,6 +221,10 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     const freeFrom = fees?.freeFrom.trim() ? Number(fees.freeFrom) : null;
     if (fee !== null && !(fee >= 0)) { notifError('Frais de livraison invalides'); return; }
     if (freeFrom !== null && !(freeFrom > 0)) { notifError('Montant de la livraison gratuite invalide : indiquez un montant ou laissez vide'); return; }
+    // Sans frais, la livraison n'est pas proposée (migration 244) : distances ou « gratuite dès » seuls n'ont pas de sens
+    if (fee === null && (freeFrom !== null || (zones ?? []).some((z) => z.km.trim() || z.fee.trim()))) {
+      notifError('Indiquez vos frais de livraison (0 = gratuite) : sans eux, la livraison n\u2019est pas proposée à vos clients.'); return;
+    }
     
     const parsedZones = byDistance ? parseDeliveryZones(zones ?? [], fee) : { zones: [] };
     if ('error' in parsedZones) { notifError(parsedZones.error); return; }
@@ -546,8 +550,8 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
           </div>
           <p className="mt-1 text-xs text-content-muted">
             {byDistance
-              ? 'Appliqués au-delà de vos distances et aux clients qui ne donnent pas leur position ; vide = « à voir avec la boutique ». La livraison gratuite ne vaut que dans vos distances.'
-              : 'Ajoutés au total des commandes en ligne à livrer. 0 = livraison gratuite ; vide = « à voir avec la boutique ».'}
+              ? 'Appliqués au-delà de vos distances et aux clients qui ne donnent pas leur position ; obligatoires pour proposer la livraison. La livraison gratuite ne vaut que dans vos distances.'
+              : 'Ajoutés au total des commandes en ligne à livrer : le client voit le total exact. 0 = livraison gratuite ; vide = pas de livraison, retrait en boutique seulement.'}
           </p>
         </div>
       )}

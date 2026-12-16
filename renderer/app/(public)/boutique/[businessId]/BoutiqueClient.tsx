@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import {
   getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, boutiqueDeliveryFee,
-  deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, type DeliveryLocation,
+  deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, offersDelivery, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
 import { shopDirectionsUrl } from '@/lib/shop-location';
@@ -420,6 +420,11 @@ export default function BoutiquePage() {
     })();
   }, [businessId]);
 
+  // Boutique sans frais de livraison (relue après une erreur) : retrait seulement (244)
+  useEffect(() => {
+    if (info && !offersDelivery(info)) setDeliveryType('pickup');
+  }, [info]);
+
   // Une seule fois, catalogue chargé : produit masqué ou supprimé → simple message
   const [linkHandled, setLinkHandled] = useState(false);
   useEffect(() => {
@@ -479,6 +484,9 @@ export default function BoutiquePage() {
   const livreurPhoneOk = livreurPhone.replace(/\D/g, '').length >= 9;
   const livreurCodeOk = normalizeLivreurCode(livreurCode) != null;
   const livreurReady = invitesLivreur ? livreurPhoneOk && livreurName.trim() !== '' : livreurCodeOk;
+  // Livraison seulement si la boutique a indiqué ses frais (migration 244) : total exact
+  // avant de commander, sans appel à la boutique
+  const canDeliver = !!info && offersDelivery(info);
   const deliveryFee = info && deliveryType === 'delivery' && !withOwnLivreur ? boutiqueDeliveryFee(info, cartTotal, location) : null;
   // Frais selon la distance (migration 216) : la position de livraison les détermine
   const byDistance  = !!info && deliveryType === 'delivery' && hasDeliveryZones(info);
@@ -568,6 +576,11 @@ export default function BoutiquePage() {
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
       let message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
+      if (message.startsWith('LIVRAISON_INDISPONIBLE')) {
+        // Frais retirés entre-temps : la boutique relue repasse la commande en retrait
+        const fresh = await getBoutiqueInfo(info.id).catch(() => null);
+        if (fresh) setInfo(fresh);
+      }
       if (message.startsWith('FRAIS_LIVRAISON_MODIFIES') || message.startsWith('PRIX_MODIFIES')) {
         // Nouveau total affiché : le client le revoit avant de confirmer. Les prix aussi sont
         // relus : les frais dépendent du sous-total (livraison gratuite dès un montant).
@@ -585,7 +598,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE|PRIX_MODIFIES):\s*/, ''));
+      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE|PRIX_MODIFIES|LIVRAISON_INDISPONIBLE):\s*/, ''));
     } finally {
       setSubmitting(false);
     }
@@ -1137,6 +1150,16 @@ export default function BoutiquePage() {
 
               <section className="space-y-3">
                 <h3 className="font-semibold text-content-muted text-xs uppercase tracking-wider">Récupération</h3>
+                {!canDeliver && (
+                  <div className="flex items-start gap-3 p-4 rounded-xl border-2 border-brand-500 bg-brand-500/10">
+                    <Store className="w-6 h-6 text-brand-500 shrink-0" />
+                    <div>
+                      <p className="text-sm font-semibold text-content-primary">Retrait en boutique</p>
+                      <p className="text-xs text-content-secondary">Cette boutique ne propose pas la livraison pour le moment.</p>
+                    </div>
+                  </div>
+                )}
+                {canDeliver && (
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { value: 'pickup',   icon: Store, label: 'En boutique' },
@@ -1159,6 +1182,7 @@ export default function BoutiquePage() {
                     </button>
                   ))}
                 </div>
+                )}
                 {deliveryType === 'delivery' && (
                   <div>
                     <label className="block text-xs font-medium text-content-muted mb-1.5 flex items-center gap-1">

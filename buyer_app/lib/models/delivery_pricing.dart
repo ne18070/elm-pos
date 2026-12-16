@@ -42,7 +42,7 @@ class DeliveryPricing {
   const DeliveryPricing({this.fee, this.freeFrom, this.zones = const [], this.shop});
 
   /// Montant unique ; avec des distances, tarif « plus loin, ou sans position ».
-  /// null = à voir avec la boutique, 0 = gratuit
+  /// null = pas de livraison (migration 244), 0 = gratuit
   final double? fee;
   final double? freeFrom;
   final List<DeliveryZone> zones;
@@ -71,8 +71,12 @@ class DeliveryPricing {
     return freeFrom != null && subtotal >= freeFrom! ? 0 : (zone?.fee ?? fee);
   }
 
-  /// Ligne de la vitrine ; null si rien n'est réglé
+  /// La boutique livre : frais indiqués (migration 244), sinon retrait seulement
+  bool get offersDelivery => fee != null;
+
+  /// Ligne de la vitrine ; null si la boutique ne livre pas (frais non indiqués)
   String? label(String currency) {
+    if (!offersDelivery) return null;
     if (!byDistance) return deliveryFeeLabel(fee, freeFrom, currency);
     final cheapest = zones.map((z) => z.fee).reduce(math.min);
     return [
