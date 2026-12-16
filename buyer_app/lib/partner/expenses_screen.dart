@@ -89,10 +89,13 @@ class ExpenseList {
 
 /// Suivi des dépenses (loyer, salaires, transport…) : total, répartition, liste, ajout
 class ExpensesScreen extends StatefulWidget {
-  const ExpensesScreen({super.key, required this.repository, required this.business});
+  const ExpensesScreen({super.key, required this.repository, required this.business, required this.access});
 
   final PartnerRepository repository;
   final PartnerBusiness business;
+
+  /// Droits de ce compte sur [business] (bouton « Nouvelle dépense »)
+  final GestionAccess access;
 
   @override
   State<ExpensesScreen> createState() => _ExpensesScreenState();
@@ -106,7 +109,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String? _error;
   int _request = 0;
 
-  PartnerMenuAccessExpenses get _access => PartnerMenuAccessExpenses(widget.business);
+  GestionAccess get _access => widget.access;
 
   @override
   void initState() {
@@ -187,7 +190,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Dépenses')),
-      floatingActionButton: _access.canRecord
+      floatingActionButton: _access.recordExpense
           ? FloatingActionButton.extended(
               onPressed: _add,
               icon: const Icon(Icons.add),
@@ -250,7 +253,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               if (data.items.isEmpty)
                 PartnerEmptyState(
                   icon: Icons.receipt_long_outlined,
-                  message: _access.canRecord
+                  message: _access.recordExpense
                       ? 'Aucune dépense sur cette période.\nNotez ici le loyer, les salaires, le transport… '
                           'pour savoir ce qu’il vous reste vraiment.'
                       : 'Aucune dépense sur cette période.',
@@ -287,22 +290,54 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
 /// Qui voit et enregistre les dépenses dans le menu — le serveur décide (droits
 /// personnalisés compris) ; ceci évite de montrer ce qui serait refusé
-class PartnerMenuAccessExpenses {
-  const PartnerMenuAccessExpenses(this.business);
+/// Droits « Gestion » d'un établissement : ceux que le serveur vérifie
+/// (my_gestion_access, migration 239 — droits accordés ou retirés compris).
+/// [GestionAccess.fromRole] : la règle par défaut des rôles, seulement quand le
+/// serveur n'a pas répondu (hors ligne, migration absente).
+class GestionAccess {
+  const GestionAccess({
+    required this.dashboard,
+    required this.viewExpenses,
+    required this.recordExpense,
+    required this.deleteExpense,
+  });
 
-  final PartnerBusiness business;
+  factory GestionAccess.fromJson(Map<String, dynamic> json) => GestionAccess(
+        dashboard: json['dashboard'] == true,
+        viewExpenses: json['view_expenses'] == true,
+        recordExpense: json['record_expense'] == true,
+        deleteExpense: json['delete_expense'] == true,
+      );
 
-  bool get _manager => const {'owner', 'admin', 'manager'}.contains(business.role);
-  bool _has(String f) => business.features.contains(f) || business.types.contains(f);
+  /// Rôles par défaut de renderer/lib/permissions.ts, sans les droits personnalisés
+  factory GestionAccess.fromRole(PartnerBusiness business) {
+    final role = business.role;
+    final manager = const {'owner', 'admin', 'manager'}.contains(role);
+    bool has(String f) => business.features.contains(f) || business.types.contains(f);
+    return GestionAccess(
+      dashboard: manager,
+      viewExpenses: manager && (has('expenses') || has('comptabilite')),
+      recordExpense: manager && has('expenses'),
+      deleteExpense: const {'owner', 'admin'}.contains(role) && has('expenses'),
+    );
+  }
+
+  static const none = GestionAccess(dashboard: false, viewExpenses: false, recordExpense: false, deleteExpense: false);
 
   /// Tableau de bord (view_analytics)
-  bool get canSeeDashboard => _manager;
+  final bool dashboard;
 
   /// Suivi des dépenses (view_depenses : module Dépenses ou Comptabilité)
-  bool get canSeeExpenses => _manager && (_has('expenses') || _has('comptabilite'));
+  final bool viewExpenses;
 
   /// Nouvelle dépense (manage_expenses : module Dépenses)
-  bool get canRecord => _manager && _has('expenses');
+  final bool recordExpense;
+
+  /// Suppression (delete_expense) — la liste la confirme aussi (list_expenses.can_delete)
+  final bool deleteExpense;
+
+  /// Au moins une entrée du menu Gestion
+  bool get any => dashboard || viewExpenses;
 }
 
 // ─── Formulaire ───────────────────────────────────────────────────────────────

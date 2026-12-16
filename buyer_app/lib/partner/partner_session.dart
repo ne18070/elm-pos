@@ -16,6 +16,16 @@ import 'business_header_client.dart';
 /// est réservée au rôle `anon` : si l'acheteur partageait le client du partenaire
 /// connecté, il ne verrait plus que les produits de sa propre boutique. La vitrine
 /// reste donc anonyme ; seul ce client porte le jeton du partenaire.
+/// Une boutique ne commande pas chez elle-même (même texte que le serveur, migration 240)
+const ownShopMessage = 'Vous faites partie de l’équipe de cette boutique : vous ne pouvez pas y commander '
+    'comme client. Pour une vente, utilisez la caisse.';
+
+/// Message du serveur sans son code PROPRE_BOUTIQUE (migration 240)
+String withoutOwnShopCode(String raw) {
+  const code = 'PROPRE_BOUTIQUE:';
+  return raw.startsWith(code) ? raw.substring(code.length).trim() : raw;
+}
+
 class PartnerSession extends ChangeNotifier {
   PartnerSession._(this.client);
 
@@ -70,6 +80,22 @@ class PartnerSession extends ChangeNotifier {
   static String? livreurRefusal;
 
   static const _livreurOnlyKey = 'partner_livreur_only';
+  static const _teamBusinessesKey = 'partner_team_businesses';
+
+  /// Boutiques dont le compte connecté fait partie de l'équipe (tout rôle sauf
+  /// livreur), relues à chaque ouverture de l'espace partenaire. Une boutique ne
+  /// commande pas chez elle-même ; un livreur, si (il est aussi un client).
+  static Future<void> setTeamBusinesses(Iterable<String> ids) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_teamBusinessesKey, ids.toList());
+  }
+
+  /// Le compte partenaire de ce téléphone fait-il partie de l'équipe de [businessId] ?
+  static Future<bool> isTeamMemberOf(String businessId) async {
+    if (!await hasSavedSession()) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return (prefs.getStringList(_teamBusinessesKey) ?? const []).contains(businessId);
+  }
 
   /// Compte seulement livreur connecté sur ce téléphone : l'app s'ouvre sur « Mes
   /// livraisons » à la place de l'annuaire (HomeScreen). Lu au démarrage, avant le premier écran.
@@ -97,6 +123,7 @@ class PartnerSession extends ChangeNotifier {
   static Future<void> _forget(SharedPreferences prefs) async {
     await prefs.remove(_storageKey);
     await prefs.remove(_livreurOnlyKey);
+    await prefs.remove(_teamBusinessesKey);
     livreurOnly.value = false;
     livreurBrowsing.value = false;
   }

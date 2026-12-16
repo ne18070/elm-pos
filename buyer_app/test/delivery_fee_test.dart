@@ -1,5 +1,6 @@
 import 'package:elm_boutique/models/boutique.dart';
 import 'package:elm_boutique/partner/partner_models.dart';
+import 'package:elm_boutique/partner/partner_session.dart';
 import 'package:elm_boutique/screens/checkout_screen.dart';
 import 'package:elm_boutique/utils/format.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +44,12 @@ void main() {
 
   test('frais changés pendant la commande : message sans code technique', () {
     expect(orderErrorMessage('FRAIS_LIVRAISON_MODIFIES: Les frais ont changé.'), 'Les frais ont changé.');
+  });
+
+  test('propre boutique : message du serveur sans son code (migration 240)', () {
+    expect(orderErrorMessage('PROPRE_BOUTIQUE: Ce numéro est celui de la boutique.'), 'Ce numéro est celui de la boutique.');
+    expect(withoutOwnShopCode('PROPRE_BOUTIQUE: Ce numéro est celui de la boutique.'), 'Ce numéro est celui de la boutique.');
+    expect(withoutOwnShopCode('Autre erreur'), 'Autre erreur');
   });
 
   test('commandes : frais lus, 0 avant la migration', () {

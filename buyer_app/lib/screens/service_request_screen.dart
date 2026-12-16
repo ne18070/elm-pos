@@ -9,6 +9,7 @@ import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
+import '../partner/partner_session.dart';
 import '../services/push_service.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
@@ -80,6 +81,11 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    // Une boutique ne fait pas de demande chez elle-même (un livreur, si)
+    if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
+      if (mounted) setState(() => _submitError = ownShopMessage);
+      return;
+    }
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -127,7 +133,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       });
       widget.cart.clear();
     } on PostgrestException catch (e) {
-      if (mounted) setState(() => _submitError = e.message);
+      if (mounted) setState(() => _submitError = withoutOwnShopCode(e.message));
     } catch (_) {
       if (mounted) {
         setState(() => _submitError = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.');

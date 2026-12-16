@@ -10,6 +10,7 @@ import '../data/local_store.dart';
 import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
+import '../partner/partner_session.dart';
 import '../services/push_service.dart';
 import '../widgets/common.dart';
 import '../utils/format.dart';
@@ -100,6 +101,11 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    // Une boutique ne prend pas rendez-vous chez elle-même (un livreur, si)
+    if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
+      if (mounted) setState(() => _error = ownShopMessage);
+      return;
+    }
     setState(() {
       _sending = true;
       _error = null;
@@ -142,7 +148,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
         ),
       );
     } on PostgrestException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = withoutOwnShopCode(e.message));
     } catch (_) {
       if (mounted) setState(() => _error = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion.');
     } finally {

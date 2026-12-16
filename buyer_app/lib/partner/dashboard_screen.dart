@@ -141,10 +141,13 @@ class PartnerDashboard {
 
 /// Tableau de bord de la boutique : ventes, reste à encaisser, dépenses, meilleures ventes
 class DashboardScreen extends StatefulWidget {
-  const DashboardScreen({super.key, required this.repository, required this.business});
+  const DashboardScreen({super.key, required this.repository, required this.business, required this.access});
 
   final PartnerRepository repository;
   final PartnerBusiness business;
+
+  /// Droits de ce compte (Dépenses ouvertes depuis le tableau de bord)
+  final GestionAccess access;
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -188,7 +191,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _openExpenses() async {
     await Navigator.of(context).push<void>(MaterialPageRoute(
-      builder: (_) => ExpensesScreen(repository: widget.repository, business: widget.business),
+      builder: (_) => ExpensesScreen(repository: widget.repository, business: widget.business, access: widget.access),
     ));
     if (mounted) await _load();
   }

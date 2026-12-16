@@ -18,6 +18,7 @@ import '../widgets/contact_sheet.dart';
 import 'account_deletion_screen.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
+import 'gestion_home.dart';
 import 'invite_clients_screen.dart';
 import 'livreur_cash.dart';
 import 'livreur_home.dart';
@@ -301,6 +302,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// gérable, l'espace se réduit à « Mes livraisons » (LivreurHome)
   List<PartnerBusiness> _livreurBusinesses = [];
 
+  /// Droits « Gestion » par établissement, calculés par le serveur (migration 239).
+  /// null : pas de réponse (hors ligne, migration absente) → rôles par défaut.
+  Map<String, GestionAccess>? _gestionAccess;
+
+  /// Boutiques que ce compte ne gère pas (staff…) mais où il a reçu un droit de
+  /// gestion : sans boutique gérable, l'espace se réduit à « Gestion » (GestionHome)
+  List<PartnerBusiness> _gestionBusinesses = [];
+
   /// Compte qui gère une boutique ET livre pour une autre : « Mes livraisons »
   /// ouvert (menu ou alerte « Nouvelle livraison »), à la place des onglets.
   /// [_livreurStartId] : boutique sur laquelle l'ouvrir.
@@ -421,6 +430,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
             : Future.value(null),
         _repository.unansweredReviewCount(business.id).catchError((_) => 0),
         _repository.livreursCash(business.id).catchError((_) => <LivreurCash>[]),
+        _repository.gestionAccess(),
       ]);
       if (!_isCurrent(business)) return;
       final services = results[1] as List<PartnerServiceItem>?;
@@ -429,6 +439,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _activeServices = services?.where((s) => s.isActive).length;
         _unansweredReviews = results[2] as int;
         _livreursCash = results[3] as List<LivreurCash>;
+        // Droit accordé ou retiré depuis : le menu Gestion suit
+        _gestionAccess = (results[4] as Map<String, GestionAccess>?) ?? _gestionAccess;
       });
     } catch (_) {
       // Hors ligne : le menu reste utilisable, sans la carte de mise en route
@@ -455,11 +467,20 @@ class _ProductsHomeState extends State<_ProductsHome> {
     await _loadMenuState();
   }
 
+  /// Droits « Gestion » de ce compte sur [business] : ceux du serveur, sinon les
+  /// rôles par défaut (hors ligne, migration 239 absente)
+  GestionAccess _accessOf(PartnerBusiness business) {
+    final server = _gestionAccess;
+    return server == null ? GestionAccess.fromRole(business) : (server[business.id] ?? GestionAccess.none);
+  }
+
   Future<void> _openDashboard() async {
     final business = _business;
     if (business == null) return;
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => DashboardScreen(repository: _repository, business: business)),
+      MaterialPageRoute(
+        builder: (_) => DashboardScreen(repository: _repository, business: business, access: _accessOf(business)),
+      ),
     );
   }
 
@@ -467,7 +488,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
     final business = _business;
     if (business == null) return;
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ExpensesScreen(repository: _repository, business: business)),
+      MaterialPageRoute(
+        builder: (_) => ExpensesScreen(repository: _repository, business: business, access: _accessOf(business)),
+      ),
     );
   }
 
@@ -748,8 +771,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _error = null;
     });
     try {
-      final all = await _repository.myBusinesses();
+      final results = await Future.wait<Object?>([_repository.myBusinesses(), _repository.gestionAccess()]);
+      final all = results[0] as List<PartnerBusiness>;
+      final gestion = results[1] as Map<String, GestionAccess>?;
       final manageable = all.where((b) => b.canManageProducts).toList();
+      // Staff avec un droit de gestion accordé (jamais les livreurs)
+      final gestionOnly = gestion == null
+          ? <PartnerBusiness>[]
+          : all
+              .where((b) => !b.canManageProducts && b.role != 'livreur' && (gestion[b.id]?.any ?? false))
+              .toList();
       final prefs = await SharedPreferences.getInstance();
       // Nom choisi à l'inscription : sur ce téléphone, sinon dans le compte (inscrit ici
       // puis email confirmé, ou première connexion sur un autre appareil)
@@ -773,8 +804,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
       if (PartnerSession.livreurCheckPending) {
         PartnerSession.livreurCheckPending = false;
         final isLivreur = _isPhoneAccount || all.any((b) => b.role == 'livreur');
-        if (manageable.isNotEmpty || !isLivreur) {
-          PartnerSession.livreurRefusal = manageable.isNotEmpty
+        if (manageable.isNotEmpty || gestionOnly.isNotEmpty || !isLivreur) {
+          PartnerSession.livreurRefusal = manageable.isNotEmpty || gestionOnly.isNotEmpty
               ? 'Ce compte gère une boutique : il ne peut pas être connecté sur un téléphone qui a un compte client.'
               : 'Ce compte n’est livreur d’aucune boutique. Demandez à la boutique de vous inviter comme livreur, '
                   'ou connectez-vous par numéro.';
@@ -782,18 +813,22 @@ class _ProductsHomeState extends State<_ProductsHome> {
           return;
         }
       }
+      unawaited(PartnerSession.setTeamBusinesses(all.where((b) => b.role != 'livreur').map((b) => b.id)));
       if (!mounted) return;
       setState(() {
         _businesses = manageable;
         _livreurBusinesses = all.where((b) => b.role == 'livreur').toList();
+        _gestionAccess = gestion;
+        _gestionBusinesses = gestionOnly;
         _hasNoBusiness = all.isEmpty;
         _pendingName = pendingName;
         _pendingKind = BusinessKind.fromSector(pendingSector);
         _phoneLivreur = phoneLivreur;
         _needsLivreurName = needsName;
       });
-      unawaited(PartnerSession.setLivreurOnly(
-          manageable.isEmpty && (_livreurBusinesses.isNotEmpty || phoneLivreur || needsName)));
+      unawaited(PartnerSession.setLivreurOnly(manageable.isEmpty &&
+          gestionOnly.isEmpty &&
+          (_livreurBusinesses.isNotEmpty || phoneLivreur || needsName)));
       if (manageable.isEmpty) {
         if (!mounted) return;
         setState(() => _loading = false);
@@ -1102,8 +1137,23 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onSignOut: _signOut,
       );
     }
-    final livreurOnly =
-        !_loading && _error == null && _businesses.isEmpty && (_livreurBusinesses.isNotEmpty || _phoneLivreur);
+    // Staff avec des droits de gestion, sans boutique gérable : espace « Gestion »
+    if (!_loading && _error == null && _businesses.isEmpty && _gestionBusinesses.isNotEmpty && !_livreurMode) {
+      return GestionHome(
+        repository: _repository,
+        businesses: _gestionBusinesses,
+        access: _gestionAccess ?? const {},
+        email: widget.session.user?.email,
+        onSignOut: _signOut,
+        onSessionExpired: widget.session.signOut,
+        onOpenDeliveries: _livreurBusinesses.isEmpty ? null : () => setState(() => _livreurMode = true),
+      );
+    }
+    final livreurOnly = !_loading &&
+        _error == null &&
+        _businesses.isEmpty &&
+        _gestionBusinesses.isEmpty &&
+        (_livreurBusinesses.isNotEmpty || _phoneLivreur);
     if (livreurOnly || (_livreurMode && _livreurBusinesses.isNotEmpty)) {
       return LivreurHome(
         repository: _repository,
@@ -1162,10 +1212,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onOpenDeliveries: _livreurBusinesses.isEmpty || _businesses.isEmpty ? null : _openDeliveries,
         onOpenLivreursCash: _ready && _livreursCash.isNotEmpty ? _openLivreursCash : null,
         livreursCashLabel: _livreursCashLabel,
-        onOpenDashboard: _ready && business != null && PartnerMenuAccessExpenses(business).canSeeDashboard
+        onOpenDashboard: _ready && business != null && _accessOf(business).dashboard
             ? _openDashboard
             : null,
-        onOpenExpenses: _ready && business != null && PartnerMenuAccessExpenses(business).canSeeExpenses
+        onOpenExpenses: _ready && business != null && _accessOf(business).viewExpenses
             ? _openExpenses
             : null,
         onOpenTarget: _openSetupTarget,

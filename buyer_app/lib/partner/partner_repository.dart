@@ -572,6 +572,22 @@ class PartnerRepository {
 
   // ── Tableau de bord et dépenses (migration 236) ──────────────────────────
 
+  /// Droits « Gestion » du compte, par établissement (migration 239). null : réponse
+  /// inconnue (hors ligne, migration absente) — on retombe sur les rôles par défaut.
+  Future<Map<String, GestionAccess>?> gestionAccess() async {
+    try {
+      final rows = await _db.rpc('my_gestion_access');
+      return {
+        for (final r in (rows as List).whereType<Map>())
+          '${r['business_id']}': GestionAccess.fromJson(Map<String, dynamic>.from(r)),
+      };
+    } on AuthException {
+      rethrow;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Ventes, reste à encaisser, dépenses et meilleures ventes de la période
   Future<PartnerDashboard> dashboard(String businessId, StatsPeriod period) async {
     final row = await _db.rpc('partner_dashboard', params: {

@@ -226,7 +226,7 @@ export default function PublicServiceOrderPage() {
       setOrderId(order.id);
       setSuccess(true);
     } catch (e: any) {
-      setSubmitError(e.message ?? 'Erreur lors de la validation.');
+      setSubmitError((e.message ?? 'Erreur lors de la validation.').replace(/^PROPRE_BOUTIQUE:\s*/, ''));
     } finally {
       setSubmitting(false);
     }

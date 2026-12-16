@@ -109,6 +109,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   bool? _phoneVerified;
   bool _partnerConnected = false;
 
+  /// Le compte partenaire de ce téléphone est dans l'équipe de cette boutique :
+  /// une boutique ne commande pas chez elle-même (un livreur, si)
+  bool _ownShop = false;
+
   @override
   void initState() {
     super.initState();
@@ -129,6 +133,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   Future<void> _loadVerification() async {
     final partner = await PartnerSession.blocksClientAccount();
+    final ownShop = await PartnerSession.isTeamMemberOf(widget.info.id);
     bool? verified = false;
     if (_account.hasAccount) {
       try {
@@ -144,6 +149,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       // Bloquant seulement s'il faudrait CRÉER le compte client : un téléphone
       // qui avait déjà les deux (avant la règle d'exclusion) commande normalement
       _partnerConnected = partner && !_account.hasAccount;
+      _ownShop = ownShop;
       _phoneVerified = verified;
     });
   }
@@ -152,6 +158,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// le numéro saisis. Non vérifié : code par SMS ou WhatsApp. Renvoie false si
   /// le client a renoncé ; les erreurs remontent à [_submit].
   Future<bool> _ensureVerified() async {
+    if (_ownShop) throw const ClientCodeException(ownShopMessage);
     if (_partnerConnected) throw const ClientCodeException(_partnerMessage);
     if (!_account.hasAccount) {
       final push = PushService.instance;
@@ -686,7 +693,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     hintText: 'Instructions spéciales, horaires…',
                   ),
                 ),
-                if (_partnerConnected) ...[
+                if (_ownShop || _partnerConnected) ...[
                   const SizedBox(height: 16),
                   Card(
                     margin: EdgeInsets.zero,
@@ -694,7 +701,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(14),
                       child: Text(
-                        _partnerMessage,
+                        _ownShop ? ownShopMessage : _partnerMessage,
                         style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
                       ),
                     ),
@@ -718,7 +725,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
               child: FilledButton(
-                onPressed: _submitting || _partnerConnected ? null : _submit,
+                onPressed: _submitting || _partnerConnected || _ownShop ? null : _submit,
                 child: _submitting
                     ? const SizedBox.square(
                         dimension: 22,
@@ -754,7 +761,7 @@ String orderErrorMessage(String raw) {
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
   // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
-  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:']) {
+  for (final code in const ['FRAIS_LIVRAISON_MODIFIES:', 'CODE_LIVREUR_INCONNU:', 'NUMERO_LIVREUR_INVALIDE:', 'PAIEMENT_AVANT_LIVREUR_CLIENT:', 'PROPRE_BOUTIQUE:']) {
     if (raw.startsWith(code)) return raw.substring(code.length).trim();
   }
   if (raw.startsWith('QUANTITE_INVALIDE')) {

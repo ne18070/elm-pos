@@ -584,7 +584,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT):\s*/, ''));
+      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE):\s*/, ''));
     } finally {
       setSubmitting(false);
     }
