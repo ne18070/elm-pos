@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../data/client_account.dart';
 import '../partner/partner_session.dart';
+import '../services/app_rating.dart';
 import 'drawer_items.dart';
 import 'update_banner.dart';
 
@@ -50,6 +53,10 @@ class _ClientDrawerState extends State<ClientDrawer> {
   /// ... et empêche le compte client (pas pour un livreur : exception, cf. PartnerSession)
   bool _partnerBlocks = false;
 
+  /// Installée par Google Play ou l'App Store : « Noter l'application » (pas avec
+  /// l'APK du site, dont la fiche Play n'est pas notable)
+  bool _storeInstall = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +66,9 @@ class _ClientDrawerState extends State<ClientDrawer> {
     });
     PartnerSession.blocksClientAccount().then((blocks) {
       if (mounted && blocks != _partnerBlocks) setState(() => _partnerBlocks = blocks);
+    });
+    AppRating.isStoreInstall().then((store) {
+      if (mounted && store != _storeInstall) setState(() => _storeInstall = store);
     });
   }
 
@@ -152,6 +162,13 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         label: 'Nous contacter',
                         onTap: _closeThen(widget.onContact),
                       ),
+                      if (_storeInstall)
+                        DrawerItem(
+                          icon: Icons.star_outline_rounded,
+                          label: 'Noter l’application',
+                          subtitle: 'Votre avis aide d’autres clients à nous trouver',
+                          onTap: _closeThen(() => unawaited(AppRating.openStore())),
+                        ),
                       DrawerItem(
                         icon: Icons.description_outlined,
                         label: 'Conditions d’utilisation',

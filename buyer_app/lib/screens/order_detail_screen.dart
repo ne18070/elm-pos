@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../services/app_rating.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
@@ -66,6 +69,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         _detail = detail;
       });
       if (fresh.placedInApp) await widget.store.saveMyOrder(fresh);
+      // Commande en ligne livrée / retirée : moment réussi pour la note de l'app.
+      // Avis sur la boutique encore à donner : on attend qu'il soit envoyé (ce
+      // _refresh-ci revient après), pour ne pas lui superposer la fenêtre du store.
+      if (fresh.isOnline && fresh.stage == MyOrderStage.done && mounted) {
+        final key = AppRating.orderKey(detail.id);
+        unawaited(detail.canReview ? AppRating.recordSuccess(key) : AppRating.recordAndMaybeAsk(context, key));
+      }
     } catch (_) {
       // Hors ligne : le dernier état connu reste affiché
     } finally {

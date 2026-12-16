@@ -7,6 +7,7 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/tracking.dart';
+import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -68,6 +69,12 @@ class _TrackingScreenState extends State<TrackingScreen> {
           _data = data;
           _fromAccount = entry.fromAccount;
         });
+        // Prestation terminée : moment réussi pour la note de l'app ; si l'avis sur
+        // la boutique reste à donner, après son envoi (ce _load-ci revient alors).
+        if (data.isService && (data.status == ServiceStatus.termine || data.status == ServiceStatus.paye)) {
+          final key = AppRating.serviceKey(data.business.name, data.reference);
+          unawaited(data.canRate ? AppRating.recordSuccess(key) : AppRating.recordAndMaybeAsk(context, key));
+        }
       }
       // Ordre créé au comptoir, lien reçu de la boutique : client au numéro
       // vérifié → boutique liée (le serveur exige le même numéro, migration 203).

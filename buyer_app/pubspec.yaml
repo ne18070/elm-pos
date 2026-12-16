@@ -49,6 +49,8 @@ dependencies:
   # à l'enregistrement du plugin, nil avec le cycle de vie UIScene → l'app se ferme au
   # lancement sur iOS (SwiftFlutterContactsPlugin.swift:435)
   flutter_contacts: ^2.6.4
+  # Note de l'app sur Google Play / l'App Store (lib/services/app_rating.dart)
+  in_app_review: ^2.0.12
 
 dev_dependencies:
   flutter_test:

@@ -28,6 +28,12 @@ class AppConfig {
   static const distribution = String.fromEnvironment('ELM_DISTRIBUTION', defaultValue: 'apk');
   static bool get isPlayBuild => distribution == 'play';
 
+  /// PackageInfo.installerStore d'une app installée par Google Play
+  static const playInstaller = 'com.android.vending';
+
+  /// Fiche App Store (même id que APP_STORE_URL de renderer/lib/mobile-app.ts)
+  static const iosAppStoreId = '6822231983';
+
   /// APK Android publié hors Play Store (bucket app-releases, migration 159)
   static String get androidReleaseManifestUrl =>
       '$supabaseUrl/storage/v1/object/public/app-releases/android/latest.json';

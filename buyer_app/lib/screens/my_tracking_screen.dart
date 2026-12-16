@@ -8,6 +8,7 @@ import '../data/local_store.dart';
 import '../models/appointment.dart';
 import '../models/loyalty.dart';
 import '../models/my_order.dart';
+import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -86,6 +87,17 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     unawaited(_refreshAppointments(appointments));
     await Future.wait([_syncAccount(local, hidden), _refreshLocalStatuses(local)]);
     _openPendingOrder();
+    unawaited(_noteSuccesses());
+  }
+
+  /// Commandes en ligne livrées / retirées : comptées pour la note de l'app
+  /// (AppRating), qui n'est demandée que si l'une d'elles est nouvelle ici.
+  Future<void> _noteSuccesses() async {
+    final done = (_orders ?? const <MyOrder>[])
+        .where((o) => o.isOnline && o.stage == MyOrderStage.done && o.id != null)
+        .map((o) => AppRating.orderKey(o.id!));
+    final added = await AppRating.recordSuccesses(done);
+    if (added > 0 && mounted) await AppRating.maybeAsk(context);
   }
 
   /// Boutiques liées au compte client : ordres de travail (rejoignent la liste des

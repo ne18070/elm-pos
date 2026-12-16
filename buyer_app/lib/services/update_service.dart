@@ -82,7 +82,7 @@ class UpdateService {
     _busy = true;
     try {
       final package = await PackageInfo.fromPlatform();
-      if (AppConfig.isPlayBuild || package.installerStore == _playStore) {
+      if (AppConfig.isPlayBuild || package.installerStore == AppConfig.playInstaller) {
         if (context.mounted) await _checkPlay(context, package.version);
         return;
       }
@@ -158,8 +158,6 @@ class UpdateService {
       ),
     );
   }
-
-  static const _playStore = 'com.android.vending';
 
   /// Installée depuis Play : Play propose la mise à jour (sa propre fenêtre), la
   /// télécharge en arrière-plan, puis on propose de redémarrer pour l'appliquer.
