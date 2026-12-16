@@ -34,7 +34,6 @@ void main() {
         shopUrl: 'https://www.elm-app.click/boutique/chez-awa-couture',
         description: 'Tissu wax 100 % coton, cousu main à Dakar. Livraison en 24 h.',
         photo: await _photo(),
-        logo: File('assets/logo.png').readAsBytesSync(),
       );
       final out = Platform.environment['STATUS_CARD_OUT'];
       if (out != null) File(out).writeAsBytesSync(png);

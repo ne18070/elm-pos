@@ -24,7 +24,6 @@ class ProductStatusCard {
   /// PNG du visuel. [photo] : octets de la photo du produit (null → [placeholderIcon]) ;
   /// avec [photoIsLogo], c'est le logo de l'établissement (prestation) : affiché entier,
   /// avec une marge, au lieu d'être recadré. [detail] : ligne sous le nom (durée…).
-  /// [logo] : octets du logo ELM (assets/logo.png), facultatif.
   static Future<Uint8List> render({
     required String name,
     required String priceText,
@@ -35,11 +34,9 @@ class ProductStatusCard {
     Uint8List? photo,
     bool photoIsLogo = false,
     IconData placeholderIcon = Icons.shopping_bag_outlined,
-    Uint8List? logo,
     String? fontFamily,
   }) async {
     final photoImage = await _decode(photo, maxSide: 1400);
-    final logoImage = await _decode(logo, maxSide: 200);
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, width, height));
@@ -148,30 +145,19 @@ class ProductStatusCard {
       y += _text(canvas, detail!.trim(), style(40, ElmColors.blueSoft, FontWeight.w700), top: y, maxLines: 1);
     }
     final details = (description ?? '').trim().replaceAll(RegExp(r'\s+'), ' ');
-    // Description : autant de lignes (3 max) qu'il en tient avant la signature
-    const footerTop = 1700.0;
+    // Signature juste sous le texte, jamais plus bas que [signatureMaxTop] : en dessous,
+    // WhatsApp pose la légende (« Commandez ici 👉 … ») et « Répondre » par-dessus le visuel
+    const signatureMaxTop = 1560.0;
+    const signatureGap = 56.0;
     const detailsLine = 38 * 1.2;
-    final detailsLines = math.min(3, ((footerTop - 40 - (y + 20)) / detailsLine).floor());
+    final detailsLines = math.min(3, ((signatureMaxTop - signatureGap - (y + 20)) / detailsLine).floor());
     if (details.isNotEmpty && detailsLines > 0) {
-      _text(canvas, details, style(38, Colors.white.withValues(alpha: 0.75)), top: y + 20, maxLines: detailsLines);
+      y += 20 + _text(canvas, details, style(38, Colors.white.withValues(alpha: 0.75)), top: y + 20, maxLines: detailsLines);
     }
 
-    // Signature ELM, au-dessus de « Répondre »
-    const logoSize = 64.0;
-    final brand = _painter('ELM Boutique', style(36, Colors.white, FontWeight.w700), maxWidth: width, maxLines: 1);
-    final rowWidth = (logoImage != null ? logoSize + 18 : 0) + brand.width;
-    var x = (width - rowWidth) / 2;
-    const rowTop = 1745.0;
-    if (logoImage != null) {
-      // Logo marine sur fond transparent : posé sur une pastille blanche pour rester lisible
-      final logoRect = Rect.fromLTWH(x, rowTop, logoSize, logoSize);
-      canvas.drawRRect(RRect.fromRectAndRadius(logoRect, const Radius.circular(16)), Paint()..color = ElmColors.paper);
-      paintImage(canvas: canvas, rect: logoRect.deflate(6), image: logoImage, fit: BoxFit.contain);
-      x += logoSize + 18;
-    }
-    brand
-      ..paint(canvas, Offset(x, rowTop + (logoSize - brand.height) / 2))
-      ..dispose();
+    // Signature ELM : texte seul, discret
+    _text(canvas, 'ELM Boutique', style(32, Colors.white.withValues(alpha: 0.55), FontWeight.w700),
+        top: math.min(y + signatureGap, signatureMaxTop), maxLines: 1, letterSpacing: 1);
 
     final image = await recorder.endRecording().toImage(width.toInt(), height.toInt());
     try {
@@ -180,7 +166,6 @@ class ProductStatusCard {
     } finally {
       image.dispose();
       photoImage?.dispose();
-      logoImage?.dispose();
     }
   }
 

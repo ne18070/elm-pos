@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -201,10 +200,6 @@ class ProductShare {
       return null;
     }
     try {
-      Uint8List? logo;
-      try {
-        logo = (await rootBundle.load('assets/logo.png')).buffer.asUint8List();
-      } catch (_) {}
       // Police Archivo de l'app (google_fonts) : attendre qu'elle soit chargée,
       // sinon le visuel sortirait avec la police système
       String? fontFamily;
@@ -223,7 +218,6 @@ class ProductShare {
         // Logo de l'établissement (prestations) : entier, centré, jamais recadré
         photoIsLogo: item.isService,
         placeholderIcon: item.isService ? Icons.handyman_outlined : Icons.shopping_bag_outlined,
-        logo: logo,
         fontFamily: fontFamily,
       );
       // Nom fixe par élément : un nouveau partage écrase le précédent (pas d'accumulation)
