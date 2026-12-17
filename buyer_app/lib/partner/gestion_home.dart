@@ -195,14 +195,16 @@ class _GestionHomeState extends State<GestionHome> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          // Même modèle que l'en-tête du menu : on touche la boutique pour en changer
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const CircleAvatar(child: Icon(Icons.storefront_outlined)),
             title: Text(_business.name, style: theme.textTheme.titleMedium),
-            subtitle: Text(widget.email ?? 'Accès gestion'),
-            trailing: widget.businesses.length > 1
-                ? TextButton(onPressed: _chooseBusiness, child: const Text('Changer'))
-                : null,
+            subtitle: Text(widget.businesses.length > 1
+                ? 'Accès gestion · ${widget.businesses.length} boutiques'
+                : 'Accès gestion'),
+            trailing: widget.businesses.length > 1 ? const Icon(Icons.unfold_more_rounded) : null,
+            onTap: widget.businesses.length > 1 ? _chooseBusiness : null,
           ),
           const SizedBox(height: 8),
           if (_blocked)
