@@ -83,7 +83,57 @@ typedef _Delivery = ({PartnerBusiness shop, PartnerOrder order});
 /// Une commande à prendre et sa boutique
 typedef _Claim = ({PartnerBusiness shop, ClaimableOrder order});
 
-class _LivreurHomeState extends State<LivreurHome> {
+/// Onglets de « Mes livraisons »
+enum LivreurTab { deliver, claim, done }
+
+/// Onglet à montrer à la place de [current] quand il est vide et qu'un autre ne
+/// l'est pas : au chargement (rien choisi encore) ou pendant une recherche. Un onglet
+/// choisi par le livreur n'est jamais changé hors recherche. null : on ne bouge pas.
+LivreurTab? livreurAutoTab({
+  required LivreurTab current,
+  required Map<LivreurTab, int> counts,
+  required bool userPicked,
+  required bool searching,
+}) {
+  if (userPicked && !searching) return null;
+  if ((counts[current] ?? 0) > 0) return null;
+  for (final tab in LivreurTab.values) {
+    if ((counts[tab] ?? 0) > 0) return tab;
+  }
+  return null;
+}
+
+class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStateMixin {
+  /// À livrer / À prendre / Livrées : une liste courte par onglet, avec son compteur
+  late final TabController _tabs = TabController(length: LivreurTab.values.length, vsync: this)
+    ..addListener(_onTabChanged);
+
+  /// Le livreur a touché un onglet lui-même (pas un changement automatique)
+  bool _userPickedTab = false;
+  bool _autoSwitching = false;
+
+  void _onTabChanged() {
+    if (_tabs.indexIsChanging) return;
+    if (!_autoSwitching) _userPickedTab = true;
+    if (mounted) setState(() {});
+  }
+
+  void _autoSelectTab(Map<LivreurTab, int> counts, bool searching) {
+    final target = livreurAutoTab(
+      current: LivreurTab.values[_tabs.index],
+      counts: counts,
+      userPicked: _userPickedTab,
+      searching: searching,
+    );
+    if (target == null || _loading) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _tabs.index == target.index) return;
+      _autoSwitching = true;
+      _tabs.index = target.index;
+      _autoSwitching = false;
+    });
+  }
+
   /// Boutiques où ce compte livre (profil ELM, migration 230 ; sinon celles connues)
   late List<PartnerBusiness> _shops = widget.businesses;
 
@@ -157,6 +207,7 @@ class _LivreurHomeState extends State<LivreurHome> {
     _alerts?.cancel();
     _phoneDebounce?.cancel();
     _searchField.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
@@ -774,8 +825,16 @@ class _LivreurHomeState extends State<LivreurHome> {
     // Comptes d'argent à afficher : par boutique, non nuls (une seule boutique : même à 0
     // reste accessible par le menu)
     final cashShops = _shops.where((s) => inFilter(s) && (_cash[s.id]?.balance ?? 0) != 0).toList();
-    final openAccount = cashShops.isNotEmpty;
     final onExit = widget.onExit;
+    // Compteurs des onglets : « À prendre » ne compte que ce qui est encore libre
+    final counts = {
+      LivreurTab.deliver: active.length,
+      LivreurTab.claim: claimable.where((c) => !c.order.claimedByOther).length,
+      LivreurTab.done: done.length,
+    };
+    _autoSelectTab(counts, !search.isEmpty);
+    final tab = LivreurTab.values[_tabs.index];
+    String label(String text, int count) => count > 0 ? '$text ($count)' : text;
     final scaffold = Scaffold(
       appBar: AppBar(
         title: Column(
@@ -792,6 +851,16 @@ class _LivreurHomeState extends State<LivreurHome> {
             ),
           ],
         ),
+        bottom: _loading || _error != null
+            ? null
+            : TabBar(
+                controller: _tabs,
+                tabs: [
+                  Tab(text: label('À livrer', counts[LivreurTab.deliver]!)),
+                  Tab(text: label('À prendre', counts[LivreurTab.claim]!)),
+                  Tab(text: label('Livrées', counts[LivreurTab.done]!)),
+                ],
+              ),
       ),
       drawer: _buildDrawer(context),
       body: _loading
@@ -812,131 +881,123 @@ class _LivreurHomeState extends State<LivreurHome> {
                 )
               : RefreshIndicator(
                   onRefresh: () => _load(silent: true),
-                  child: _orders.isEmpty && _claimable.isEmpty && !openAccount
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          children: [
-                            ..._shopHeader(context, const []),
-                            const SizedBox(height: 60),
-                            if (_shops.isEmpty) ...[
-                              // Livreur sans boutique (connecté par numéro, migration 233)
-                              const PartnerEmptyState(
-                                icon: Icons.delivery_dining_outlined,
-                                message: 'Aucune livraison pour l’instant.\n'
-                                    'Donnez votre code livreur à vos clients : ils le saisissent en commandant '
-                                    'dans une boutique ELM, et la demande arrive ici. Une boutique peut aussi '
-                                    'vous ajouter à ses livreurs avec ce code.',
-                              ),
-                              const SizedBox(height: 16),
-                              Center(
-                                child: FilledButton.icon(
-                                  onPressed: _showMyCode,
-                                  icon: const Icon(Icons.badge_outlined),
-                                  label: const Text('Mon code livreur'),
-                                ),
-                              ),
-                            ] else
-                              const PartnerEmptyState(
-                                icon: Icons.delivery_dining_outlined,
-                                message: 'Aucune livraison attribuée.\n'
-                                    'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
-                                    'et le montant à encaisser. Tirez vers le bas pour actualiser.',
-                              ),
-                          ],
-                        )
-                      : ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          children: [
-                            ..._shopHeader(context, cashShops),
-                            TextField(
-                              controller: _searchField,
-                              onChanged: _onSearch,
-                              textInputAction: TextInputAction.search,
-                              decoration: InputDecoration(
-                                labelText: 'Rechercher un client',
-                                hintText: 'Nom ou numéro de téléphone',
-                                prefixIcon: const Icon(Icons.search_rounded),
-                                suffixIcon: search.isEmpty
-                                    ? null
-                                    : IconButton(
-                                        tooltip: 'Effacer la recherche',
-                                        onPressed: _clearSearch,
-                                        icon: const Icon(Icons.close_rounded),
-                                      ),
-                                helperText: search.digits.isNotEmpty && !search.isPhone
-                                    ? 'Commandes à prendre : saisissez au moins '
-                                        '${LivreurSearch.minPhoneDigits} chiffres du numéro'
-                                    : null,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            if (_searchingPhone)
-                              const Padding(
-                                padding: EdgeInsets.only(bottom: 12),
-                                child: LinearProgressIndicator(),
-                              ),
-                            if (nothingFound)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 24),
-                                child: Text(
-                                  'Aucune commande pour « ${search.query.trim()} ».\n'
-                                  'Vérifiez le nom ou le numéro. Une commande déjà attribuée à un autre '
-                                  'livreur n’apparaît pas ici.',
-                                  textAlign: TextAlign.center,
-                                ),
-                              ),
-                            if (_askLocation && active.isNotEmpty) ...[
-                              HandoverLocationCard(
-                                busy: _locationBusy,
-                                onAccept: () => _setRecordLocation(true),
-                                onDecline: () => _setRecordLocation(false),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            for (final (:shop, :order) in active) ...[
-                              _DeliveryCard(
-                                order: order,
-                                currency: shop.currency,
-                                shopName: _multi ? shop.name : null,
-                                busy: _busyId == order.id,
-                                onStart: () => _run(
-                                  order,
-                                  () => widget.repository.startDelivery(order.id),
-                                  'Bonne route ! Commande en cours de livraison',
-                                ),
-                                onCollect: () => _collect(shop, order),
-                                onArriving: () => _announce(shop, order),
-                                onFailed: () => _reportFailed(order),
-                                onDelivered: () => _run(
-                                  order,
-                                  () => _deliver(order),
-                                  'Commande livrée ✓',
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                            ],
-                            if (claimable.isNotEmpty) ..._claimSection(context, claimable),
-                            if (done.isNotEmpty) ...[
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-                                child: Text('Livrées (24 h)', style: Theme.of(context).textTheme.titleSmall),
-                              ),
-                              for (final (:shop, :order) in done)
-                                ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                                  leading: const Icon(Icons.check_circle_outline_rounded),
-                                  title: Text((order.customerName ?? '').trim().isEmpty
-                                      ? order.reference
-                                      : order.customerName!.trim()),
-                                  subtitle: Text(_multi ? '${shop.name} · ${order.displayAddress}' : order.displayAddress),
-                                  trailing: Text(formatCurrency(order.total, shop.currency)),
-                                ),
-                            ],
-                          ],
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    children: [
+                      ..._shopHeader(context, cashShops),
+                      if (_orders.isNotEmpty || _claimable.isNotEmpty) ...[
+                        TextField(
+                          controller: _searchField,
+                          onChanged: _onSearch,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            labelText: 'Rechercher un client',
+                            hintText: 'Nom ou numéro de téléphone',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                            suffixIcon: search.isEmpty
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Effacer la recherche',
+                                    onPressed: _clearSearch,
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                            helperText: search.digits.isNotEmpty && !search.isPhone
+                                ? 'Commandes à prendre : saisissez au moins '
+                                    '${LivreurSearch.minPhoneDigits} chiffres du numéro'
+                                : null,
+                          ),
                         ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_searchingPhone)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 12),
+                          child: LinearProgressIndicator(),
+                        ),
+                      if (nothingFound)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
+                          child: Text(
+                            'Aucune commande pour « ${search.query.trim()} ».\n'
+                            'Vérifiez le nom ou le numéro. Une commande déjà attribuée à un autre '
+                            'livreur n’apparaît pas ici.',
+                            textAlign: TextAlign.center,
+                          ),
+                        )
+                      else
+                        ...switch (tab) {
+                          LivreurTab.deliver => [
+                              if (_askLocation && active.isNotEmpty) ...[
+                                HandoverLocationCard(
+                                  busy: _locationBusy,
+                                  onAccept: () => _setRecordLocation(true),
+                                  onDecline: () => _setRecordLocation(false),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              for (final (:shop, :order) in active) ...[
+                                _DeliveryCard(
+                                  order: order,
+                                  currency: shop.currency,
+                                  shopName: _multi ? shop.name : null,
+                                  busy: _busyId == order.id,
+                                  onStart: () => _run(
+                                    order,
+                                    () => widget.repository.startDelivery(order.id),
+                                    'Bonne route ! Commande en cours de livraison',
+                                  ),
+                                  onCollect: () => _collect(shop, order),
+                                  onArriving: () => _announce(shop, order),
+                                  onFailed: () => _reportFailed(order),
+                                  onDelivered: () => _run(
+                                    order,
+                                    () => _deliver(order),
+                                    'Commande livrée ✓',
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              if (active.isEmpty) ..._emptyDeliver(context, search.isEmpty),
+                            ],
+                          LivreurTab.claim => claimable.isNotEmpty
+                              ? _claimSection(context, claimable)
+                              : [
+                                  _TabEmpty(
+                                    icon: Icons.back_hand_outlined,
+                                    message: search.isEmpty
+                                        ? 'Aucune commande à prendre pour l’instant.\n'
+                                            'Les livraisons que la boutique n’a encore confiées à personne '
+                                            'apparaissent ici : levez la main ✋ pour en prendre une.'
+                                        : 'Aucune commande à prendre pour cette recherche.',
+                                  ),
+                                ],
+                          LivreurTab.done => done.isNotEmpty
+                              ? [
+                                  for (final (:shop, :order) in done)
+                                    ListTile(
+                                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                                      leading: const Icon(Icons.check_circle_outline_rounded),
+                                      title: Text((order.customerName ?? '').trim().isEmpty
+                                          ? order.reference
+                                          : order.customerName!.trim()),
+                                      subtitle:
+                                          Text(_multi ? '${shop.name} · ${order.displayAddress}' : order.displayAddress),
+                                      trailing: Text(formatCurrency(order.total, shop.currency)),
+                                    ),
+                                ]
+                              : [
+                                  _TabEmpty(
+                                    icon: Icons.check_circle_outline_rounded,
+                                    message: search.isEmpty
+                                        ? 'Aucune commande livrée ces dernières 24 h.'
+                                        : 'Aucune commande livrée pour cette recherche.',
+                                  ),
+                                ],
+                        },
+                    ],
+                  ),
                 ),
     );
     if (onExit == null) return scaffold;
@@ -1083,6 +1144,41 @@ extension on _LivreurHomeState {
     ];
   }
 
+  /// « À livrer » vide : un livreur sans boutique apprend à donner son code
+  List<Widget> _emptyDeliver(BuildContext context, bool noSearch) {
+    if (!noSearch) {
+      return const [_TabEmpty(icon: Icons.delivery_dining_outlined, message: 'Aucune livraison pour cette recherche.')];
+    }
+    if (_shops.isEmpty) {
+      // Livreur sans boutique (connecté par numéro, migration 233)
+      return [
+        const _TabEmpty(
+          icon: Icons.delivery_dining_outlined,
+          message: 'Aucune livraison pour l’instant.\n'
+              'Donnez votre code livreur à vos clients : ils le saisissent en commandant '
+              'dans une boutique ELM, et la demande arrive ici. Une boutique peut aussi '
+              'vous ajouter à ses livreurs avec ce code.',
+        ),
+        const SizedBox(height: 16),
+        Center(
+          child: FilledButton.icon(
+            onPressed: _showMyCode,
+            icon: const Icon(Icons.badge_outlined),
+            label: const Text('Mon code livreur'),
+          ),
+        ),
+      ];
+    }
+    return const [
+      _TabEmpty(
+        icon: Icons.delivery_dining_outlined,
+        message: 'Aucune livraison attribuée.\n'
+            'Les commandes que la boutique vous confie arrivent ici, avec l’adresse '
+            'et le montant à encaisser. Tirez vers le bas pour actualiser.',
+      ),
+    ];
+  }
+
   List<Widget> _claimSection(BuildContext context, List<_Claim> claimable) {
     final theme = Theme.of(context);
     // Limite PAR boutique (une fiche livreur par boutique, migration 206)
@@ -1094,7 +1190,8 @@ extension on _LivreurHomeState {
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
         child: Row(
           children: [
-            Expanded(child: Text('À prendre', style: theme.textTheme.titleSmall)),
+            // Titre : l'onglet « À prendre »
+            const Spacer(),
             if (oneShop)
               Text('✋ ${first.myOpenCount}/${first.claimLimit} en cours',
                   style: theme.textTheme.bodySmall?.copyWith(color: full ? theme.colorScheme.error : null)),
@@ -1142,6 +1239,20 @@ extension on _LivreurHomeState {
         ),
     ];
   }
+}
+
+/// Onglet vide : dit pourquoi, sous la recherche et les demandes
+class _TabEmpty extends StatelessWidget {
+  const _TabEmpty({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 40),
+        child: PartnerEmptyState(icon: icon, message: message),
+      );
 }
 
 class _DeliveryCard extends StatelessWidget {

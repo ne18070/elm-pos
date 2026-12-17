@@ -177,6 +177,14 @@ class _RestoreFailedViewState extends State<_RestoreFailedView> {
                   ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
                   : const Text('Réessayer'),
             ),
+            // Espace partenaire = accueil de l'app : l'annuaire (en cache) reste accessible
+            if (PartnerSession.partnerHome && !Navigator.of(context).canPop()) ...[
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () => PartnerSession.partnerBrowsing.value = true,
+                child: const Text(partnerDirectoryLabel),
+              ),
+            ],
           ],
         ),
       ),
@@ -525,13 +533,26 @@ class _ProductsHomeState extends State<_ProductsHome> {
   }
 
   void _openSetupTarget(SetupTarget target) {
-    final tab = switch (target) {
+    var tab = switch (target) {
       SetupTarget.shop => PartnerTab.shop,
       SetupTarget.products => PartnerTab.products,
       SetupTarget.catalog => PartnerTab.catalog,
     };
+    // Produits et prestations réunis dans Catalogue : sur la bonne partie
+    if (tab != PartnerTab.shop && _tabs.contains(PartnerTab.offers)) {
+      setState(() => _offersSection =
+          target == SetupTarget.catalog ? OffersSection.services : OffersSection.products);
+      tab = PartnerTab.offers;
+    }
     if (_tabs.contains(tab)) unawaited(_goToTab(tab));
   }
+
+  /// Onglet Catalogue (produits ET prestations) : partie affichée
+  OffersSection _offersSection = OffersSection.products;
+
+  /// Liste des produits à l'écran : onglet Produits, ou Catalogue sur « Produits »
+  bool get _showsProducts =>
+      _tab == PartnerTab.products || (_tab == PartnerTab.offers && _offersSection == OffersSection.products);
 
   /// Ce téléphone reçoit les alertes de la boutique choisie (nouvelle demande de
   /// rendez-vous). Permission demandée ici : l'espace partenaire est le bon moment.
@@ -960,6 +981,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _unansweredReviews = 0;
         _livreursCash = const [];
       }
+      // Catalogue : l'activité principale d'abord
+      if (changed) _offersSection = business.isServiceFirst ? OffersSection.services : OffersSection.products;
       // Autre boutique : premier onglet le temps du chargement, puis son onglet de
       // travail (partnerHomeTab, une fois l'étape de navigation connue)
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
@@ -1258,7 +1281,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         if (!open) return;
         unawaited(_navPhase == PartnerNavPhase.onboarding ? _checkOnboarding() : _loadMenuState());
       },
-      floatingActionButton: !_ready || _tab != PartnerTab.products
+      floatingActionButton: !_ready || !_showsProducts
           ? null
           : FloatingActionButton.extended(
               onPressed: () => _openForm(),
@@ -1311,7 +1334,54 @@ class _ProductsHomeState extends State<_ProductsHome> {
             PartnerTab.catalog =>
               destination(tab, Icons.design_services_outlined, Icons.design_services_rounded, 'Prestations'),
             PartnerTab.shop => destination(tab, Icons.storefront_outlined, Icons.storefront_rounded, 'Ma boutique'),
+            PartnerTab.offers =>
+              destination(tab, Icons.category_outlined, Icons.category_rounded, 'Catalogue'),
           },
+      ],
+    );
+  }
+
+  /// Catalogue : produits et prestations dans un seul onglet, avec un choix en haut.
+  /// Les deux listes restent en mémoire (recherche et position gardées).
+  Widget _buildOffers(PartnerBusiness business) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<OffersSection>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: OffersSection.products,
+                  icon: Icon(Icons.inventory_2_outlined),
+                  label: Text('Produits'),
+                ),
+                ButtonSegment(
+                  value: OffersSection.services,
+                  icon: Icon(Icons.design_services_outlined),
+                  label: Text('Prestations'),
+                ),
+              ],
+              selected: {_offersSection},
+              onSelectionChanged: (s) => setState(() => _offersSection = s.first),
+            ),
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _offersSection.index,
+            children: [
+              _buildBody(),
+              PartnerServiceCatalogTab(
+                key: ValueKey('catalog-${business.id}'),
+                repository: _repository,
+                business: business,
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1327,6 +1397,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         for (final tab in tabs)
           switch (tab) {
             PartnerTab.products => _buildBody(),
+            PartnerTab.offers => _buildOffers(business),
             PartnerTab.orders => PartnerOrdersTab(
                 key: ValueKey('orders-${business.id}'),
                 repository: _repository,

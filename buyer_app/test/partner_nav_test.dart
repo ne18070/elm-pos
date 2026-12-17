@@ -31,16 +31,27 @@ bool isSubsequence(List<PartnerTab> sub, List<PartnerTab> full) {
 
 void main() {
   group('Onglets', () {
-    test('mise en route : 3 onglets, navigation complète : 5', () {
-      expect(tabs(onboarding: true),
-          [PartnerTab.shop, PartnerTab.products, PartnerTab.catalog]);
-      expect(tabs(), [
-        PartnerTab.shop,
-        PartnerTab.products,
-        PartnerTab.orders,
-        PartnerTab.workshop,
-        PartnerTab.catalog,
-      ]);
+    test('produits ET prestations : un seul onglet Catalogue, 4 onglets au plus', () {
+      expect(tabs(onboarding: true), [PartnerTab.shop, PartnerTab.offers]);
+      expect(tabs(), [PartnerTab.shop, PartnerTab.offers, PartnerTab.orders, PartnerTab.workshop]);
+      expect(tabs(serviceFirst: true),
+          [PartnerTab.shop, PartnerTab.offers, PartnerTab.workshop, PartnerTab.orders]);
+    });
+
+    test('une seule activité : ses deux onglets, sans Catalogue', () {
+      expect(tabs(services: false), [PartnerTab.shop, PartnerTab.products, PartnerTab.orders]);
+      expect(tabs(products: false), [PartnerTab.shop, PartnerTab.workshop, PartnerTab.catalog]);
+    });
+
+    test('jamais plus de 4 onglets', () {
+      for (final products in [false, true]) {
+        for (final services in [false, true]) {
+          for (final serviceFirst in [false, true]) {
+            expect(tabs(products: products, services: services, serviceFirst: serviceFirst).length,
+                lessThanOrEqualTo(4));
+          }
+        }
+      }
     });
 
     test('Ma boutique reste en premier et l’ordre ne change jamais', () {

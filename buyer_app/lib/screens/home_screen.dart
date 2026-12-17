@@ -82,6 +82,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     PartnerSession.livreurOnly.addListener(_onPartnerHome);
+    PartnerSession.teamHome.addListener(_onPartnerHome);
     PartnerSession.partnerBrowsing.addListener(_onPartnerBrowsing);
     _loadRecents();
     _loadBlocked();
@@ -145,6 +146,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void dispose() {
     PartnerSession.livreurOnly.removeListener(_onPartnerHome);
+    PartnerSession.teamHome.removeListener(_onPartnerHome);
     PartnerSession.partnerBrowsing.removeListener(_onPartnerBrowsing);
     _updateLifecycle?.dispose();
     _linkSubscription?.cancel();

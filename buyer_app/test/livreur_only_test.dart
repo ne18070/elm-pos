@@ -24,4 +24,25 @@ void main() {
     await PartnerSession.loadLivreurOnly();
     expect(PartnerSession.livreurOnly.value, isFalse);
   });
+
+  test('équipe d’une boutique : l’espace partenaire est l’accueil, au lancement seulement', () async {
+    SharedPreferences.setMockInitialValues({'partner_team_home': true, 'partner_session_v1': '{}'});
+    await PartnerSession.loadLivreurOnly();
+    expect(PartnerSession.teamHome.value, isTrue);
+    expect(PartnerSession.partnerHome, isTrue);
+
+    // Pas de session : l'annuaire
+    SharedPreferences.setMockInitialValues({'partner_team_home': true});
+    await PartnerSession.loadLivreurOnly();
+    expect(PartnerSession.partnerHome, isFalse);
+
+    // Première connexion : rien ne change pendant l'utilisation, l'accueil change au
+    // prochain lancement
+    SharedPreferences.setMockInitialValues({'partner_session_v1': '{}'});
+    await PartnerSession.loadLivreurOnly();
+    await PartnerSession.setTeamHome(true);
+    expect(PartnerSession.teamHome.value, isFalse);
+    await PartnerSession.loadLivreurOnly();
+    expect(PartnerSession.teamHome.value, isTrue);
+  });
 }

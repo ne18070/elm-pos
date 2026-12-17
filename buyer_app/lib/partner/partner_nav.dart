@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Onglets du bas de l'espace partenaire
-enum PartnerTab { products, orders, workshop, catalog, shop }
+/// Onglets du bas de l'espace partenaire. [offers] = « Catalogue » : produits ET
+/// prestations dans un seul onglet, pour une activité qui a les deux (4 onglets au plus)
+enum PartnerTab { products, orders, workshop, catalog, shop, offers }
+
+/// Partie affichée de l'onglet Catalogue
+enum OffersSection { products, services }
 
 /// Onglets « de travail » : utiles une fois la boutique prête à recevoir des
 /// clients. Pendant la mise en route, on ne garde que ceux qui la préparent.
@@ -23,9 +27,21 @@ List<PartnerTab> partnerTabs({
   required bool onboarding,
   Set<PartnerTab> pendingWork = const {},
 }) {
-  final shop = [if (sellsProducts) ...[PartnerTab.products, PartnerTab.orders]];
-  final services = [if (hasServices) ...[PartnerTab.workshop, PartnerTab.catalog]];
-  final full = [PartnerTab.shop, ...(serviceFirst ? [...services, ...shop] : [...shop, ...services])];
+  final List<PartnerTab> full;
+  if (sellsProducts && hasServices) {
+    // Les deux activités : un seul onglet Catalogue (produits + prestations), puis le
+    // travail, activité principale d'abord — 4 onglets, la barre reste lisible
+    final work = serviceFirst
+        ? [PartnerTab.workshop, PartnerTab.orders]
+        : [PartnerTab.orders, PartnerTab.workshop];
+    full = [PartnerTab.shop, PartnerTab.offers, ...work];
+  } else {
+    full = [
+      PartnerTab.shop,
+      if (sellsProducts) ...[PartnerTab.products, PartnerTab.orders],
+      if (hasServices) ...[PartnerTab.workshop, PartnerTab.catalog],
+    ];
+  }
   if (!onboarding) return full;
   return [
     for (final tab in full)
