@@ -8,6 +8,7 @@ import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/delivery_point.dart';
 import '../models/directory.dart';
+import '../models/my_space_summary.dart';
 import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
 import '../partner/partner_session.dart';
@@ -99,7 +100,21 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     });
     _updateLifecycle = AppLifecycleListener(onResume: () {
       if (mounted) UpdateService.checkForUpdate(context);
+      unawaited(_loadMySpace());
     });
+    unawaited(_loadMySpace());
+  }
+
+  /// Commandes et services en cours sur ce téléphone : nombre sur « Mon espace »
+  MySpaceSummary _mySpace = MySpaceSummary.empty;
+
+  Future<void> _loadMySpace() async {
+    try {
+      final summary = await MySpaceSummary.load(widget.store);
+      if (mounted) setState(() => _mySpace = summary);
+    } catch (_) {
+      // Lecture locale ratée : pas de nombre, rien d'autre ne change
+    }
   }
 
   AppLifecycleListener? _updateLifecycle;
@@ -294,6 +309,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     // Un blocage depuis la fiche la retire aussitôt de l'annuaire
     await _loadBlocked();
     await _loadRecents();
+    // Commande passée ou demande envoyée depuis la fiche : « Mon espace » le compte
+    await _loadMySpace();
   }
 
   Future<void> _openBlocked() async {
@@ -312,6 +329,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Widget _buildDrawer() => ClientDrawer(
         onOpenTracking: _openMyTracking,
+        mySpaceCount: _mySpace.openOrders + _mySpace.openServices,
         onOpenLink: _openLinkSheet,
         onOpenAccount: _openClientAccount,
         onOpenPartner: () => PartnerSession.partnerHome ? _backToPartnerHome() : unawaited(_openPartner()),
@@ -328,6 +346,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         builder: (_) => MyTrackingScreen(repository: widget.repository, store: widget.store),
       ),
     );
+    await _loadMySpace();
   }
 
   String? _lastLink;
@@ -409,6 +428,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         (route) => route.isFirst,
       );
+      await _loadMySpace();
       return;
     }
     final trackingToken = parseTrackingToken(key);
@@ -419,6 +439,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         (route) => route.isFirst,
       );
+      await _loadMySpace();
       return;
     }
     final target = parseBusinessLink(key);
@@ -565,6 +586,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         searchController: _searchController,
                         onSearchChanged: _onSearchChanged,
                         onOpenTracking: _openMyTracking,
+                        mySpaceCount: _mySpace.openOrders + _mySpace.openServices,
                         onOpenPartner: !_partnerTeam
                             ? null
                             : browsing
@@ -1015,12 +1037,16 @@ class _HomeHeader extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.onOpenTracking,
+    this.mySpaceCount = 0,
     this.onOpenPartner,
   });
 
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onOpenTracking;
+
+  /// Commandes et services en cours : nombre sur « Mon espace »
+  final int mySpaceCount;
 
   /// Téléphone d'une boutique : « Ma boutique » remplace « Mon espace » (resté dans le menu)
   final VoidCallback? onOpenPartner;
@@ -1067,7 +1093,13 @@ class _HomeHeader extends StatelessWidget {
                   foregroundColor: onBand,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
-                icon: Icon(onOpenPartner != null ? Icons.storefront_outlined : Icons.receipt_long_outlined),
+                icon: onOpenPartner != null
+                    ? const Icon(Icons.storefront_outlined)
+                    : Badge(
+                        isLabelVisible: mySpaceCount > 0,
+                        label: Text(mySpaceCount > 99 ? '99+' : '$mySpaceCount'),
+                        child: const Icon(Icons.receipt_long_outlined),
+                      ),
                 label: Text(onOpenPartner != null ? 'Ma boutique' : 'Mon espace'),
               ),
             ],

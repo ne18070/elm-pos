@@ -8,6 +8,7 @@ import '../data/local_store.dart';
 import '../models/appointment.dart';
 import '../models/loyalty.dart';
 import '../models/my_order.dart';
+import '../models/my_space_summary.dart';
 import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
@@ -25,14 +26,16 @@ class MyTrackingScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.store,
-    this.initialTab = MySpaceTab.orders,
+    this.initialTab,
     this.openOrderRef,
     this.openAppointmentToken,
   });
 
   final BoutiqueRepository repository;
   final LocalStore store;
-  final MySpaceTab initialTab;
+  /// Onglet demandé (notification) ; null : celui qui a quelque chose en cours
+  /// (MySpaceSummary.opensOnServices), Commandes d'abord
+  final MySpaceTab? initialTab;
 
   /// Notification d'une commande : jeton ou id, ouvert dès qu'il est connu
   final String? openOrderRef;
@@ -46,7 +49,44 @@ class MyTrackingScreen extends StatefulWidget {
 
 enum MySpaceTab { orders, services, loyalty }
 
-class _MyTrackingScreenState extends State<MyTrackingScreen> {
+class _MyTrackingScreenState extends State<MyTrackingScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(
+    length: MySpaceTab.values.length,
+    vsync: this,
+    initialIndex: (widget.initialTab ?? MySpaceTab.orders).index,
+  )..addListener(_onTabChanged);
+
+  /// Onglet touché par le client : plus jamais changé à sa place
+  bool _userPickedTab = false;
+  bool _autoSwitching = false;
+
+  void _onTabChanged() {
+    if (!_tabs.indexIsChanging && !_autoSwitching) _userPickedTab = true;
+  }
+
+  MySpaceSummary get _summary => MySpaceSummary.of(
+        orders: _orders ?? const [],
+        requests: _requests ?? const [],
+        statuses: _statuses,
+        appointments: _appointments,
+        removing: _removing,
+      );
+
+  /// Ouvert sans onglet demandé : sur Services quand seul un service est en cours.
+  /// Relu après chaque étape du chargement (le compte peut ajouter des suivis).
+  void _autoOpenTab() {
+    if (!mounted || widget.initialTab != null || _userPickedTab) return;
+    if (_tabs.index != MySpaceTab.orders.index || !_summary.opensOnServices) return;
+    _autoSwitching = true;
+    _tabs.index = MySpaceTab.services.index;
+    _autoSwitching = false;
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
   List<MyOrder>? _orders;
   List<TrackedRequest>? _requests;
   List<LoyaltyCard>? _cards;
@@ -97,6 +137,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
       _appointments = appointments;
       _statuses = statuses;
     });
+    _autoOpenTab();
     _openPendingOrder();
     _openPendingAppointment();
     unawaited(_refreshAppointments(appointments));
@@ -104,6 +145,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     _openPendingOrder();
     // Après la synchro du compte : elle a pu ajouter des suivis
     await _refreshRequestStatuses();
+    _autoOpenTab();
     unawaited(_noteSuccesses());
   }
 
@@ -357,47 +399,58 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   @override
   Widget build(BuildContext context) {
     final hasAccount = ClientAccount.instance.hasAccount;
-    final openOrders = _orders?.where((o) => o.isOpen && !_removing.contains('order:${o.key}')).length ?? 0;
-    return DefaultTabController(
-      length: 3,
-      initialIndex: widget.initialTab.index,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Mon espace'),
-          actions: [
-            IconButton(
-              tooltip: 'Mon compte client',
-              icon: const Icon(Icons.account_circle_outlined),
-              onPressed: _openClientAccount,
-            ),
-          ],
-          bottom: TabBar(
-            tabs: [
-              Tab(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('Commandes'),
-                    if (openOrders > 0) ...[
-                      const SizedBox(width: 6),
-                      Badge(label: Text('$openOrders')),
-                    ],
-                  ],
-                ),
-              ),
-              const Tab(text: 'Services'),
-              const Tab(text: 'Fidélité'),
-            ],
+    final summary = _summary;
+    final openOrders = summary.openOrders;
+    final openServices = summary.openServices;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mon espace'),
+        actions: [
+          IconButton(
+            tooltip: 'Mon compte client',
+            icon: const Icon(Icons.account_circle_outlined),
+            onPressed: _openClientAccount,
           ),
-        ),
-        // Pages gardées en mémoire : au retour sur un onglet, sa liste est à la même position
-        body: TabBarView(
-          children: [
-            _KeepAlivePage(child: _buildOrders(hasAccount)),
-            _KeepAlivePage(child: _buildRequests(hasAccount)),
-            _KeepAlivePage(child: _buildLoyalty(hasAccount)),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          tabs: [
+            Tab(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Commandes'),
+                  if (openOrders > 0) ...[
+                    const SizedBox(width: 6),
+                    Badge(label: Text('$openOrders')),
+                  ],
+                ],
+              ),
+            ),
+            Tab(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Services'),
+                  if (openServices > 0) ...[
+                    const SizedBox(width: 6),
+                    Badge(label: Text('$openServices')),
+                  ],
+                ],
+              ),
+            ),
+            const Tab(text: 'Fidélité'),
           ],
         ),
+      ),
+      // Pages gardées en mémoire : au retour sur un onglet, sa liste est à la même position
+      body: TabBarView(
+        controller: _tabs,
+        children: [
+          _KeepAlivePage(child: _buildOrders(hasAccount)),
+          _KeepAlivePage(child: _buildRequests(hasAccount)),
+          _KeepAlivePage(child: _buildLoyalty(hasAccount)),
+        ],
       ),
     );
   }

@@ -25,9 +25,13 @@ class ClientDrawer extends StatefulWidget {
     required this.onContact,
     required this.onTerms,
     required this.onSignOut,
+    this.mySpaceCount = 0,
   });
 
   final VoidCallback onOpenTracking;
+
+  /// Commandes et services en cours : nombre sur « Mon espace »
+  final int mySpaceCount;
 
   /// Coller un lien de boutique reçu (WhatsApp, SMS) — rare, donc ici et pas dans l'accueil
   final VoidCallback onOpenLink;
@@ -120,6 +124,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         icon: Icons.receipt_long_outlined,
                         label: 'Mon espace',
                         subtitle: 'Commandes, services, fidélité',
+                        badge: widget.mySpaceCount,
                         onTap: _closeThen(widget.onOpenTracking),
                       ),
                       DrawerItem(
