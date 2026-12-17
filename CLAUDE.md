@@ -168,6 +168,12 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - `hotel_reservations.paid_amount` = sum of its `hotel_payments`. Every payment (deposit, payment during the stay, check-out) goes through `add_hotel_payment` (`addHotelPayment` in `services/supabase/hotel.ts`), which inserts the payment and adds it to `paid_amount` in one transaction. Never compute `paid_amount` in the browser and write it back (concurrent payments were lost, and the check-out counted its payment twice).
 - Check-out = `hotel_check_out` (services recounted, total, status, final payment in one transaction); refuses a reservation already checked out / cancelled / no-show (hint `reservation_closed`), so a double click never collects twice.
 
+### Forms in the buyer app
+
+- A form whose submit button is fixed at the bottom (`bottomNavigationBar`) scrolls in a `SingleChildScrollView` + `Column`, never a `ListView`: a `ListView` only builds the fields near the screen, and `validate()` skips the others. Validate with `validateAndReveal(formKey)` (scrolls to the first wrong field) and show refusals with `SubmitBar(notice:, button:)` above the button (`buyer_app/lib/widgets/form_feedback.dart`), not at the bottom of the form.
+- Server refusals shown to a client go through `clientServerMessage` (`lib/utils/server_message.dart`: RPC messages without their `CODE:` prefix, technical errors replaced); partner screens use `partnerErrorMessage`.
+- Status colors: `scheme.success` / `warning` (+ containers) from `ElmStatusColors` in `theme.dart`, never fixed `Colors.green` / `orange` (unreadable in dark mode). List loading: `ListSkeleton` (`widgets/common.dart`).
+
 ### Phone numbers in the buyer app (migration 211)
 
 - `withCountryCode` (`buyer_app/lib/utils/format.dart`): a 9-digit number starting with 7 or 3 gets `+221` (same rule as `public.normalize_phone`); anything else is left untouched — never guess another country (`07 08 09 10 11` is an Ivorian mobile). Applied when leaving a `PhoneField` (`lib/widgets/phone_field.dart`, use it for every phone input), on submit, and when reading server rows (`phoneOrNull`).
