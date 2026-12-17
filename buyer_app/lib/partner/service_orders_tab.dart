@@ -9,6 +9,12 @@ import 'partner_widgets.dart';
 /// Colonnes du tableau Prestations du web, dans l'ordre du flux.
 const _columns = ['attente', 'en_cours', 'pause', 'termine'];
 
+/// Statut affiché : celui choisi par la personne ; sinon le premier, dans l'ordre du
+/// flux, qui a des travaux (pas d'écran vide quand rien n'attend mais que des
+/// travaux sont en cours) ; tout est vide → « En attente ».
+String workshopStatusFor(Map<String, int> counts, String? picked) =>
+    picked ?? _columns.firstWhere((s) => (counts[s] ?? 0) > 0, orElse: () => _columns.first);
+
 StatusTone serviceStatusTone(String status) => switch (status) {
       'attente' => StatusTone.warning,
       'en_cours' => StatusTone.info,
@@ -34,8 +40,15 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
   List<PartnerServiceOrder> _orders = [];
   bool _loading = true;
   String? _error;
-  String _status = 'attente';
+  /// Statut touché par la personne ; null = suivre les travaux (workshopStatusFor)
+  String? _pickedStatus;
   String _search = '';
+
+  Map<String, int> get _counts => {
+        for (final status in _columns) status: _orders.where((o) => o.status == status).length,
+      };
+
+  String get _status => workshopStatusFor(_counts, _pickedStatus);
 
   @override
   bool get wantKeepAlive => true;
@@ -73,6 +86,8 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
   }
 
   Future<void> _open(PartnerServiceOrder order) async {
+    // Le statut affiché reste le même au retour, même si ce travail en change
+    _pickedStatus ??= _status;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => PartnerServiceOrderScreen(
@@ -155,7 +170,7 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
                           '${serviceStatusLabel(status)} (${_orders.where((o) => o.status == status).length})',
                         ),
                         selected: _status == status,
-                        onSelected: (_) => setState(() => _status = status),
+                        onSelected: (_) => setState(() => _pickedStatus = status),
                       ),
                   ],
                 ),

@@ -82,6 +82,15 @@ class PartnerNavStore {
 
   static String _phaseKey(String businessId) => 'partner_nav_phase_$businessId';
   static String _newKey(String businessId) => 'partner_nav_new_$businessId';
+  static String _offersKey(String businessId) => 'partner_nav_offers_$businessId';
+
+  /// Partie du Catalogue choisie la dernière fois (Produits / Prestations) ; null :
+  /// jamais choisie, l'activité principale s'affiche
+  OffersSection? offersSection(String businessId) =>
+      OffersSection.values.where((s) => s.name == prefs.getString(_offersKey(businessId))).firstOrNull;
+
+  Future<void> setOffersSection(String businessId, OffersSection section) =>
+      prefs.setString(_offersKey(businessId), section.name);
 
   PartnerNavPhase? phase(String businessId) => switch (prefs.getString(_phaseKey(businessId))) {
         'onboarding' => PartnerNavPhase.onboarding,

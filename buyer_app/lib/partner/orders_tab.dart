@@ -15,6 +15,23 @@ import 'partner_widgets.dart';
 
 enum _OrderFilter { todo, all }
 
+/// Recherche dans Commandes (même règle que l'Atelier) : nom du client, référence
+/// (« #a1b2 » ou « a1b2 »), ou numéro — « 77 123 » retrouve +22177123… : seuls les
+/// chiffres comptent, à partir de 3.
+bool orderMatchesSearch(PartnerOrder order, String query) {
+  var q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  if (q.startsWith('#')) q = q.substring(1);
+  if (q.isEmpty) return true;
+  final text = [order.customerName, order.reference, order.id]
+      .whereType<String>()
+      .any((v) => v.toLowerCase().contains(q));
+  if (text) return true;
+  final digits = digitsOnly(q);
+  if (!RegExp(r'^[\d\s+().-]+$').hasMatch(q) || digits.length < 3) return false;
+  return [order.customerPhone, order.customerPhone2].whereType<String>().any((p) => digitsOnly(p).contains(digits));
+}
+
 /// « Commandes » : commandes passées sur la boutique en ligne (site + app).
 /// À traiter = encore à encaisser ou à remettre au client.
 class PartnerOrdersTab extends StatefulWidget {
@@ -133,6 +150,8 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
+  String _search = '';
+
   Future<void> _open(PartnerOrder order) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -164,37 +183,64 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
 
     final todo = _todo;
     final all = _all;
-    final visible = _filter == _OrderFilter.todo ? todo : all;
-    final showMore = _filter == _OrderFilter.all && _hasMore;
+    // Une recherche porte sur toutes les commandes lues : on cherche un client, pas un filtre
+    final searching = _search.trim().isNotEmpty;
+    final visible = searching
+        ? all.where((o) => orderMatchesSearch(o, _search)).toList()
+        : _filter == _OrderFilter.todo
+            ? todo
+            : all;
+    final showMore = (searching || _filter == _OrderFilter.all) && _hasMore;
     return RefreshIndicator(
       onRefresh: () => _load(silent: true),
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: SegmentedButton<_OrderFilter>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(value: _OrderFilter.todo, label: Text('À traiter (${todo.length})')),
-                  // Pas de nombre : seules les commandes récentes sont lues
-                  const ButtonSegment(value: _OrderFilter.all, label: Text('Toutes')),
-                ],
-                selected: {_filter},
-                onSelectionChanged: (s) => setState(() => _filter = s.first),
+          if (all.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: TextField(
+                  onChanged: (v) => setState(() => _search = v),
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    hintText: 'Client, téléphone, référence…',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
               ),
             ),
-          ),
+          if (!searching)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: SegmentedButton<_OrderFilter>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(value: _OrderFilter.todo, label: Text('À traiter (${todo.length})')),
+                    // Pas de nombre : seules les commandes récentes sont lues
+                    const ButtonSegment(value: _OrderFilter.all, label: Text('Toutes')),
+                  ],
+                  selected: {_filter},
+                  onSelectionChanged: (s) => setState(() => _filter = s.first),
+                ),
+              ),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 8)),
           if (visible.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: PartnerEmptyState(
                 icon: Icons.receipt_long_outlined,
-                message: all.isEmpty
-                    ? 'Aucune commande en ligne pour l’instant.\n'
-                        'Les commandes passées sur votre boutique (site et app ELM Boutique) arrivent ici.'
-                    : 'Tout est traité : aucune commande à encaisser ou à remettre.',
+                message: searching
+                    ? 'Aucune commande pour « ${_search.trim()} ».'
+                        '${_hasMore ? '\nLa recherche porte sur les commandes récentes : touchez « Voir les commandes '
+                            'plus anciennes » pour chercher plus loin.' : ''}'
+                    : all.isEmpty
+                        ? 'Aucune commande en ligne pour l’instant.\n'
+                            'Les commandes passées sur votre boutique (site et app ELM Boutique) arrivent ici.'
+                        : 'Tout est traité : aucune commande à encaisser ou à remettre.',
               ),
             )
           else
@@ -210,7 +256,8 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
                 ),
               ),
             ),
-          if (showMore && visible.isNotEmpty)
+          // Recherche sans résultat : chercher aussi dans les commandes plus anciennes
+          if (showMore && (visible.isNotEmpty || searching))
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),

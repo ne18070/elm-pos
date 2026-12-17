@@ -550,6 +550,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// Onglet Catalogue (produits ET prestations) : partie affichée
   OffersSection _offersSection = OffersSection.products;
 
+  /// Choix Produits / Prestations, gardé par boutique d'une ouverture à l'autre
+  void _setOffersSection(OffersSection section) {
+    setState(() => _offersSection = section);
+    final business = _business;
+    if (business == null) return;
+    unawaited(SharedPreferences.getInstance()
+        .then((prefs) => PartnerNavStore(prefs).setOffersSection(business.id, section)));
+  }
+
   /// Liste des produits à l'écran : onglet Produits, ou Catalogue sur « Produits »
   bool get _showsProducts =>
       _tab == PartnerTab.products || (_tab == PartnerTab.offers && _offersSection == OffersSection.products);
@@ -1008,6 +1017,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _applySubscription(results[2] as PartnerSubscription?);
         _navPhase = phase;
         _newTabs = PartnerNavStore(prefs).newTabs(business.id);
+        // Catalogue : la partie choisie la dernière fois sur ce téléphone
+        if (changed) _offersSection = PartnerNavStore(prefs).offersSection(business.id) ?? _offersSection;
         // Boutique ouverte : sur le travail du jour (Commandes / Atelier), pas sur les
         // réglages ; Ma boutique reste l'accueil de la mise en route
         if (changed) _tab = partnerHomeTab(_tabs);
@@ -1387,7 +1398,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
                 ),
               ],
               selected: {_offersSection},
-              onSelectionChanged: (s) => setState(() => _offersSection = s.first),
+              onSelectionChanged: (s) => _setOffersSection(s.first),
             ),
           ),
         ),

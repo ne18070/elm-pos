@@ -173,4 +173,13 @@ void main() {
       expect(find.bySemanticsLabel('nouveau'), findsOneWidget);
     });
   });
+
+  test('Catalogue : la partie choisie est gardée par boutique', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PartnerNavStore(await SharedPreferences.getInstance());
+    expect(store.offersSection('b1'), isNull);
+    await store.setOffersSection('b1', OffersSection.services);
+    expect(store.offersSection('b1'), OffersSection.services);
+    expect(store.offersSection('b2'), isNull);
+  });
 }

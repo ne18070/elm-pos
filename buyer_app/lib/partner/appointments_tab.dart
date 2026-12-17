@@ -50,8 +50,18 @@ class PartnerWorkshopTab extends StatefulWidget {
   State<PartnerWorkshopTab> createState() => _PartnerWorkshopTabState();
 }
 
+/// Atelier : faut-il passer sur « Rendez-vous » ? Oui quand des demandes attendent
+/// une réponse (c'est ce que compte la pastille de l'onglet), tant que la personne
+/// n'a pas choisi elle-même. Jamais de retour automatique sur « Travaux » : l'écran
+/// ne bascule pas sous les doigts après la dernière réponse.
+bool workshopShowsAppointments({required bool current, required int pending, required bool userPicked}) =>
+    current || (!userPicked && pending > 0);
+
 class _PartnerWorkshopTabState extends State<PartnerWorkshopTab> {
   late bool _appointments = widget.initialAppointments;
+
+  /// Travaux / Rendez-vous touché par la personne
+  bool _userPicked = false;
 
   @override
   void didUpdateWidget(PartnerWorkshopTab old) {
@@ -84,7 +94,10 @@ class _PartnerWorkshopTabState extends State<PartnerWorkshopTab> {
                 ),
               ],
               selected: {_appointments},
-              onSelectionChanged: (s) => setState(() => _appointments = s.first),
+              onSelectionChanged: (s) => setState(() {
+                _appointments = s.first;
+                _userPicked = true;
+              }),
             ),
           ),
         ),
@@ -97,7 +110,13 @@ class _PartnerWorkshopTabState extends State<PartnerWorkshopTab> {
                 repository: widget.repository,
                 business: widget.business,
                 onPendingCount: (n) {
-                  if (mounted && n != _pending) setState(() => _pending = n);
+                  if (mounted && n != _pending) {
+                    setState(() {
+                      _pending = n;
+                      _appointments =
+                          workshopShowsAppointments(current: _appointments, pending: n, userPicked: _userPicked);
+                    });
+                  }
                   widget.onPendingCount?.call(n);
                 },
               ),
