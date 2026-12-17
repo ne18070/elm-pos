@@ -187,4 +187,46 @@ void main() {
     ));
     expect(find.text('Mise en route'), findsNothing);
   });
+
+  group('Menu commun (boutique, gestion, livreur)', () {
+    Future<void> pumpShell(WidgetTester tester, {VoidCallback? onLeave, VoidCallback? onDelete}) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            appBar: AppBar(title: const Text('Mes livraisons')),
+            drawer: PartnerDrawerShell(
+              header: const PartnerDrawerHeader(name: 'Awa Diop', subtitle: '+221771234567'),
+              onLeave: onLeave,
+              leaveLabel: 'Retour à Chez Awa',
+              onSignOut: () {},
+              children: partnerHelpItems(context, onContact: () {}, onDeleteAccount: onDelete),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.byTooltip('Open navigation menu'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('en-tête, aide, suppression, retour et déconnexion', (tester) async {
+      var left = false;
+      await pumpShell(tester, onLeave: () => left = true, onDelete: () {});
+      expect(find.text('Awa Diop'), findsOneWidget);
+      expect(find.text('AD'), findsOneWidget);
+      expect(find.text('Nous contacter'), findsOneWidget);
+      expect(find.text('Supprimer mon compte'), findsOneWidget);
+      expect(find.text('Se déconnecter'), findsOneWidget);
+      await tester.tap(find.text('Retour à Chez Awa'));
+      await tester.pumpAndSettle();
+      expect(left, isTrue);
+      // Le menu s'est fermé avant l'action
+      expect(find.text('Se déconnecter'), findsNothing);
+    });
+
+    testWidgets('sans écran derrière : pas de retour', (tester) async {
+      await pumpShell(tester);
+      expect(find.text('Retour à Chez Awa'), findsNothing);
+      expect(find.text('Supprimer mon compte'), findsNothing);
+    });
+  });
 }

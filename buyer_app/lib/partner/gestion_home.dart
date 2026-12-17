@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
+import '../widgets/contact_sheet.dart';
+import '../widgets/drawer_items.dart';
+import '../widgets/update_banner.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
+import 'partner_drawer.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 
@@ -17,8 +21,12 @@ class GestionHome extends StatefulWidget {
     required this.access,
     required this.onSignOut,
     required this.onSessionExpired,
+    required this.onNotifications,
+    required this.onDeleteAccount,
+    this.displayName = 'Mon compte',
     this.email,
     this.onOpenDeliveries,
+    this.onOpenShops,
   });
 
   final PartnerRepository repository;
@@ -26,9 +34,18 @@ class GestionHome extends StatefulWidget {
   /// Établissements où ce compte a au moins un droit de gestion
   final List<PartnerBusiness> businesses;
   final Map<String, GestionAccess> access;
+  /// Nom du compte, en tête du menu
+  final String displayName;
   final String? email;
   final Future<void> Function() onSignOut;
   final Future<void> Function() onSessionExpired;
+  final Future<void> Function() onNotifications;
+
+  /// Demande de suppression du compte (exigence des stores, comme le menu partenaire)
+  final VoidCallback onDeleteAccount;
+
+  /// Espace = accueil de l'app : ouvre l'annuaire à sa place
+  final VoidCallback? onOpenShops;
 
   /// Compte aussi livreur d'une boutique : « Mes livraisons »
   final VoidCallback? onOpenDeliveries;
@@ -103,6 +120,67 @@ class _GestionHomeState extends State<GestionHome> {
     await _checkSubscription();
   }
 
+  /// Même menu latéral que l'espace boutique et l'espace livreur
+  Widget _buildDrawer(BuildContext context, GestionAccess access) {
+    final canPop = Navigator.of(context).canPop();
+    return PartnerDrawerShell(
+      header: PartnerDrawerHeader(
+        name: widget.displayName,
+        subtitle: widget.email,
+        business: _business,
+        businessCount: widget.businesses.length,
+        businessCaption: 'Accès gestion',
+        onSwitchBusiness: closeDrawerThen(context, _chooseBusiness),
+      ),
+      onLeave: canPop ? () => Navigator.of(context).maybePop() : widget.onOpenShops,
+      leaveLabel: canPop ? 'Retour à l’annuaire' : partnerDirectoryLabel,
+      leaveIcon: canPop ? Icons.arrow_back_rounded : Icons.travel_explore_rounded,
+      onSignOut: widget.onSignOut,
+      children: [
+        const UpdateBanner(),
+        if (!_blocked && (access.dashboard || access.viewExpenses)) ...[
+          const DrawerGroupTitle('Gestion'),
+          if (access.dashboard)
+            DrawerItem(
+              icon: Icons.insights_outlined,
+              label: 'Tableau de bord',
+              subtitle: 'Ventes, reste à encaisser, meilleures ventes',
+              onTap: closeDrawerThen(
+                context,
+                () => _open(DashboardScreen(repository: widget.repository, business: _business, access: access)),
+              ),
+            ),
+          if (access.viewExpenses)
+            DrawerItem(
+              icon: Icons.receipt_long_outlined,
+              label: 'Dépenses',
+              subtitle: 'Loyer, salaires, transport…',
+              onTap: closeDrawerThen(
+                context,
+                () => _open(ExpensesScreen(repository: widget.repository, business: _business, access: access)),
+              ),
+            ),
+        ],
+        if (widget.onOpenDeliveries != null) ...[
+          const DrawerGroupTitle('Livraisons'),
+          DrawerItem(
+            icon: Icons.delivery_dining_outlined,
+            label: 'Mes livraisons',
+            subtitle: 'Commandes que l’on vous confie en tant que livreur',
+            onTap: closeDrawerThen(context, widget.onOpenDeliveries!),
+          ),
+        ],
+        const DrawerGroupTitle('Paramètres'),
+        PartnerNotificationsItem(onTap: closeDrawerThen(context, () => widget.onNotifications())),
+        ...partnerHelpItems(
+          context,
+          onContact: () => showContactSheet(context),
+          onDeleteAccount: widget.onDeleteAccount,
+        ),
+      ],
+    );
+  }
+
   void _open(Widget screen) {
     Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => screen));
   }
@@ -112,22 +190,8 @@ class _GestionHomeState extends State<GestionHome> {
     final theme = Theme.of(context);
     final access = _access;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gestion'),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'deliveries') widget.onOpenDeliveries?.call();
-              if (value == 'signout') widget.onSignOut();
-            },
-            itemBuilder: (context) => [
-              if (widget.onOpenDeliveries != null)
-                const PopupMenuItem(value: 'deliveries', child: Text('Mes livraisons')),
-              const PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
-            ],
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Gestion')),
+      drawer: _buildDrawer(context, access),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
@@ -167,6 +231,14 @@ class _GestionHomeState extends State<GestionHome> {
                 onTap: () => _open(ExpensesScreen(repository: widget.repository, business: _business, access: access)),
               ),
           ],
+          // Compte aussi livreur : visible ici, pas seulement dans le menu
+          if (widget.onOpenDeliveries != null)
+            _GestionEntry(
+              icon: Icons.delivery_dining_outlined,
+              title: 'Mes livraisons',
+              subtitle: 'Commandes que l’on vous confie en tant que livreur',
+              onTap: widget.onOpenDeliveries!,
+            ),
           const SizedBox(height: 16),
           Text(
             'Votre compte a accès à la gestion de cette boutique. Les produits, les commandes et '

@@ -81,11 +81,12 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void initState() {
     super.initState();
-    PartnerSession.livreurOnly.addListener(_onLivreurOnly);
-    PartnerSession.livreurBrowsing.addListener(_onLivreurBrowsing);
+    PartnerSession.livreurOnly.addListener(_onPartnerHome);
+    PartnerSession.partnerBrowsing.addListener(_onPartnerBrowsing);
     _loadRecents();
     _loadBlocked();
     _restoreNear();
+    _loadPartnerTeam();
     sendPendingBlockReports(widget.repository, widget.store);
     _linkSubscription = AppLinks().uriLinkStream.listen(_handleIncomingLink);
     // Toucher d'une notification de suivi → écran de suivi
@@ -102,31 +103,49 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   AppLifecycleListener? _updateLifecycle;
 
-  /// Alerte touchée par un livreur : rouvre « Mes livraisons » sur la bonne boutique
-  PartnerAlert? _livreurAlert;
+  /// Téléphone d'une boutique (équipe connectée, pas un simple livreur) : l'en-tête
+  /// propose « Ma boutique » en un toucher, sans passer par le menu
+  bool _partnerTeam = false;
 
-  /// Livreur connecté ou déconnecté : l'accueil change, rien ne reste ouvert par-dessus
-  void _onLivreurOnly() {
+  Future<void> _loadPartnerTeam() async {
+    final team = await PartnerSession.blocksClientAccount();
+    if (mounted && team != _partnerTeam) setState(() => _partnerTeam = team);
+  }
+
+  /// Espace partenaire, puis relecture au retour (connexion / déconnexion faite dedans)
+  Future<void> _openPartner() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const PartnerScreen()));
+    await _loadPartnerTeam();
+  }
+
+  /// Alerte touchée quand l'espace partenaire est l'accueil : il est recréé sur
+  /// l'alerte (bonne boutique, bon onglet), sans second espace par-dessus
+  PartnerAlert? _homeAlert;
+
+  /// Livreur connecté ou déconnecté (ou session partenaire oubliée) : l'accueil
+  /// change, rien ne reste ouvert par-dessus
+  void _onPartnerHome() {
     if (!mounted) return;
-    setState(() => _livreurAlert = null);
+    setState(() => _homeAlert = null);
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  /// Livreur : annuaire ouvert ou retour à « Mes livraisons »
-  void _onLivreurBrowsing() {
+  /// Annuaire ouvert depuis l'espace partenaire, ou retour à celui-ci
+  void _onPartnerBrowsing() {
     if (mounted) setState(() {});
   }
 
-  /// Livreur dans l'annuaire : retour à « Mes livraisons », rien ne reste ouvert
-  void _backToDeliveries() {
+  /// Dans l'annuaire : retour à l'espace partenaire (« Mes livraisons » ou la
+  /// boutique), rien ne reste ouvert
+  void _backToPartnerHome() {
     Navigator.of(context).popUntil((route) => route.isFirst);
-    PartnerSession.livreurBrowsing.value = false;
+    PartnerSession.partnerBrowsing.value = false;
   }
 
   @override
   void dispose() {
-    PartnerSession.livreurOnly.removeListener(_onLivreurOnly);
-    PartnerSession.livreurBrowsing.removeListener(_onLivreurBrowsing);
+    PartnerSession.livreurOnly.removeListener(_onPartnerHome);
+    PartnerSession.partnerBrowsing.removeListener(_onPartnerBrowsing);
     _updateLifecycle?.dispose();
     _linkSubscription?.cancel();
     _debounce?.cancel();
@@ -293,7 +312,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         onOpenTracking: _openMyTracking,
         onOpenLink: _openLinkSheet,
         onOpenAccount: _openClientAccount,
-        onOpenPartner: () => PartnerSession.livreurOnly.value ? _backToDeliveries() : _push(const PartnerScreen()),
+        onOpenPartner: () => PartnerSession.partnerHome ? _backToPartnerHome() : unawaited(_openPartner()),
         onNotifications: () => _push(const NotificationsScreen()),
         onBlocked: _openBlocked,
         onContact: () => showContactSheet(context),
@@ -348,9 +367,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     // espace partenaire sur l'onglet concerné
     final partnerAlert = PartnerAlert.fromUri(uri);
     if (partnerAlert != null) {
-      if (PartnerSession.livreurOnly.value) {
-        PartnerSession.livreurBrowsing.value = false;
-        setState(() => _livreurAlert = partnerAlert);
+      if (PartnerSession.partnerHome) {
+        PartnerSession.partnerBrowsing.value = false;
+        setState(() => _homeAlert = partnerAlert);
         Navigator.of(context).popUntil((route) => route.isFirst);
         return;
       }
@@ -360,6 +379,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         ),
         (route) => route.isFirst,
       );
+      await _loadPartnerTeam();
       return;
     }
     // Alerte de sécurité du compte (/mon-compte, migration 201) : « Mon code
@@ -501,9 +521,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   Widget build(BuildContext context) {
     // Livreur : « Mes livraisons » est l'accueil. Cet écran reste dessous pour les liens,
     // les notifications et les mises à jour.
-    final browsing = PartnerSession.livreurOnly.value && PartnerSession.livreurBrowsing.value;
-    if (PartnerSession.livreurOnly.value && !browsing) {
-      return PartnerScreen(key: ObjectKey(_livreurAlert), alert: _livreurAlert);
+    final partnerHome = PartnerSession.partnerHome;
+    final browsing = partnerHome && PartnerSession.partnerBrowsing.value;
+    if (partnerHome && !browsing) {
+      return PartnerScreen(key: ObjectKey(_homeAlert), alert: _homeAlert);
     }
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
@@ -511,16 +532,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       // Icônes de la barre d'état en clair sur le bandeau marine
       value: SystemUiOverlayStyle.light,
       child: PopScope(
-        // Livreur dans l'annuaire : retour arrière = « Mes livraisons »
+        // Annuaire ouvert depuis l'espace partenaire : retour arrière = cet espace
         canPop: !browsing,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && browsing) _backToDeliveries();
+          if (!didPop && browsing) _backToPartnerHome();
         },
         child: Scaffold(
         drawer: _buildDrawer(),
-        floatingActionButton: browsing
+        // Livreur : bouton de retour flottant ; équipe d'une boutique : « Ma boutique »
+        // de l'en-tête suffit
+        floatingActionButton: browsing && PartnerSession.livreurOnly.value
             ? FloatingActionButton.extended(
-                onPressed: _backToDeliveries,
+                onPressed: _backToPartnerHome,
                 icon: const Icon(Icons.delivery_dining_outlined),
                 label: const Text('Mes livraisons'),
               )
@@ -540,6 +563,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         searchController: _searchController,
                         onSearchChanged: _onSearchChanged,
                         onOpenTracking: _openMyTracking,
+                        onOpenPartner: !_partnerTeam
+                            ? null
+                            : browsing
+                                ? _backToPartnerHome
+                                : () => unawaited(_openPartner()),
                       ),
                     ),
                     // Onglets épinglés : l'absorbeur indique aux pages la hauteur masquée
@@ -985,11 +1013,15 @@ class _HomeHeader extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.onOpenTracking,
+    this.onOpenPartner,
   });
 
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onOpenTracking;
+
+  /// Téléphone d'une boutique : « Ma boutique » remplace « Mon espace » (resté dans le menu)
+  final VoidCallback? onOpenPartner;
 
   @override
   Widget build(BuildContext context) {
@@ -1028,13 +1060,13 @@ class _HomeHeader extends StatelessWidget {
               const Spacer(),
               // Commandes et services du client : le libellé dit ce que l'icône seule ne disait pas
               TextButton.icon(
-                onPressed: onOpenTracking,
+                onPressed: onOpenPartner ?? onOpenTracking,
                 style: TextButton.styleFrom(
                   foregroundColor: onBand,
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
-                icon: const Icon(Icons.receipt_long_outlined),
-                label: const Text('Mon espace'),
+                icon: Icon(onOpenPartner != null ? Icons.storefront_outlined : Icons.receipt_long_outlined),
+                label: Text(onOpenPartner != null ? 'Ma boutique' : 'Mon espace'),
               ),
             ],
           ),

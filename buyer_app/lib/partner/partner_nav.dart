@@ -33,6 +33,14 @@ List<PartnerTab> partnerTabs({
   ];
 }
 
+/// Onglet ouvert à l'arrivée dans une boutique : le premier onglet de travail
+/// (Commandes ou Atelier, selon l'activité principale) — c'est là qu'arrivent les
+/// clients. Sans onglet de travail (mise en route) : Ma boutique.
+PartnerTab partnerHomeTab(List<PartnerTab> tabs) => tabs.firstWhere(
+      operationalTabs.contains,
+      orElse: () => tabs.isEmpty ? PartnerTab.shop : tabs.first,
+    );
+
 /// Étape de la navigation, mémorisée par boutique sur ce téléphone
 enum PartnerNavPhase { onboarding, full }
 

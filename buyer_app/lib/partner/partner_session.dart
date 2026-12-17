@@ -80,6 +80,7 @@ class PartnerSession extends ChangeNotifier {
   static String? livreurRefusal;
 
   static const _livreurOnlyKey = 'partner_livreur_only';
+  static const _teamHomeKey = 'partner_team_home';
   static const _teamBusinessesKey = 'partner_team_businesses';
 
   /// Boutiques dont le compte connecté fait partie de l'équipe (tout rôle sauf
@@ -101,14 +102,32 @@ class PartnerSession extends ChangeNotifier {
   /// livraisons » à la place de l'annuaire (HomeScreen). Lu au démarrage, avant le premier écran.
   static final livreurOnly = ValueNotifier<bool>(false);
 
-  /// Livreur parti commander dans une boutique (« Boutiques ELM ») : l'annuaire
-  /// remplace « Mes livraisons » jusqu'au retour (bouton, retour arrière, alerte).
-  /// En mémoire seulement : l'app rouvre toujours sur « Mes livraisons ».
-  static final livreurBrowsing = ValueNotifier<bool>(false);
+  /// Compte de l'équipe d'une boutique (propriétaire, gérant, accès gestion) connecté
+  /// sur ce téléphone : l'app s'ouvre sur l'espace partenaire à la place de l'annuaire.
+  /// Lu au démarrage seulement (setTeamHome n'écrit que pour le prochain lancement).
+  static final teamHome = ValueNotifier<bool>(false);
+
+  /// L'espace partenaire est l'accueil de l'app (livreur ou équipe d'une boutique)
+  static bool get partnerHome => livreurOnly.value || teamHome.value;
+
+  /// Parti voir l'annuaire depuis l'espace partenaire servant d'accueil : l'annuaire
+  /// le remplace jusqu'au retour (bouton, retour arrière, alerte). En mémoire
+  /// seulement : l'app rouvre toujours sur l'espace partenaire.
+  static final partnerBrowsing = ValueNotifier<bool>(false);
 
   static Future<void> loadLivreurOnly() async {
     final prefs = await SharedPreferences.getInstance();
-    livreurOnly.value = (prefs.getBool(_livreurOnlyKey) ?? false) && prefs.getString(_storageKey) != null;
+    final signedIn = prefs.getString(_storageKey) != null;
+    livreurOnly.value = (prefs.getBool(_livreurOnlyKey) ?? false) && signedIn;
+    teamHome.value = !livreurOnly.value && (prefs.getBool(_teamHomeKey) ?? false) && signedIn;
+  }
+
+  /// Équipe d'une boutique : l'espace partenaire devient l'accueil au PROCHAIN
+  /// lancement (jamais en cours d'utilisation : l'écran ouvert ne se ferme pas sous
+  /// les doigts, à la première connexion comme à la création de la boutique)
+  static Future<void> setTeamHome(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_teamHomeKey, value);
   }
 
   /// Rôles du compte relus. Devenu gérant : compte au prochain lancement seulement, pour
@@ -123,9 +142,11 @@ class PartnerSession extends ChangeNotifier {
   static Future<void> _forget(SharedPreferences prefs) async {
     await prefs.remove(_storageKey);
     await prefs.remove(_livreurOnlyKey);
+    await prefs.remove(_teamHomeKey);
     await prefs.remove(_teamBusinessesKey);
     livreurOnly.value = false;
-    livreurBrowsing.value = false;
+    teamHome.value = false;
+    partnerBrowsing.value = false;
   }
 
   Future<void>? _restoring;

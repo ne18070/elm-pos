@@ -63,6 +63,23 @@ void main() {
     });
   });
 
+  group('Onglet d\'arrivée', () {
+    test('boutique en activité : Commandes, pas Ma boutique', () {
+      final tabs = partnerTabs(sellsProducts: true, hasServices: true, serviceFirst: false, onboarding: false);
+      expect(partnerHomeTab(tabs), PartnerTab.orders);
+    });
+
+    test('services d\'abord : Atelier', () {
+      final tabs = partnerTabs(sellsProducts: true, hasServices: true, serviceFirst: true, onboarding: false);
+      expect(partnerHomeTab(tabs), PartnerTab.workshop);
+    });
+
+    test('mise en route : Ma boutique', () {
+      final tabs = partnerTabs(sellsProducts: true, hasServices: false, serviceFirst: false, onboarding: true);
+      expect(partnerHomeTab(tabs), PartnerTab.shop);
+    });
+  });
+
   group('Étape de départ', () {
     test('boutique neuve d’un responsable : mise en route', () {
       expect(initialNavPhase(role: 'owner', productCount: 0, serviceCount: 0), PartnerNavPhase.onboarding);

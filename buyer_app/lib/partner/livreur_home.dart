@@ -14,9 +14,12 @@ import 'delivery_failure.dart';
 import 'handover_location.dart';
 import '../widgets/contact_sheet.dart';
 import '../widgets/common.dart';
+import '../widgets/drawer_items.dart';
+import '../widgets/update_banner.dart';
 import 'livreur_cash.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
+import 'partner_drawer.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -34,10 +37,12 @@ class LivreurHome extends StatefulWidget {
     required this.onSignOut,
     required this.onSessionExpired,
     required this.onNotifications,
+    this.displayName = 'Mon compte',
     this.initialBusinessId,
     this.onExit,
     this.exitLabel,
     this.onOpenShops,
+    this.onDeleteAccount,
   });
 
   /// Boutique d'une alerte « Nouvelle livraison » touchée
@@ -46,6 +51,9 @@ class LivreurHome extends StatefulWidget {
   final PartnerRepository repository;
   final List<PartnerBusiness> businesses;
   final String? email;
+
+  /// Nom du compte, en tête du menu
+  final String displayName;
   final Future<void> Function() onSignOut;
 
   /// Session expirée : déconnexion sans confirmation
@@ -60,6 +68,10 @@ class LivreurHome extends StatefulWidget {
   /// Compte seulement livreur (« Mes livraisons » = accueil) : ouvre l'annuaire pour
   /// commander comme client. null : l'annuaire est déjà derrière.
   final VoidCallback? onOpenShops;
+
+  /// Demande de suppression du compte (exigence des stores : un livreur peut créer
+  /// son compte dans l'app, par son numéro)
+  final VoidCallback? onDeleteAccount;
 
   @override
   State<LivreurHome> createState() => _LivreurHomeState();
@@ -287,6 +299,65 @@ class _LivreurHomeState extends State<LivreurHome> {
     } catch (_) {
       // Migration 205 absente ou hors ligne : la liste reste à jour à l'ouverture
     }
+  }
+
+  /// Même menu latéral que l'espace boutique et l'espace gestion
+  Widget _buildDrawer(BuildContext context) {
+    final onExit = widget.onExit;
+    final canPop = Navigator.of(context).canPop();
+    final scheme = Theme.of(context).colorScheme;
+    return PartnerDrawerShell(
+      header: PartnerDrawerHeader(
+        name: widget.displayName,
+        subtitle: widget.email,
+        // Une seule boutique : rappelée sous le nom (plusieurs : filtre sur l'écran)
+        business: _shops.length == 1 ? _shops.first : null,
+        businessCaption: 'Livreur',
+      ),
+      onLeave: onExit ?? (canPop ? () => Navigator.of(context).maybePop() : null),
+      leaveLabel: onExit != null
+          ? (widget.exitLabel == null ? 'Retour à ma boutique' : 'Retour à ${widget.exitLabel}')
+          : 'Retour à l’annuaire',
+      onSignOut: widget.onSignOut,
+      children: [
+        const UpdateBanner(),
+        const DrawerGroupTitle('Livraisons'),
+        DrawerItem(
+          icon: Icons.badge_outlined,
+          label: 'Mon code livreur',
+          subtitle: 'À donner à une boutique ou à un client',
+          onTap: closeDrawerThen(context, () => unawaited(_showMyCode())),
+        ),
+        if (_cash.isNotEmpty)
+          DrawerItem(
+            icon: Icons.payments_outlined,
+            label: _cash.length == 1 ? _cash.values.first.accountTitle : 'Mon argent par boutique',
+            onTap: closeDrawerThen(context, () => unawaited(_chooseCash())),
+          ),
+        if (widget.onOpenShops != null)
+          DrawerItem(
+            icon: Icons.storefront_outlined,
+            label: 'Commander dans une boutique',
+            subtitle: 'Vous êtes aussi client',
+            onTap: closeDrawerThen(context, widget.onOpenShops!),
+          ),
+        const DrawerGroupTitle('Paramètres'),
+        PartnerNotificationsItem(onTap: closeDrawerThen(context, () => unawaited(_openNotifications()))),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          secondary: Icon(Icons.my_location_rounded, color: scheme.onSurfaceVariant),
+          title: const Text('Position à « Livrée »'),
+          subtitle: const Text('Enregistrée une fois, comme preuve de livraison'),
+          value: _recordLocation == true,
+          onChanged: _locationBusy ? null : (value) => unawaited(_setRecordLocation(value)),
+        ),
+        ...partnerHelpItems(
+          context,
+          onContact: () => showContactSheet(context),
+          onDeleteAccount: widget.onDeleteAccount,
+        ),
+      ],
+    );
   }
 
   Future<void> _openNotifications() async {
@@ -707,13 +778,6 @@ class _LivreurHomeState extends State<LivreurHome> {
     final onExit = widget.onExit;
     final scaffold = Scaffold(
       appBar: AppBar(
-        leading: onExit == null
-            ? null
-            : IconButton(
-                tooltip: widget.exitLabel == null ? 'Retour à ma boutique' : 'Retour à ${widget.exitLabel}',
-                onPressed: onExit,
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -728,39 +792,8 @@ class _LivreurHomeState extends State<LivreurHome> {
             ),
           ],
         ),
-        actions: [
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'shops') widget.onOpenShops?.call();
-              if (value == 'cash') _chooseCash();
-              if (value == 'code') _showMyCode();
-              if (value == 'notifications') _openNotifications();
-              if (value == 'location') _setRecordLocation(_recordLocation != true);
-              if (value == 'contact') showContactSheet(context);
-              if (value == 'signout') widget.onSignOut();
-            },
-            itemBuilder: (context) => [
-              if (widget.onOpenShops != null)
-                const PopupMenuItem(value: 'shops', child: Text('Commander dans une boutique')),
-              if (_cash.isNotEmpty)
-                PopupMenuItem(
-                  value: 'cash',
-                  child: Text(_cash.length == 1 ? _cash.values.first.accountTitle : 'Mon argent par boutique'),
-                ),
-              const PopupMenuItem(value: 'code', child: Text('Mon code livreur')),
-              const PopupMenuItem(value: 'notifications', child: Text('Notifications')),
-              PopupMenuItem(
-                value: 'location',
-                child: Text(_recordLocation == true
-                    ? 'Ne plus enregistrer ma position à « Livrée »'
-                    : 'Enregistrer ma position à « Livrée »'),
-              ),
-              const PopupMenuItem(value: 'contact', child: Text('Contacter ELM')),
-              const PopupMenuItem(value: 'signout', child: Text('Se déconnecter')),
-            ],
-          ),
-        ],
       ),
+      drawer: _buildDrawer(context),
       body: _loading
           ? const ListSkeleton()
           : _error != null

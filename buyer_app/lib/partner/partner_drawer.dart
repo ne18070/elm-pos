@@ -157,6 +157,7 @@ class PartnerDrawer extends StatelessWidget {
     this.onOpenExpenses,
     this.onInviteClients,
     this.onLeave,
+    this.onOpenShops,
     this.onShowAllTabs,
     this.canRenewInApp = true,
     this.onRenew,
@@ -195,6 +196,10 @@ class PartnerDrawer extends StatelessWidget {
   /// balayage depuis le bord ouvre ce menu au lieu de revenir en arrière
   final VoidCallback? onLeave;
 
+  /// Espace partenaire = accueil de l'app (rien derrière) : ouvre l'annuaire à sa
+  /// place, en bas du menu au lieu du retour
+  final VoidCallback? onOpenShops;
+
   /// Navigation réduite de la mise en route : afficher tout de suite tous les
   /// onglets, sans attendre la fin des étapes
   final VoidCallback? onShowAllTabs;
@@ -214,145 +219,162 @@ class PartnerDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = business;
     final access = PartnerMenuAccess(b?.role ?? '');
-    final scheme = Theme.of(context).colorScheme;
     final showSetup = b != null &&
         access.seesSetupGuide &&
         setupSteps.isNotEmpty &&
         setupSteps.any((s) => !s.done);
 
+    return PartnerDrawerShell(
+      header: PartnerDrawerHeader(
+        name: partnerDisplayName(user),
+        subtitle: user?.email,
+        avatarUrl: '${user?.userMetadata?['avatar_url'] ?? ''}'.trim(),
+        business: b,
+        businessCount: businessCount,
+        onSwitchBusiness: _closeThen(context, onSwitchBusiness),
+      ),
+      onLeave: onLeave ?? onOpenShops,
+      leaveLabel: onLeave == null && onOpenShops != null ? partnerDirectoryLabel : 'Retour à l’annuaire',
+      leaveIcon: onLeave == null && onOpenShops != null ? Icons.travel_explore_rounded : Icons.arrow_back_rounded,
+      onSignOut: onSignOut,
+      children: [
+        const UpdateBanner(),
+        if (showSetup)
+          PartnerSetupCard(
+            steps: setupSteps,
+            onOpen: (step) => _closeThen(context, () => onOpenTarget(step.target))(),
+            onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
+          ),
+
+        if (onOpenDashboard != null || onOpenExpenses != null) const DrawerGroupTitle('Gestion'),
+        if (onOpenDashboard != null)
+          DrawerItem(
+            icon: Icons.insights_outlined,
+            label: 'Tableau de bord',
+            subtitle: 'Ventes, reste à encaisser, meilleures ventes',
+            onTap: _closeThen(context, onOpenDashboard!),
+          ),
+        if (onOpenExpenses != null)
+          DrawerItem(
+            icon: Icons.receipt_long_outlined,
+            label: 'Dépenses',
+            subtitle: 'Loyer, salaires, transport…',
+            onTap: _closeThen(context, onOpenExpenses!),
+          ),
+
+        if (onOpenDeliveries != null || onOpenLivreursCash != null) const DrawerGroupTitle('Livraisons'),
+        if (onOpenDeliveries != null)
+          DrawerItem(
+            icon: Icons.delivery_dining_outlined,
+            label: 'Mes livraisons',
+            subtitle: 'Commandes que l’on vous confie en tant que livreur',
+            onTap: _closeThen(context, onOpenDeliveries!),
+          ),
+        if (onOpenLivreursCash != null)
+          DrawerItem(
+            icon: Icons.payments_outlined,
+            label: 'Argent des livreurs',
+            subtitle: livreursCashLabel,
+            onTap: _closeThen(context, onOpenLivreursCash!),
+          ),
+
+        // ── Compte ── (changer de boutique : l'en-tête ci-dessus ; « Ma boutique » :
+        // l'onglet de la barre du bas — pas de doublon ici, le menu reste court)
+        if (b != null && access.canManageSubscription) ...[
+          const DrawerGroupTitle('Compte'),
+          _SubscriptionItem(
+            subscription: subscription,
+            onTap: canRenewInApp && onRenew != null ? _closeThen(context, onRenew!) : null,
+          ),
+        ],
+
+        // ── Paramètres ──
+        const DrawerGroupTitle('Paramètres'),
+        if (b != null) ...[
+          DrawerItem(
+            icon: Icons.star_outline_rounded,
+            label: 'Avis clients',
+            badge: unansweredReviews,
+            onTap: _closeThen(context, onOpenReviews),
+          ),
+          if (onInviteClients != null && access.canInviteClients)
+            DrawerItem(
+              icon: Icons.person_add_alt_outlined,
+              label: 'Inviter mes clients',
+              subtitle: 'Depuis vos contacts, par WhatsApp',
+              onTap: _closeThen(context, onInviteClients!),
+            ),
+        ],
+        PartnerNotificationsItem(onTap: _closeThen(context, onNotifications)),
+
+        ...partnerHelpItems(context, onContact: onContact, onDeleteAccount: onDeleteAccount),
+      ],
+    );
+  }
+}
+
+// ─── Modèle commun ────────────────────────────────────────────────────────────
+
+/// Entrée du bas des menus quand l'espace partenaire est l'accueil de l'app
+const partnerDirectoryLabel = 'Voir les boutiques ELM';
+
+/// Ferme le menu, puis lance l'action (sinon une page poussée s'ouvrirait sous le
+/// menu encore visible)
+VoidCallback closeDrawerThen(BuildContext context, VoidCallback action) => () {
+      Navigator.of(context).pop();
+      action();
+    };
+
+/// Menu latéral commun aux espaces professionnels (boutique, gestion, livreur) :
+/// même en-tête, mêmes groupes, et en bas, toujours visibles, le retour (s'il y a un
+/// écran derrière) et la déconnexion.
+class PartnerDrawerShell extends StatelessWidget {
+  const PartnerDrawerShell({
+    super.key,
+    required this.header,
+    required this.children,
+    required this.onSignOut,
+    this.onLeave,
+    this.leaveLabel = 'Retour à l’annuaire',
+    this.leaveIcon = Icons.arrow_back_rounded,
+  });
+
+  final Widget header;
+  final List<Widget> children;
+  final VoidCallback onSignOut;
+
+  /// Retour à l'écran de derrière (annuaire, boutique gérée…) : sur iPhone, le
+  /// balayage depuis le bord ouvre ce menu au lieu de revenir en arrière
+  final VoidCallback? onLeave;
+  final String leaveLabel;
+  final IconData leaveIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Drawer(
       child: SafeArea(
         child: Column(
           children: [
-            _Header(
-              user: user,
-              business: b,
-              businessCount: businessCount,
-              onSwitchBusiness: _closeThen(context, onSwitchBusiness),
-            ),
+            header,
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 8),
-                children: [
-                  const UpdateBanner(),
-                  if (showSetup)
-                    PartnerSetupCard(
-                      steps: setupSteps,
-                      onOpen: (step) => _closeThen(context, () => onOpenTarget(step.target))(),
-                      onShowAllTabs: onShowAllTabs == null ? null : _closeThen(context, onShowAllTabs!),
-                    ),
-
-                  if (onOpenDashboard != null || onOpenExpenses != null)
-                    const DrawerGroupTitle('Gestion'),
-                  if (onOpenDashboard != null)
-                    DrawerItem(
-                      icon: Icons.insights_outlined,
-                      label: 'Tableau de bord',
-                      subtitle: 'Ventes, reste à encaisser, meilleures ventes',
-                      onTap: _closeThen(context, onOpenDashboard!),
-                    ),
-                  if (onOpenExpenses != null)
-                    DrawerItem(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Dépenses',
-                      subtitle: 'Loyer, salaires, transport…',
-                      onTap: _closeThen(context, onOpenExpenses!),
-                    ),
-
-                  if (onOpenDeliveries != null || onOpenLivreursCash != null)
-                    const DrawerGroupTitle('Livraisons'),
-                  if (onOpenDeliveries != null)
-                    DrawerItem(
-                      icon: Icons.delivery_dining_outlined,
-                      label: 'Mes livraisons',
-                      subtitle: 'Commandes que l’on vous confie en tant que livreur',
-                      onTap: _closeThen(context, onOpenDeliveries!),
-                    ),
-                  if (onOpenLivreursCash != null)
-                    DrawerItem(
-                      icon: Icons.payments_outlined,
-                      label: 'Argent des livreurs',
-                      subtitle: livreursCashLabel,
-                      onTap: _closeThen(context, onOpenLivreursCash!),
-                    ),
-
-                  // ── Compte ── (changer de boutique : l'en-tête ci-dessus ; « Ma boutique » :
-                  // l'onglet de la barre du bas — pas de doublon ici, le menu reste court)
-                  if (b != null && access.canManageSubscription) ...[
-                    const DrawerGroupTitle('Compte'),
-                    _SubscriptionItem(
-                      subscription: subscription,
-                      onTap: canRenewInApp && onRenew != null ? _closeThen(context, onRenew!) : null,
-                    ),
-                  ],
-
-                  // ── Paramètres ──
-                  const DrawerGroupTitle('Paramètres'),
-                  if (b != null) ...[
-                    DrawerItem(
-                      icon: Icons.star_outline_rounded,
-                      label: 'Avis clients',
-                      badge: unansweredReviews,
-                      onTap: _closeThen(context, onOpenReviews),
-                    ),
-                    if (onInviteClients != null && access.canInviteClients)
-                      DrawerItem(
-                        icon: Icons.person_add_alt_outlined,
-                        label: 'Inviter mes clients',
-                        subtitle: 'Depuis vos contacts, par WhatsApp',
-                        onTap: _closeThen(context, onInviteClients!),
-                      ),
-                  ],
-                  DrawerItem(
-                    icon: Icons.notifications_outlined,
-                    label: 'Notifications',
-                    subtitle: 'Vérifier et tester sur ce téléphone',
-                    onTap: _closeThen(context, onNotifications),
-                  ),
-
-                  // ── Aide ──
-                  const DrawerGroupTitle('Aide'),
-                  DrawerItem(
-                    icon: Icons.support_agent_outlined,
-                    label: 'Nous contacter',
-                    onTap: _closeThen(context, onContact),
-                  ),
-                  DrawerItem(
-                    icon: Icons.description_outlined,
-                    label: 'Conditions d’utilisation',
-                    onTap: () => openExternal(context, Uri.parse(AppConfig.termsUrl)),
-                  ),
-                  DrawerItem(
-                    icon: Icons.privacy_tip_outlined,
-                    label: 'Confidentialité',
-                    onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
-                  ),
-                  // Action définitive : en fin de liste, à l'écart des actions courantes
-                  // (toujours accessible, exigence des stores)
-                  const Divider(height: 24, indent: 16, endIndent: 16),
-                  DrawerItem(
-                    icon: Icons.person_remove_outlined,
-                    label: 'Supprimer mon compte',
-                    color: scheme.error,
-                    onTap: _closeThen(context, onDeleteAccount),
-                  ),
-                ],
+                children: children,
               ),
             ),
-
-            // ── Bas du menu, toujours visible ──
             const Divider(height: 1),
             if (onLeave != null)
               DrawerItem(
-                icon: Icons.arrow_back_rounded,
-                label: 'Retour à l’annuaire',
-                onTap: _closeThen(context, onLeave!),
+                icon: leaveIcon,
+                label: leaveLabel,
+                onTap: closeDrawerThen(context, onLeave!),
               ),
             DrawerItem(
               icon: Icons.logout_rounded,
               label: 'Se déconnecter',
               color: scheme.error,
-              onTap: _closeThen(context, onSignOut),
+              onTap: closeDrawerThen(context, onSignOut),
             ),
             const SizedBox(height: 4),
           ],
@@ -362,40 +384,105 @@ class PartnerDrawer extends StatelessWidget {
   }
 }
 
+/// « Notifications », même libellé dans tous les menus
+class PartnerNotificationsItem extends StatelessWidget {
+  const PartnerNotificationsItem({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => DrawerItem(
+        icon: Icons.notifications_outlined,
+        label: 'Notifications',
+        subtitle: 'Vérifier et tester sur ce téléphone',
+        onTap: onTap,
+      );
+}
+
+/// Groupe « Aide » + suppression du compte, en fin de chaque menu (la suppression
+/// est une exigence des stores : toujours accessible, à l'écart des actions courantes)
+List<Widget> partnerHelpItems(
+  BuildContext context, {
+  required VoidCallback onContact,
+  required VoidCallback? onDeleteAccount,
+}) =>
+    [
+      const DrawerGroupTitle('Aide'),
+      DrawerItem(
+        icon: Icons.support_agent_outlined,
+        label: 'Nous contacter',
+        onTap: closeDrawerThen(context, onContact),
+      ),
+      DrawerItem(
+        icon: Icons.description_outlined,
+        label: 'Conditions d’utilisation',
+        onTap: () => openExternal(context, Uri.parse(AppConfig.termsUrl)),
+      ),
+      DrawerItem(
+        icon: Icons.privacy_tip_outlined,
+        label: 'Confidentialité',
+        onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
+      ),
+      if (onDeleteAccount != null) ...[
+        const Divider(height: 24, indent: 16, endIndent: 16),
+        DrawerItem(
+          icon: Icons.person_remove_outlined,
+          label: 'Supprimer mon compte',
+          color: Theme.of(context).colorScheme.error,
+          onTap: closeDrawerThen(context, onDeleteAccount),
+        ),
+      ],
+    ];
+
 // ─── En-tête ──────────────────────────────────────────────────────────────────
 
-/// Nom affiché : celui du compte, sinon le début de l'adresse email
+/// Nom affiché : celui du compte, sinon le début de l'adresse email, sinon le numéro
+/// (livreur connecté par numéro)
 String partnerDisplayName(User? user) {
   final meta = user?.userMetadata ?? const {};
   final name = '${meta['full_name'] ?? meta['name'] ?? ''}'.trim();
   if (name.isNotEmpty) return name;
   final email = user?.email ?? '';
-  return email.contains('@') ? email.split('@').first : (email.isEmpty ? 'Mon compte' : email);
+  if (email.contains('@')) return email.split('@').first;
+  if (email.isNotEmpty) return email;
+  final phone = user?.phone ?? '';
+  return phone.isEmpty ? 'Mon compte' : '+$phone';
 }
 
 /// Initiales de l'avatar : « Awa Diop » → « AD », « moussa » → « M »
 String partnerInitials(String name) => drawerInitials(name);
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.user,
-    required this.business,
-    required this.businessCount,
-    required this.onSwitchBusiness,
+/// En-tête des menus professionnels : avatar, nom, email ou numéro, et la boutique
+/// active (touchée : changer de boutique, s'il y en a plusieurs)
+class PartnerDrawerHeader extends StatelessWidget {
+  const PartnerDrawerHeader({
+    super.key,
+    required this.name,
+    this.subtitle,
+    this.avatarUrl = '',
+    this.business,
+    this.businessCount = 0,
+    this.onSwitchBusiness,
+    this.businessCaption,
   });
 
-  final User? user;
+  final String name;
+  final String? subtitle;
+  final String avatarUrl;
   final PartnerBusiness? business;
   final int businessCount;
-  final VoidCallback onSwitchBusiness;
+  final VoidCallback? onSwitchBusiness;
+
+  /// Sous le nom de la boutique ; par défaut le rôle (« Gérant »…)
+  final String? businessCaption;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final name = partnerDisplayName(user);
-    final avatarUrl = '${user?.userMetadata?['avatar_url'] ?? ''}'.trim();
     final b = business;
+    final sub = (subtitle ?? '').trim();
+    final canSwitch = businessCount > 1 && onSwitchBusiness != null;
     return Container(
       width: double.infinity,
       color: scheme.primaryContainer,
@@ -417,9 +504,9 @@ class _Header extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleMedium?.copyWith(color: scheme.onPrimaryContainer),
           ),
-          if ((user?.email ?? '').isNotEmpty)
+          if (sub.isNotEmpty && sub != name)
             Text(
-              user!.email!,
+              sub,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(color: scheme.onPrimaryContainer.withValues(alpha: 0.8)),
@@ -431,7 +518,7 @@ class _Header extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               child: InkWell(
                 borderRadius: BorderRadius.circular(12),
-                onTap: businessCount > 1 ? onSwitchBusiness : null,
+                onTap: canSwitch ? onSwitchBusiness : null,
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: Row(
@@ -444,13 +531,13 @@ class _Header extends StatelessWidget {
                           children: [
                             Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
                             Text(
-                              partnerRoleLabel(b.role),
+                              businessCaption ?? partnerRoleLabel(b.role),
                               style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
                             ),
                           ],
                         ),
                       ),
-                      if (businessCount > 1) const Icon(Icons.unfold_more_rounded, size: 20),
+                      if (canSwitch) const Icon(Icons.unfold_more_rounded, size: 20),
                     ],
                   ),
                 ),

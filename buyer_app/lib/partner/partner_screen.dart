@@ -582,7 +582,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
 
   /// Onglets selon l'activité : boutique → Produits + Commandes ; services →
   /// Atelier + Prestations (avant Produits si c'est l'activité principale). Ma boutique
-  /// toujours en premier : c'est l'accueil de l'espace (ce que voient les clients).
+  /// toujours en premier (ce que voient les clients) ; l'espace s'ouvre sur le premier onglet de
+  /// travail (partnerHomeTab).
   /// 5 au plus : la barre du bas reste lisible.
   ///
   /// Boutique neuve (mise en route) : seulement les onglets qui la préparent ;
@@ -829,6 +830,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _phoneLivreur = phoneLivreur;
         _needsLivreurName = needsName;
       });
+      // Équipe d'une boutique : l'espace partenaire sera l'accueil au prochain lancement
+      unawaited(PartnerSession.setTeamHome(manageable.isNotEmpty || gestionOnly.isNotEmpty));
       unawaited(PartnerSession.setLivreurOnly(manageable.isEmpty &&
           gestionOnly.isEmpty &&
           (_livreurBusinesses.isNotEmpty || phoneLivreur || needsName)));
@@ -957,7 +960,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _unansweredReviews = 0;
         _livreursCash = const [];
       }
-      // Autre boutique : on ouvre sur son accueil (Ma boutique)
+      // Autre boutique : premier onglet le temps du chargement, puis son onglet de
+      // travail (partnerHomeTab, une fois l'étape de navigation connue)
       if (changed || !_tabs.contains(_tab)) _tab = _tabs.first;
     });
     try {
@@ -981,6 +985,9 @@ class _ProductsHomeState extends State<_ProductsHome> {
         _applySubscription(results[2] as PartnerSubscription?);
         _navPhase = phase;
         _newTabs = PartnerNavStore(prefs).newTabs(business.id);
+        // Boutique ouverte : sur le travail du jour (Commandes / Atelier), pas sur les
+        // réglages ; Ma boutique reste l'accueil de la mise en route
+        if (changed) _tab = partnerHomeTab(_tabs);
       });
       if (phase == PartnerNavPhase.onboarding) unawaited(_checkOnboarding());
     } on AuthException {
@@ -1065,6 +1072,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
   }
 
   /// « Mes livraisons » (menu) : boutiques où ce compte est livreur
+  /// Cet espace est l'accueil de l'app (rien derrière lui)
+  bool get _isAppHome => PartnerSession.partnerHome && !Navigator.of(context).canPop();
+
+  /// Accueil de l'app : l'annuaire s'affiche à sa place jusqu'au retour (HomeScreen)
+  void _openShops() {
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    PartnerSession.partnerBrowsing.value = true;
+  }
+
   void _openDeliveries() {
     setState(() {
       _livreurMode = true;
@@ -1146,10 +1162,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
         repository: _repository,
         businesses: _gestionBusinesses,
         access: _gestionAccess ?? const {},
+        displayName: partnerDisplayName(widget.session.user),
         email: widget.session.user?.email,
         onSignOut: _signOut,
         onSessionExpired: widget.session.signOut,
+        onNotifications: _openNotifications,
+        onDeleteAccount: _openAccountDeletion,
         onOpenDeliveries: _livreurBusinesses.isEmpty ? null : () => setState(() => _livreurMode = true),
+        onOpenShops: _isAppHome ? _openShops : null,
       );
     }
     final livreurOnly = !_loading &&
@@ -1160,6 +1180,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
     if (livreurOnly || (_livreurMode && _livreurBusinesses.isNotEmpty)) {
       return LivreurHome(
         repository: _repository,
+        displayName: partnerDisplayName(widget.session.user),
         businesses: _livreurBusinesses,
         initialBusinessId: livreurOnly ? widget.alert?.businessId : _livreurStartId,
         email: widget.session.user?.email?.isNotEmpty == true
@@ -1171,14 +1192,11 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onSessionExpired: widget.session.signOut,
         onNotifications: _openNotifications,
         onExit: livreurOnly ? null : () => unawaited(_exitLivreurMode()),
-        exitLabel: livreurOnly ? null : _business?.name,
+        // Retour vers la boutique gérée, sinon vers l'espace Gestion
+        exitLabel: livreurOnly ? null : _business?.name ?? (_gestionBusinesses.isNotEmpty ? 'la gestion' : null),
+        onDeleteAccount: _openAccountDeletion,
         // Accueil de l'app : l'annuaire n'est pas derrière, on le rouvre à sa place
-        onOpenShops: livreurOnly && PartnerSession.livreurOnly.value
-            ? () {
-                Navigator.of(context).popUntil((route) => route.isFirst);
-                PartnerSession.livreurBrowsing.value = true;
-              }
-            : null,
+        onOpenShops: livreurOnly && PartnerSession.livreurOnly.value ? _openShops : null,
       );
     }
     // Livreur au lancement : pas l'espace boutique le temps du chargement
@@ -1229,6 +1247,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onDeleteAccount: _openAccountDeletion,
         onSignOut: _signOut,
         onLeave: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+        onOpenShops: _isAppHome ? _openShops : null,
         onShowAllTabs: _ready && _navPhase == PartnerNavPhase.onboarding
             ? () => unawaited(_unlockFullNav(announce: true))
             : null,
