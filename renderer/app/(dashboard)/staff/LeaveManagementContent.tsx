@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useUrlTab } from '@/hooks/useUrlTab';
 import { 
   Users, Plus, Pencil, Trash2, X, Loader2, Clock, 
   CheckCircle, CalendarDays, Settings, Search as SearchIcon, 
@@ -17,12 +18,13 @@ import {
 import { getAttendanceForMonth, type Staff, type StaffAttendance } from '@services/supabase/staff';
 import { LeaveCalendar } from '@/components/admin/LeaveCalendar';
 import { Field, ModalWrapper } from './SharedComponents';
+import { LoadingSkeleton } from '@/components/ui';
 
 export function LeaveManagementContent({ staffList, askConfirm }: { staffList: Staff[]; askConfirm: (msg: string, onConfirm: () => void) => void; }) {
   const { business, user } = useAuthStore();
   const { success: notifSuccess, error: notifError } = useNotificationStore();
 
-  const [tab, setTab] = useState<'requests' | 'settings' | 'overview'>('requests');
+  const [tab, setTab] = useUrlTab<'requests' | 'settings' | 'overview'>('requests', ['requests', 'settings', 'overview'], 'conges');
   const [loading, setLoading] = useState(true);
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
   const [types, setTypes] = useState<LeaveType[]>([]);
@@ -87,9 +89,7 @@ export function LeaveManagementContent({ staffList, askConfirm }: { staffList: S
   });
 
   if (loading) return (
-    <div className="h-64 flex items-center justify-center">
-      <Loader2 className="w-8 h-8 animate-spin text-content-brand" />
-    </div>
+    <LoadingSkeleton variant="list" />
   );
 
   return (
@@ -258,7 +258,7 @@ export function LeaveManagementContent({ staffList, askConfirm }: { staffList: S
                   </div>
                   <button 
                     onClick={() => setTypeModal(t)}
-                    className="p-2 opacity-0 group-hover:opacity-100 text-content-muted hover:text-content-primary transition-all bg-surface-input rounded-lg"
+                    className="p-2 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-content-muted hover:text-content-primary transition-all bg-surface-input rounded-lg"
                   >
                     <Pencil size={14} />
                   </button>
@@ -302,7 +302,7 @@ export function LeaveManagementContent({ staffList, askConfirm }: { staffList: S
                         } catch (e) { notifError(String(e)); }
                       });
                     }}
-                    className="p-2 opacity-0 group-hover:opacity-100 text-content-muted hover:text-status-error transition-all bg-surface-input rounded-lg"
+                    className="p-2 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 text-content-muted hover:text-status-error transition-all bg-surface-input rounded-lg"
                   >
                     <Trash2 size={14} />
                   </button>

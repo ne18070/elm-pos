@@ -14,7 +14,9 @@ import {
 } from '@services/supabase/whatsapp';
 import { toUserError } from '@/lib/user-error';
 import { cn } from '@/lib/utils';
-import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
+import { triggerWhatsAppShare, normalizeWhatsAppPhone } from '@/lib/whatsapp-direct';
+import { qrImageUrl } from '@/lib/qr';
+import { renderQrPng } from './PublicLinksQrSection';
 
 export function WhatsAppSettingsSection() {
   const { business } = useAuthStore();
@@ -26,6 +28,7 @@ export function WhatsAppSettingsSection() {
   const [showToken, setShowToken] = useState(false);
   const [regeneratingToken, setRegeneratingToken] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
+  const [downloadingQr, setDownloadingQr] = useState(false);
 
   const [form, setForm] = useState<WhatsAppConfigForm>({
     phone_number_id: '',
@@ -113,7 +116,29 @@ export function WhatsAppSettingsSection() {
   if (loading) return <div className="flex items-center gap-2 text-sm text-content-secondary"><Loader2 className="w-4 h-4 animate-spin" /> Chargement de l&apos;intégration…</div>;
 
   const routingCode = business?.whatsapp_routing_code || 'DEMO-123';
-  const sharedNumber = '+221 33 867 00 00'; // À adapter selon votre numéro officiel ELM
+  const hasRoutingCode = !!business?.whatsapp_routing_code;
+  // Numéro officiel ELM du hub partagé (NEXT_PUBLIC_WHATSAPP_SHARED_NUMBER)
+  const sharedNumber = process.env.NEXT_PUBLIC_WHATSAPP_SHARED_NUMBER || '+221 33 867 00 00';
+  // Le webhook route un message dont le texte est exactement le code (whatsapp-webhook)
+  const orderLink = `https://wa.me/${normalizeWhatsAppPhone(sharedNumber)}?text=${encodeURIComponent(routingCode)}`;
+
+  async function downloadOrderQr() {
+    setDownloadingQr(true);
+    try {
+      const blob = await renderQrPng(qrImageUrl(orderLink), business?.logo_url ?? null);
+      const href = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = `${business?.public_slug || 'boutique'}-whatsapp-qr.png`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 10_000);
+      success('QR code téléchargé');
+    } catch (err) {
+      notifError(toUserError(err));
+    } finally {
+      setDownloadingQr(false);
+    }
+  }
 
   return (
     <div className="space-y-8 max-w-4xl">
@@ -234,19 +259,34 @@ export function WhatsAppSettingsSection() {
             </div>
 
             <div className="flex flex-col items-center justify-center p-6 bg-surface-input border border-surface-border rounded-3xl text-center space-y-4">
-              <div className="w-48 h-48 bg-white p-4 rounded-2xl shadow-xl border border-surface-border flex items-center justify-center relative group">
-                <QrCode size={140} className="text-content-primary" />
-                <div className="absolute inset-0 bg-white/90 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2 rounded-2xl">
-                  <p className="text-[10px] font-black uppercase text-content-primary">Imprimer pour ma vitrine</p>
-                  <button className="btn-primary h-8 px-3 text-[10px] flex items-center gap-1">
-                    <Share2 size={12} /> Télécharger
+              {hasRoutingCode ? (
+                <>
+                  <div className="w-48 h-48 bg-white p-3 rounded-2xl shadow-xl border border-surface-border flex items-center justify-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={qrImageUrl(orderLink, { size: 320 })} alt={`QR code WhatsApp — code ${routingCode}`}
+                      width={168} height={168} className="w-full h-full" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-content-primary">QR code de commande</p>
+                    <p className="text-xs text-content-secondary mt-1 leading-relaxed">
+                      Le client scanne : WhatsApp s&apos;ouvre avec votre code déjà écrit, il n&apos;a plus qu&apos;à l&apos;envoyer.
+                      À imprimer pour votre vitrine ou votre comptoir.
+                    </p>
+                  </div>
+                  <button onClick={downloadOrderQr} disabled={downloadingQr}
+                    className="btn-primary min-h-11 px-4 flex items-center justify-center gap-2 disabled:opacity-60">
+                    {downloadingQr ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+                    Télécharger le QR code
                   </button>
-                </div>
-              </div>
-              <div>
-                <p className="text-xs font-bold text-content-primary">QR Code de commande</p>
-                <p className="text-[10px] text-content-muted mt-1 leading-relaxed">Scannez ce code pour ouvrir WhatsApp avec votre routing code pré-rempli.</p>
-              </div>
+                </>
+              ) : (
+                <>
+                  <QrCode size={48} className="text-content-muted" />
+                  <p className="text-sm text-content-secondary">
+                    Votre code de routage n&apos;est pas encore attribué : le QR code apparaîtra ici dès qu&apos;il le sera.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         ) : (

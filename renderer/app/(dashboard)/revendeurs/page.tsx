@@ -31,9 +31,9 @@ import { generateResellerBonLivraison, printHtml } from '@/lib/invoice-templates
 
 const TYPE_LABELS: Record<ResellerType, string> = { gros: 'Gros', demi_gros: 'Demi-gros', detaillant: 'Détaillant' };
 const TYPE_COLORS: Record<ResellerType, string> = {
-  gros:      'bg-purple-500/10 text-purple-400 border-purple-500/30',
-  demi_gros: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
-  detaillant:'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+  gros:      'bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/30',
+  demi_gros: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30',
+  detaillant:'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
 };
 
 // --- Bon de livraison modal ---------------------------------------------------

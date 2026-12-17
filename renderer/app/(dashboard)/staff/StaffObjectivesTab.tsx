@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Loader2, Target, Trash2, CheckCircle2, Clock, XCircle } from 'lucide-react';
+import { Plus, Target, Trash2, CheckCircle2, Clock, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
@@ -11,6 +11,7 @@ import {
   type StaffObjective, type ObjectiveStatus,
 } from '@services/supabase/staff-objectives';
 import type { Staff } from '@services/supabase/staff';
+import { LoadingSkeleton } from '@/components/ui';
 
 const STATUS_CFG: Record<ObjectiveStatus, { color: string; icon: typeof Clock }> = {
   assigne:     { color: 'text-content-muted',   icon: Clock },
@@ -72,7 +73,7 @@ export function StaffObjectivesTab({
     });
   }
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="p-4 max-w-5xl mx-auto space-y-4">

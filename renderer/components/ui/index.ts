@@ -6,7 +6,7 @@ export { Input, Textarea, Select } from './Input';
 export type { InputProps, TextareaProps, SelectProps } from './Input';
 export { EmptyState } from './EmptyState';
 export type { EmptyStateProps } from './EmptyState';
-export { Skeleton, SkeletonText, SkeletonCard, SkeletonRows } from './Skeleton';
+export { Skeleton, SkeletonText, SkeletonCard, SkeletonRows, LoadingSkeleton } from './Skeleton';
 export { Tabs } from './Tabs';
 export type { TabsProps, TabDef } from './Tabs';
 export { Modal } from './Modal';

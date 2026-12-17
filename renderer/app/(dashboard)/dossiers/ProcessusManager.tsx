@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { 
-  Search, Plus, Upload, Loader2, GitBranch, History, Download, 
+  Search, Plus, Upload, GitBranch, History, Download, 
   Pencil, Trash2, ToggleRight, ToggleLeft, ChevronLeft, ChevronRight, X 
 } from 'lucide-react';
 import { useNotificationStore } from '@/store/notifications';
@@ -14,6 +14,7 @@ import { WorkflowBuilder } from '@/components/workflow/WorkflowBuilder';
 import { ConfirmModal } from '@/components/ui/Modal';
 import { fmtDate } from './dossier-utils';
 import type { Workflow } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 export function ProcessusManager({ businessId, userId }: { businessId: string; userId?: string }) {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
@@ -186,7 +187,7 @@ export function ProcessusManager({ businessId, userId }: { businessId: string; u
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-brand-500" /></div>
+        <LoadingSkeleton variant="list" />
       ) : filtered.length === 0 ? (
         <div className="card p-12 text-center text-content-muted italic border-dashed">Aucun processus trouvé.</div>
       ) : (
@@ -278,7 +279,7 @@ export function ProcessusManager({ businessId, userId }: { businessId: string; u
             </div>
             <div className="overflow-y-auto p-4 space-y-3 scrollbar-thin">
               {loadingVersions ? (
-                <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>
+                <LoadingSkeleton variant="list" />
               ) : versions.length === 0 ? (
                 <p className="text-center text-content-muted py-12 italic text-sm">Aucune version antérieure enregistrée.</p>
               ) : (
@@ -295,14 +296,14 @@ export function ProcessusManager({ businessId, userId }: { businessId: string; u
                       <div className="flex gap-2">
                         <button 
                           onClick={() => handleExportVersion(v)}
-                          className="opacity-0 group-hover:opacity-100 bg-surface-card text-content-secondary hover:text-status-success p-1.5 rounded-lg transition-all"
+                          className="can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 bg-surface-card text-content-secondary hover:text-status-success p-1.5 rounded-lg transition-all"
                           title="Exporter cette version"
                         >
                           <Download className="w-3.5 h-3.5" />
                         </button>
                         <button 
                           onClick={() => setConfirmRestore(v)}
-                          className="opacity-0 group-hover:opacity-100 bg-brand-500/10 text-content-brand hover:bg-brand-500 hover:text-content-primary px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
+                          className="can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 bg-brand-500/10 text-content-brand hover:bg-brand-500 hover:text-content-primary px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all"
                         >
                           Restaurer
                         </button>

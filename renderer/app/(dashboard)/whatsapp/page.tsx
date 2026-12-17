@@ -17,6 +17,7 @@ import {
   getWhatsAppConfig, getConversations, getMessages, markMessagesRead, sendWhatsAppReply,
   type WhatsAppConfig, type WhatsAppMessage, type WhatsAppConversation, type ConversationFilter,
 } from '@services/supabase/whatsapp';
+import { LoadingSkeleton } from '@/components/ui';
 
 // --- Helpers ------------------------------------------------------------------
 
@@ -338,9 +339,7 @@ export default function WhatsAppPage() {
   // -- États de chargement / config ------------------------------------------
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-full text-content-secondary">
-        <Loader2 className="w-6 h-6 animate-spin" />
-      </div>
+      <LoadingSkeleton variant="page" />
     );
   }
 
@@ -573,9 +572,7 @@ export default function WhatsAppPage() {
             {/* Messages avec séparateurs de date */}
             <div ref={msgContainerRef} className="flex-1 overflow-y-auto p-4 space-y-1">
               {loadingMsg ? (
-                <div className="flex justify-center text-content-secondary py-8">
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                </div>
+                <LoadingSkeleton variant="list" />
               ) : messageRows.map((row, i) => {
                 if (row.type === 'separator') {
                   return (

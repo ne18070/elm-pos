@@ -88,7 +88,7 @@ export function SettingsTab({ accounts, businessId, onRefresh }: Props) {
                     </div>
                     <div className="flex items-center gap-2">
                       {acc.is_default ? (
-                        <span className="flex items-center gap-1 text-[10px] bg-badge-info text-blue-400 px-2 py-0.5 rounded-full border border-blue-800">
+                        <span className="flex items-center gap-1 text-[10px] bg-badge-info text-blue-700 dark:text-blue-400 px-2 py-0.5 rounded-full border border-blue-800">
                           <ShieldCheck className="w-3 h-3" /> Standard
                         </span>
                       ) : (

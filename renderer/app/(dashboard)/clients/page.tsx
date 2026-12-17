@@ -124,7 +124,7 @@ export default function ClientsPage() {
     try {
       await deleteClient(id);
       setClients((prev) => prev.filter((c) => c.id !== id));
-      success('Entité supprimée');
+      success('Client supprimé');
     } catch (e) { notifError(toUserError(e)); }
   }
 
@@ -279,7 +279,7 @@ export default function ClientsPage() {
                       {c.identification_number || '—'}
                     </td>
                     <td className="px-3 py-3">
-                      <div className="flex items-center justify-end gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center justify-end gap-1 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                         {can('edit_client') && (
                           <button onClick={() => openPanel(c)} className="p-1.5 rounded-lg hover:bg-surface-hover text-content-muted hover:text-content-primary transition-all">
                             <Pencil className="w-3.5 h-3.5" />

@@ -8,6 +8,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
 import { getStudents, getGrades, addGrade, deleteGrade, getClassrooms } from '@services/supabase/education';
 import type { Student, Grade, Classroom } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 export default function BulletinsPage() {
   const { business } = useAuthStore();
@@ -151,9 +152,7 @@ export default function BulletinsPage() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-content-secondary" />
-          </div>
+          <LoadingSkeleton variant="list" />
         ) : (
           <div className="space-y-6">
             {filteredStudents.map(student => {
@@ -194,7 +193,7 @@ export default function BulletinsPage() {
                               <span className={`text-sm font-bold ${g.score >= g.max_score / 2 ? 'text-brand-300' : 'text-status-error'}`}>
                                 {g.score} / {g.max_score}
                               </span>
-                              <button onClick={() => handleDelete(g.id)} className="p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-surface-hover text-content-muted hover:text-status-error">
+                              <button onClick={() => handleDelete(g.id)} className="p-1 rounded can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity hover:bg-surface-hover text-content-muted hover:text-status-error">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>

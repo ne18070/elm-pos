@@ -211,7 +211,7 @@ function OfficeZone({ name, id, staff, onDrop, onDragStart, isUnassigned, onRemo
             {staff.length}
           </span>
           {onRemove && (
-            <button onClick={onRemove} className="opacity-0 group-hover:opacity-100 p-1 text-content-muted hover:text-status-error transition-all">
+            <button onClick={onRemove} className="can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 p-1 text-content-muted hover:text-status-error transition-all">
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           )}

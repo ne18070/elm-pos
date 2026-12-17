@@ -25,7 +25,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * style ou image qu'il ne gère pas faisait échouer l'export. Un logo
  * illisible n'empêche pas l'export (repli sur le logo ELM, puis sans logo).
  */
-async function renderQrPng(qrUrl: string, logoUrl: string | null): Promise<Blob> {
+export async function renderQrPng(qrUrl: string, logoUrl: string | null): Promise<Blob> {
   const SIZE = 540;
   const PAD  = 24;
   const canvas = document.createElement('canvas');

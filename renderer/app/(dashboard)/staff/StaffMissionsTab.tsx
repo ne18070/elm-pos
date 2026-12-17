@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Loader2, Plane, Trash2, MapPin, UserPlus, X } from 'lucide-react';
+import { Plane, Trash2, MapPin, UserPlus, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
 import {
@@ -10,6 +10,7 @@ import {
   type StaffMission, type MissionStatus,
 } from '@services/supabase/staff-missions';
 import type { Staff } from '@services/supabase/staff';
+import { LoadingSkeleton } from '@/components/ui';
 
 const STATUS_COLOR: Record<MissionStatus, string> = {
   en_attente: 'text-status-warning',
@@ -67,7 +68,7 @@ export function StaffMissionsTab({
     catch (e) { notifError(String(e)); }
   }
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="p-4 max-w-5xl mx-auto space-y-3">

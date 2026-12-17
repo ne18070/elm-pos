@@ -341,7 +341,12 @@ async function upsertSubject(
 
 export async function getServiceOrders(
   businessId: string,
-  opts?: { date?: string; status?: ServiceOrderStatus | 'all'; search?: string; page?: number; pageSize?: number }
+  opts?: {
+    date?: string; status?: ServiceOrderStatus | 'all';
+    /** Plusieurs statuts à la fois (tableau de l'atelier) — prioritaire sur `status`. */
+    statuses?: ServiceOrderStatus[];
+    search?: string; page?: number; pageSize?: number;
+  }
 ): Promise<{ data: ServiceOrder[]; count: number }> {
   const page = Math.max(1, opts?.page ?? 1);
   const pageSize = Math.max(1, opts?.pageSize ?? 25);
@@ -354,7 +359,9 @@ export async function getServiceOrders(
     .order('created_at', { ascending: false })
     .range(from, to);
 
-  if (opts?.status && opts.status !== 'all') {
+  if (opts?.statuses?.length) {
+    q = q.in('status', opts.statuses);
+  } else if (opts?.status && opts.status !== 'all') {
     q = q.eq('status', opts.status);
   }
   if (opts?.date) {

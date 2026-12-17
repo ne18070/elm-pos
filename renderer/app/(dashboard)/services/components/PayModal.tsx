@@ -312,7 +312,7 @@ export function PayModal({ order, currency, onClose, onPaid }: {
                   <div className={cn(
                     'mt-2 rounded-xl px-3 py-2.5 text-sm flex items-center justify-between',
                     isOverpay  ? 'bg-badge-success  border border-status-success  text-status-success'  :
-                    isPartial  ? 'bg-status-info/10 border border-blue-800/30     text-blue-400'         :
+                    isPartial  ? 'bg-status-info/10 border border-blue-800/30     text-blue-700 dark:text-blue-400'         :
                                  'bg-badge-success  border border-status-success  text-status-success',
                   )}>
                     <span className="font-medium">
@@ -339,7 +339,7 @@ export function PayModal({ order, currency, onClose, onPaid }: {
                 <div>
                   <label className="text-xs text-content-secondary font-medium mb-1 block">
                     Référence{' '}
-                    <span className="text-content-muted text-[10px]">(optionnel)</span>
+                    <span className="text-content-muted text-xs">(optionnel)</span>
                   </label>
                   <input
                     type="text"

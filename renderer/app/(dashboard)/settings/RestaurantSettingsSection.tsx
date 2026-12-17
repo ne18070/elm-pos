@@ -271,7 +271,7 @@ export function RestaurantSettingsSection() {
                         }`}>
                           {table.status === 'free' ? 'Libre' : table.status === 'occupied' ? 'Occupé' : table.status === 'reserved' ? 'Réservé' : 'Nettoyage'}
                         </span>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex gap-1 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                           <button onClick={() => setEditingTableId(table.id)} className="p-1 rounded text-content-muted hover:text-content-primary hover:bg-surface-hover">
                             <Pencil className="w-3 h-3" />
                           </button>

@@ -297,11 +297,11 @@ export default function ImportPage() {
                     </p>
                   </div>
                   <button onClick={() => loadConfig(c)}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 text-white text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity">
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 text-white text-[10px] font-bold can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                     <RefreshCw className="w-3 h-3" /> Recharger
                   </button>
                   <button onClick={() => handleDeleteConfig(c.id)}
-                    className="p-1.5 rounded-lg text-content-muted hover:text-status-error hover:bg-badge-error opacity-0 group-hover:opacity-100 transition-opacity">
+                    className="p-1.5 rounded-lg text-content-muted hover:text-status-error hover:bg-badge-error can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>

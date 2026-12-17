@@ -1,6 +1,12 @@
 import type { Config } from 'tailwindcss';
 
 const config: Config = {
+  // `dark:` suit le thème de l'appli (sombre par défaut, clair via
+  // [data-theme="light"], `.theme-dark` force le sombre), pas celui du système.
+  darkMode: ['variant', [
+    '&:not(:where([data-theme="light"], [data-theme="light"] *))',
+    '&:where(.theme-dark, .theme-dark *)',
+  ]],
   content: [
     './app/**/*.{js,ts,jsx,tsx,mdx}',
     './components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -78,7 +84,13 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // `can-hover:` = souris (survol possible). Les actions révélées au survol
+    // doivent rester visibles sans : `can-hover:opacity-0 group-hover:opacity-100`.
+    ({ addVariant }: { addVariant: (name: string, def: string) => void }) => {
+      addVariant('can-hover', '@media (hover: hover) and (pointer: fine)');
+    },
+  ],
 };
 
 export default config;

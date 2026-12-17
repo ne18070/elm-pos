@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
-  Users, Plus, Loader2, LayoutList, Calendar, Wallet, Palmtree,
+  Users, Plus, LayoutList, Calendar, Wallet, Palmtree,
   UserMinus, Clock, Unlink, Banknote, AlertCircle, ScanLine, ListChecks, Target,
   GraduationCap, Plane
 } from 'lucide-react';
@@ -46,6 +46,7 @@ import { StaffObjectivesTab } from './StaffObjectivesTab';
 import { StaffTrainingTab } from './StaffTrainingTab';
 import { StaffMissionsTab } from './StaffMissionsTab';
 import { StaffFinanceRequestsTab } from './StaffFinanceRequestsTab';
+import { LoadingSkeleton } from '@/components/ui';
 
 export default function StaffPage() {
   const { business } = useAuthStore();
@@ -261,9 +262,7 @@ export default function StaffPage() {
       </ScrollableTabBar>
 
       {loading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="w-10 h-10 animate-spin text-content-brand" />
-        </div>
+        <LoadingSkeleton variant="page" />
       ) : (
         <div className="flex-1 overflow-y-auto bg-surface/20 scrollbar-thin">
           {tab === 'employes' && (

@@ -6,6 +6,7 @@ import { displayCurrency } from '@/lib/utils';
 import { useCan } from '@/hooks/usePermission';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { getHonorairesByDossier, createHonoraire, type Dossier, type HonoraireLine } from '@services/supabase/dossiers';
+import { LoadingSkeleton } from '@/components/ui';
 
 export function FinancesPanel({ dossier, businessId, onClose }: { dossier: Dossier; businessId: string; onClose: () => void; }) {
   const { business } = useAuthStore();
@@ -115,7 +116,7 @@ export function FinancesPanel({ dossier, businessId, onClose }: { dossier: Dossi
           </div>
         </div>
 
-        {loading ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-content-brand" /></div> : lines.length === 0 ? (
+        {loading ? <LoadingSkeleton variant="list" /> : lines.length === 0 ? (
           <div className="py-20 text-center opacity-30">
             <Receipt className="w-10 h-10 mx-auto mb-2 text-content-muted" />
             <p className="text-[10px] font-black uppercase tracking-widest">Aucune facture liée</p>

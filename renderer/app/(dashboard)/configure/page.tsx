@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as LucideIcons from 'lucide-react';
 import {
-  Check, ArrowRight, XCircle, ToggleLeft, ToggleRight, Loader2, Lock,
+  Check, ArrowRight, XCircle, ToggleLeft, ToggleRight, Lock,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -16,6 +16,7 @@ import {
   getBusinessTypes, getAppModules,
   type BusinessTypeRow, type AppModule,
 } from '@services/supabase/business-config';
+import { LoadingSkeleton } from '@/components/ui';
 
 // --- Icon resolver ------------------------------------------------------------
 
@@ -106,9 +107,7 @@ export default function ConfigurePage() {
 
   if (loadingConfig) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <Loader2 className="w-6 h-6 animate-spin text-content-brand" />
-      </div>
+      <LoadingSkeleton variant="page" />
     );
   }
 

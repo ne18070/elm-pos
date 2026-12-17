@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Loader2, CheckCircle2, Clock, Ban, Trash2, ListChecks } from 'lucide-react';
+import { Plus, CheckCircle2, Clock, Ban, Trash2, ListChecks } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
@@ -11,6 +11,7 @@ import {
   type StaffTask, type TaskStatus, type TaskPriority,
 } from '@services/supabase/staff-tasks';
 import type { Staff } from '@services/supabase/staff';
+import { LoadingSkeleton } from '@/components/ui';
 
 const STATUS_CFG: Record<TaskStatus, { color: string; icon: typeof Clock }> = {
   a_faire:  { color: 'text-content-muted',   icon: Clock },
@@ -76,7 +77,7 @@ export function StaffTasksTab({
 
   const filtered = tasks.filter((t) => statusFilter === 'all' || t.status === statusFilter);
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="p-4 max-w-5xl mx-auto space-y-4">

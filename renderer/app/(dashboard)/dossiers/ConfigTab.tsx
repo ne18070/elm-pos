@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Pencil, Trash2, Loader2 } from 'lucide-react';
+import { useUrlTab } from '@/hooks/useUrlTab';
+import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { getReferenceData, upsertRefItem, deleteRefItem, type RefItem } from '@services/supabase/reference-data';
 import { useNotificationStore } from '@/store/notifications';
 import { ConfirmModal } from '@/components/ui/Modal';
+import { LoadingSkeleton } from '@/components/ui';
 
 export function ConfigTab({ businessId, onRefresh }: { businessId: string, onRefresh: () => void }) {
-  const [category, setCategory] = useState<'type_affaire' | 'tribunal' | 'statut_dossier' | 'type_client'>('type_affaire');
+  const [category, setCategory] = useUrlTab<'type_affaire' | 'tribunal' | 'statut_dossier' | 'type_client'>(
+    'type_affaire', ['type_affaire', 'tribunal', 'statut_dossier', 'type_client'], 'categorie');
   const [items, setItems] = useState<RefItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Partial<RefItem> | null>(null);
@@ -75,7 +78,7 @@ export function ConfigTab({ businessId, onRefresh }: { businessId: string, onRef
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-3">
           {loading ? (
-            <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-content-muted" /></div>
+            <LoadingSkeleton variant="list" />
           ) : items.length === 0 ? (
             <div className="card p-12 text-center text-content-muted italic">Aucun élément configuré</div>
           ) : (
@@ -86,7 +89,7 @@ export function ConfigTab({ businessId, onRefresh }: { businessId: string, onRef
                     <p className="font-bold text-content-primary text-sm">{item.label}</p>
                     <p className="text-[10px] text-content-muted font-mono mt-0.5">{item.value}</p>
                   </div>
-                  <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <div className="flex items-center gap-1 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                     <button onClick={() => setEditing(item)} className="p-2 rounded-lg hover:bg-surface-card text-content-secondary hover:text-content-primary"><Pencil className="w-4 h-4" /></button>
                     <button onClick={() => setConfirmDelete(item.id)} className="p-2 rounded-lg hover:bg-badge-error text-content-secondary hover:text-status-error"><Trash2 className="w-4 h-4" /></button>
                   </div>

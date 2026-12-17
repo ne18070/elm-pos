@@ -56,7 +56,7 @@ export function DashboardTab({ entries, is, bs, currency }: Props) {
 
         <div className="card p-5">
           <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 rounded-xl bg-cyan-900/20 text-cyan-400"><Wallet className="w-5 h-5" /></div>
+            <div className="p-2 rounded-xl bg-cyan-900/20 text-cyan-700 dark:text-cyan-400"><Wallet className="w-5 h-5" /></div>
             <span className="text-xs text-content-secondary uppercase tracking-wide">Trésorerie</span>
           </div>
           <p className="text-2xl font-bold text-content-primary">{formatCurrency(bs.tresorerie, currency)}</p>

@@ -16,6 +16,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { useCan } from '@/hooks/usePermission';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { LoadingSkeleton } from '@/components/ui';
 
 interface Props {
   dossier: Dossier;
@@ -262,7 +263,7 @@ export function TimeTrackingPanel({ dossier, businessId, onClose }: { dossier: D
           <h3 className="text-xs font-black text-content-muted uppercase tracking-widest border-b border-surface-border pb-2">Historique</h3>
           
           {loading ? (
-            <div className="flex justify-center py-8"><Loader2 className="animate-spin text-status-purple" /></div>
+            <LoadingSkeleton variant="list" />
           ) : entries.length === 0 ? (
             <div className="text-center py-8 text-sm text-content-muted italic">Aucun temps enregistré</div>
           ) : (

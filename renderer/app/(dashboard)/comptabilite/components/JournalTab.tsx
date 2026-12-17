@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, ChevronDown, ChevronRight, BookOpen, ChevronLeft, Copy, Loader2 } from 'lucide-react';
+import { Plus, Trash2, ChevronDown, ChevronRight, BookOpen, ChevronLeft, Copy } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { getJournalPage, getJournalDuplicateGroups } from '@services/supabase/accounting';
 import type { JournalEntry } from '@services/supabase/accounting';
 import { useNotificationStore } from '@/store/notifications';
 import { SOURCE_LABELS } from './accounting-constants';
+import { LoadingSkeleton } from '@/components/ui';
 
 interface Props {
   from?:        string;
@@ -138,9 +139,7 @@ export function JournalTab({ from, to, currency, canDelete, reloadToken, onNewEn
       )}
 
       {loading && rows.length === 0 ? (
-        <div className="card p-8 text-center text-content-secondary text-sm flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Chargement du journal…
-        </div>
+        <LoadingSkeleton variant="list" />
       ) : total === 0 ? (
         <div className="card p-8 text-center">
           <BookOpen className="w-10 h-10 text-content-muted mx-auto mb-2" />

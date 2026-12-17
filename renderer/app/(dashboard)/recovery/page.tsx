@@ -17,6 +17,7 @@ import {
   getSnapshots, createSnapshot, restoreSnapshot, deleteSnapshot, getSnapshotData,
   type SnapshotMeta, type RestorableTable, type RestoreResult,
 } from '@services/supabase/snapshots';
+import { LoadingSkeleton } from '@/components/ui';
 
 // --- Types --------------------------------------------------------------------
 
@@ -243,9 +244,7 @@ export default function RecoveryPage() {
       {/* Snapshots list */}
       <div className="space-y-3">
         {loading ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="w-6 h-6 animate-spin text-content-brand" />
-          </div>
+          <LoadingSkeleton variant="list" />
         ) : snapshots.length === 0 ? (
           <div className="card p-10 text-center">
             <History className="w-10 h-10 text-content-muted mx-auto mb-3" />

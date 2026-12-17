@@ -17,6 +17,7 @@ import {
   type StaffChecklistItem, type StaffChecklistTemplate, type ChecklistType,
 } from '@services/supabase/staff-checklist';
 import type { Staff } from '@services/supabase/staff';
+import { LoadingSkeleton } from '@/components/ui';
 
 type FolderTab = 'documents' | 'checklist';
 
@@ -128,7 +129,7 @@ function DocumentsPanel({
     });
   }
 
-  if (loading) return <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="space-y-4">
@@ -237,7 +238,7 @@ function ChecklistPanel({
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-10"><Loader2 className="w-6 h-6 animate-spin text-content-brand" /></div>
+        <LoadingSkeleton variant="list" />
       ) : items.length === 0 ? (
         <p className="text-center text-content-muted text-sm py-8">
           Aucune tâche configurée pour {type === 'onboarding' ? "l'intégration" : 'le départ'}.

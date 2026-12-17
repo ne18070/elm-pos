@@ -11,6 +11,7 @@ import {
 import { type Dossier } from '@services/supabase/dossiers';
 import { getOrCreateTrackingToken } from '@services/supabase/client-tracking';
 import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
+import { LoadingSkeleton } from '@/components/ui';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
@@ -133,7 +134,7 @@ export function FichiersPanel({
           Demander des pièces au client
         </button>
 
-        {loading ? <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div> : fichiers.length === 0 ? (
+        {loading ? <LoadingSkeleton variant="list" /> : fichiers.length === 0 ? (
           <div className="py-20 text-center opacity-30">
             <HardDrive className="w-8 h-8 mx-auto mb-2" />
             <p className="text-[10px] font-black uppercase tracking-widest">Aucun fichier</p>

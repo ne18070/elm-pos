@@ -23,6 +23,7 @@ import { annualSavingsPercent, annualSavingsLabel, formatSavings } from '@/lib/p
 import { downloadSubscriptionInvoice } from '@/lib/subscription-invoice-pdf';
 import { MobileMoneyPayment } from './MobileMoneyPayment';
 import { ENABLED_LOOV_OPERATORS } from '@/lib/loov-operators';
+import { LoadingSkeleton } from '@/components/ui';
 
 // -- Status badge config -------------------------------------------------------
 
@@ -178,9 +179,7 @@ export default function BillingPage() {
 
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-      </div>
+      <LoadingSkeleton variant="page" />
     );
   }
 

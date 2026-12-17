@@ -27,9 +27,9 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 const ACTION_COLORS: Record<string, string> = {
-  cleaned:           'text-emerald-400',
+  cleaned:           'text-emerald-700 dark:text-emerald-400',
   maintenance_start: 'text-slate-400',
-  maintenance_end:   'text-emerald-400',
+  maintenance_end:   'text-emerald-700 dark:text-emerald-400',
   assigned:          'text-content-brand',
 };
 
@@ -107,7 +107,7 @@ export function CleaningPanel({
               <button
                 disabled={saving}
                 onClick={() => doAction(onMarkClean)}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 font-bold text-sm transition-all disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-sm transition-all disabled:opacity-50"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
                 Marquer propre — Disponible
@@ -126,7 +126,7 @@ export function CleaningPanel({
             <button
               disabled={saving}
               onClick={() => doAction(onMaintenanceDone)}
-              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 font-bold text-sm transition-all disabled:opacity-50"
+              className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 font-bold text-sm transition-all disabled:opacity-50"
             >
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
               Maintenance terminée — Disponible

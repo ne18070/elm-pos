@@ -163,6 +163,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 - Save `businesses.brand_config` options with `mergeBrandConfig(businessId, { key: value })` (`services/supabase/business.ts` → RPC `merge_brand_config`, `brand_config || patch` in the database). Never send the whole object built from the browser's copy (`{ ...business.brand_config, … }`) through `updateBusiness`: it reverted options changed meanwhile on another device. Use the returned object to update the auth store.
 
+### Manual subscription activation (migration 250)
+
+- `activate_subscription` (backoffice « Activer », approved requests) EXTENDS a subscription that is active and not expired from its current end, like the Loov payment (`apply_subscription_payment`, 167): same rule in both, change them together. It returns the new end date; the invoice carries the period really bought.
+- A subscription request is approved only through `approve_subscription_request` (`approveSubscriptionRequest`): locks the request, checks it is `pending` (hint `request_processed`), activates and marks it in one transaction. Never activate, then update the request from the browser.
+
 ### Hotel payments (migration 247)
 
 - `hotel_reservations.paid_amount` = sum of its `hotel_payments`. Every payment (deposit, payment during the stay, check-out) goes through `add_hotel_payment` (`addHotelPayment` in `services/supabase/hotel.ts`), which inserts the payment and adds it to `paid_amount` in one transaction. Never compute `paid_amount` in the browser and write it back (concurrent payments were lost, and the check-out counted its payment twice).
@@ -407,7 +412,9 @@ Before implementing any screen, component, or feature, verify:
 
 **Trust**: loading states for every async action. Destructive actions require confirmation. Empty states explain why — not just "nothing here."
 
-**Shared primitives (`renderer/components/ui/`)** — use these instead of hand-styling elements: `Button` (variants primary/secondary/danger/ghost, `loading` prop), `Input`/`Textarea`/`Select` (visible label + inline error), `Badge` (semantic `bg-badge-*`/`text-status-*` tones), `EmptyState` (icon + why-it's-empty + action), `Skeleton`/`SkeletonText`/`SkeletonCard`/`SkeletonRows` (page loading), `Tabs` (pill tab bar — wire to `useUrlTab`). All are theme-safe (light + dark) by construction. Barrel import: `import { Button, Badge } from '@/components/ui'`.
+**Shared primitives (`renderer/components/ui/`)** — use these instead of hand-styling elements: `Button` (variants primary/secondary/danger/ghost, `loading` prop), `Input`/`Textarea`/`Select` (visible label + inline error), `Badge` (semantic `bg-badge-*`/`text-status-*` tones), `EmptyState` (icon + why-it's-empty + action), `Skeleton`/`SkeletonText`/`SkeletonCard`/`SkeletonRows` (`SkeletonRows` renders `<tr>`: inside a `<tbody>` only), `LoadingSkeleton variant="page" | "list"` (replaces a centered loading spinner), `Tabs` (pill tab bar — wire to `useUrlTab`). All are theme-safe (light + dark) by construction. Barrel import: `import { Button, Badge } from '@/components/ui'`.
+
+**Touch and hover**: an action revealed on hover must stay visible without a mouse — `can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100` (variant `can-hover` = `@media (hover: hover) and (pointer: fine)`, in `tailwind.config.ts`), never `opacity-0 group-hover:opacity-100` alone nor `sm:opacity-0` (tablets are `sm`). On touch screens `globals.css` gives icon buttons sized `p-0.5`/`p-1`/`p-1.5`/`w-6`…`w-8` a 44 px minimum. POS buttons are 44 px everywhere (`w-11 h-11` / `min-h-11`).
 
 ## Theming system
 
@@ -425,6 +432,8 @@ Theme tokens are CSS variables in `renderer/app/globals.css`. Dark mode is the d
 | `text-brand-400`, `bg-brand-600` | any hardcoded brand color |
 
 Use `.theme-dark` class on a container to force dark mode tokens regardless of global theme (sidebar, POS header, landing pages, etc.).
+
+Tailwind `dark:` follows the APP theme, not the OS (`darkMode` variant in `tailwind.config.ts`: dark unless under `[data-theme="light"]`, always under `.theme-dark`). When a raw color is unavoidable, pair it: `text-blue-700 dark:text-blue-400` — a `-300`/`-400` text color alone is unreadable on white.
 
 Public pages that should always appear in light mode: add `data-theme="light"` directly on the outer `<div>`.
 
@@ -456,6 +465,7 @@ See `supabase/migrations/085_explicit_grants.sql` for the baseline.
 | `FIREBASE_SERVICE_ACCOUNT_JSON` | `renderer/lib/fcm.ts` — push notifications to the buyer app, sent by `/api/client-push/notify` alongside Web Push |
 | `CLIENT_PUSH_WEBHOOK_SECRET` | `/api/client-push/notify` — authentifie l'appel du trigger `trg_service_orders_client_app_created` (migration 178, pg_net) qui envoie « Ordre enregistré » aux apps liées. Même valeur que le secret Vault `client_push_webhook_secret` (+ `client_push_notify_url`) |
 | `LOOV_API_KEY`, `LOOV_WEBHOOK_SECRET` | `renderer/lib/loov.ts` — subscription payments by mobile money (only Wave SN enabled — `enabled` flag in `renderer/lib/loov-operators.ts`) from `/billing`, via `/api/billing/loov/*`; webhook `/api/webhooks/loov` activates the subscription (`apply_subscription_payment`, migration 167). Optional `LOOV_API_URL`, `LOOV_CALLBACK_URL`, `LOOV_PAYIN_PROVIDER` (`paydunya` / `pal`) |
+| `NEXT_PUBLIC_WHATSAPP_SHARED_NUMBER` | Official ELM WhatsApp number of the shared hub (Settings › WhatsApp: shown to the shop, « Tester », order QR code `wa.me/<number>?text=<routing code>`). Falls back to `+221 33 867 00 00` |
 | `ELECTRON_DEV=true` | Forces dev mode in Electron |
 
 ## CI/CD (`.github/workflows/`)

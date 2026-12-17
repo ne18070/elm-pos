@@ -11,6 +11,7 @@ import { toUserError } from '@/lib/user-error';
 import { displayCurrency, cn } from '@/lib/utils';
 import { 
   getSubscriptionRequests, approveSubscriptionRequest, rejectSubscriptionRequest,
+  SubscriptionRequestProcessedError,
   getPublicSubscriptionRequests, rejectPublicRequest, getPlans,
   deleteSubscriptionRequest, deletePublicSubscriptionRequest,
   type Plan 
@@ -117,7 +118,14 @@ export default function RequestsPage() {
       );
       setApproveForm(null);
       await load();
-    } catch (e) { notifError(toUserError(e)); }
+    } catch (e) {
+      notifError(toUserError(e));
+      // Déjà traitée ailleurs : fermer et montrer son état actuel
+      if (e instanceof SubscriptionRequestProcessedError) {
+        setApproveForm(null);
+        await load();
+      }
+    }
     finally { setProcessing(null); }
   };
 
@@ -190,7 +198,15 @@ export default function RequestsPage() {
       setRejectId(null);
       setRejectNote('');
       await load();
-    } catch (e) { notifError(toUserError(e)); }
+    } catch (e) {
+      notifError(toUserError(e));
+      // Approuvée ou rejetée entre-temps : fermer et montrer son état actuel
+      if (e instanceof SubscriptionRequestProcessedError) {
+        setRejectId(null);
+        setRejectNote('');
+        await load();
+      }
+    }
     finally { setProcessing(null); }
   };
 

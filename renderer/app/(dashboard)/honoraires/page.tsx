@@ -3,7 +3,7 @@ import { confirmAsync } from '@/components/shared/ConfirmDialog';
 import { toUserError } from '@/lib/user-error';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Plus, Receipt, Search, Loader2, X, Check, Pencil, Trash2, TrendingUp, AlertCircle, CheckCircle2, ExternalLink, Printer } from 'lucide-react';
+import { Plus, Receipt, Search, X, Check, Pencil, Trash2, TrendingUp, AlertCircle, CheckCircle2, ExternalLink, Printer } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { getReferenceData, type RefItem } from '@services/supabase/reference-data';
 import { displayCurrency } from '@/lib/utils';
 import { generateHonorairesReceipt, printHtml } from '@/lib/invoice-templates';
+import { LoadingSkeleton } from '@/components/ui';
 
 // --- Types --------------------------------------------------------------------
 
@@ -397,7 +398,7 @@ export default function HonorairesPage() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-status-purple" /></div>
+          <LoadingSkeleton variant="list" />
         ) : filtered.length === 0 ? (
           <div className="card p-12 text-center">
             <Receipt className="w-10 h-10 text-slate-700 mx-auto mb-3" />

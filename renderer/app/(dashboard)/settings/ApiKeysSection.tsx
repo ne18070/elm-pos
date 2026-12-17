@@ -13,6 +13,7 @@ import {
   type ApiKey,
 } from '@services/supabase/api-keys';
 import { cn } from '@/lib/utils';
+import { LoadingSkeleton } from '@/components/ui';
 
 const SCOPE_GROUPS: { label: string; scopes: { value: string; label: string }[] }[] = [
   {
@@ -330,9 +331,7 @@ export function ApiKeysSection() {
 
       {/* Keys table */}
       {loading ? (
-        <div className="flex items-center justify-center py-8">
-          <Loader2 className="w-5 h-5 animate-spin text-content-muted" />
-        </div>
+        <LoadingSkeleton variant="list" />
       ) : keys.length === 0 ? (
         <p className="text-sm text-content-muted text-center py-6">Aucune clé API créée.</p>
       ) : (
@@ -385,7 +384,7 @@ export function ApiKeysSection() {
                   onClick={() => handleDelete(key.id)}
                   disabled={deletingId === key.id}
                   title="Supprimer définitivement"
-                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-content-muted hover:text-red-400 transition-colors disabled:opacity-50"
+                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-content-muted hover:text-red-700 dark:hover:text-red-400 transition-colors disabled:opacity-50"
                 >
                   {deletingId === key.id
                     ? <Loader2 className="w-4 h-4 animate-spin" />

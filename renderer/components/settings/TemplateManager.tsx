@@ -65,9 +65,9 @@ const FORMAT_DESC: Record<TemplateConfig['format'], string> = {
   'a4-distributeur': 'Mise en page fixe : colonnes Réf · Qtés · PU · HT · TTC, TVA 18 %, échéance et montant en lettres. Format distributeur FMCG.',
 };
 const FORMAT_BADGE: Record<TemplateConfig['format'], string> = {
-  thermal:           'bg-badge-orange text-orange-300',
+  thermal:           'bg-badge-orange text-orange-700 dark:text-orange-300',
   'a4-landscape':    'bg-badge-brand text-content-brand',
-  'a4-portrait':     'bg-badge-info text-blue-300',
+  'a4-portrait':     'bg-badge-info text-blue-700 dark:text-blue-300',
   'a5-portrait':     'bg-badge-purple text-status-purple',
   'a4-distributeur': 'bg-badge-success text-status-success',
 };
@@ -457,7 +457,7 @@ export function TemplateManager({ businessId, onClose }: { businessId: string; o
                   <span className={`inline-block text-[10px] px-1.5 py-0.5 rounded mt-0.5 ${FORMAT_BADGE[t.format]}`}>{FORMAT_LABELS[t.format]}</span>
                 </div>
                 <button onClick={(e) => { e.stopPropagation(); handleDelete(t.id); }}
-                  className={`p-1 rounded-lg transition-colors opacity-0 group-hover:opacity-100 shrink-0 ${
+                  className={`p-1 rounded-lg transition-colors can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 shrink-0 ${
                     deletingId === t.id ? 'text-status-error bg-badge-error opacity-100' : 'text-content-muted hover:text-status-error hover:bg-badge-error'}`}
                   title={deletingId === t.id ? 'Confirmer suppression' : 'Supprimer'}>
                   <Trash2 className="w-3 h-3" />

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useUrlTab } from '@/hooks/useUrlTab';
 import {
   Users, Plus, Pencil, Trash2, List, Map as MapIcon,
   Search as SearchIcon, X, Phone, Mail, Building2, LogIn, Link2, Unlink, Filter, FolderOpen
@@ -24,7 +25,7 @@ export function EmployeesTab({
   onOpenFolder: (s: Staff) => void;
 }) {
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'list' | 'offices'>('list');
+  const [view, setView] = useUrlTab<'list' | 'offices'>('list', ['list', 'offices'], 'vue');
   const [showFilters, setShowFilters] = useState(false);
   
   // Filters

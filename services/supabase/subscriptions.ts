@@ -150,8 +150,10 @@ export async function activateSubscription(
   days:       number,
   note?:      string,
   amount?:    number,
-): Promise<void> {
-  const { error } = await supabase.rpc('activate_subscription', {
+): Promise<string | null> {
+  // Un abonnement actif et non expiré est prolongé depuis sa fin (migration 250).
+  // Renvoie la nouvelle date de fin (null avant la migration 250).
+  const { data, error } = await supabase.rpc('activate_subscription', {
     p_business_id: businessId,
     p_plan_id:     planId,
     p_days:        days,
@@ -159,6 +161,7 @@ export async function activateSubscription(
     p_amount:      amount ?? undefined,
   });
   if (error) throw new Error(error.message);
+  return (data as unknown as string | null) ?? null;
 }
 
 /** Superadmin : factures émises depuis une date (montant + devise seulement, pour les KPI). */
@@ -328,6 +331,21 @@ export async function getMySubscriptionRequests(businessId: string): Promise<Sub
   })) as unknown as SubscriptionRequest[];
 }
 
+/** La demande n'est plus en attente (approuvée ou rejetée entre-temps, autre poste, double clic). */
+const REQUEST_PROCESSED_MESSAGE = "Cette demande a déjà été traitée : elle n'est plus en attente.";
+
+export class SubscriptionRequestProcessedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SubscriptionRequestProcessedError';
+  }
+}
+
+/**
+ * Approuve une demande : vérification « en attente », activation et marquage dans une
+ * seule transaction (approve_subscription_request, migration 250) — une demande n'est
+ * jamais activée deux fois. Un abonnement en cours est prolongé depuis sa fin.
+ */
 export async function approveSubscriptionRequest(
   requestId:  string,
   businessId: string,
@@ -344,17 +362,19 @@ export async function approveSubscriptionRequest(
     ? await db.from('users').select('email, full_name').eq('id', bizData.owner_id).single()
     : { data: null };
 
-  await activateSubscription(businessId, planId, days, note);
-
-  const { error } = await db
-    .from('subscription_requests')
-    .update({ status: 'approved', processed_at: new Date().toISOString() })
-    .eq('id', requestId);
-  if (error) throw new Error(error.message);
+  const { data: expiresAt, error } = await supabase.rpc('approve_subscription_request' as never, {
+    p_request_id: requestId,
+    p_plan_id:    planId,
+    p_days:       days,
+    p_note:       note ?? undefined,
+  } as never);
+  if (error) {
+    if (error.hint === 'request_processed') throw new SubscriptionRequestProcessedError(error.message);
+    throw new Error(error.message);
+  }
 
   // Send confirmation email (non-blocking)
   if (userData?.email) {
-    const expiresAt = new Date(Date.now() + days * 86_400_000);
     const { sendEmail } = await import('../resend');
     sendEmail({
       type:    'subscription_approved',
@@ -364,7 +384,7 @@ export async function approveSubscriptionRequest(
         business_name: bizData?.name ?? '',
         email:         userData.email,
         plan_label:    planData?.label ?? 'Pro',
-        expires_at:    expiresAt.toISOString(),
+        expires_at:    (expiresAt as unknown as string | null) ?? new Date(Date.now() + days * 86_400_000).toISOString(),
       },
     }).catch(() => {});
   }
@@ -383,11 +403,16 @@ export async function rejectSubscriptionRequest(requestId: string, note?: string
     ? await db.from('users').select('email').eq('id', ownerId).single()
     : { data: null };
 
-  const { error } = await db
+  // Seulement une demande encore en attente : une demande approuvée entre-temps
+  // (autre poste, autre superadmin) ne doit ni changer d'état ni valoir un e-mail de refus.
+  const { data: updated, error } = await db
     .from('subscription_requests')
     .update({ status: 'rejected', processed_at: new Date().toISOString(), note: note ?? null })
-    .eq('id', requestId);
+    .eq('id', requestId)
+    .eq('status', 'pending')
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!updated?.length) throw new SubscriptionRequestProcessedError(REQUEST_PROCESSED_MESSAGE);
 
   // Send rejection email (non-blocking)
   if (userData?.email) {
@@ -437,11 +462,15 @@ export async function getPublicSubscriptionRequests(): Promise<PublicSubscriptio
 }
 
 export async function rejectPublicRequest(requestId: string, note?: string, req?: Pick<PublicSubscriptionRequest, 'email' | 'business_name'>): Promise<void> {
-  const { error } = await db
+  // Même garde que rejectSubscriptionRequest : jamais un refus après une approbation.
+  const { data: updated, error } = await db
     .from('public_subscription_requests')
     .update({ status: 'rejected', processed_at: new Date().toISOString(), note: note ?? null })
-    .eq('id', requestId);
+    .eq('id', requestId)
+    .eq('status', 'pending')
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!updated?.length) throw new SubscriptionRequestProcessedError(REQUEST_PROCESSED_MESSAGE);
 
   if (req?.email) {
     const { sendEmail } = await import('../resend');

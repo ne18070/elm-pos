@@ -372,7 +372,8 @@ export function OrderPanel({
                   </div>
                   <button
                     onClick={() => removeItem(item.product_id, item.variant_id)}
-                    className="text-content-primary hover:text-status-error transition-colors shrink-0"
+                    aria-label={`Retirer ${item.name}`}
+                    className="w-11 h-11 -mr-2 -mt-2 rounded-lg flex items-center justify-center text-content-secondary hover:text-status-error hover:bg-badge-error transition-colors shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -382,10 +383,11 @@ export function OrderPanel({
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleQtyDecrease(item)}
-                      className="w-7 h-7 rounded-lg bg-surface-card flex items-center justify-center
+                      aria-label="Retirer un"
+                      className="w-11 h-11 rounded-lg bg-surface-card flex items-center justify-center
                                  text-content-secondary hover:text-content-primary hover:bg-brand-600 transition-colors"
                     >
-                      <Minus className="w-3 h-3" />
+                      <Minus className="w-4 h-4" />
                     </button>
                     <QuantityInput
                       quantity={item.quantity}
@@ -395,13 +397,14 @@ export function OrderPanel({
                     <button
                       onClick={() => handleQtyIncrease(item)}
                       disabled={limited}
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors
+                      aria-label="Ajouter un"
+                      className={`w-11 h-11 rounded-lg flex items-center justify-center transition-colors
                         ${limited
                           ? 'bg-surface-card text-content-muted cursor-not-allowed'
                           : 'bg-surface-card text-content-secondary hover:text-content-primary hover:bg-brand-600'}`}
                       title={limited ? `Stock max : ${stock}` : undefined}
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-4 h-4" />
                     </button>
                   </div>
 
@@ -485,7 +488,8 @@ export function OrderPanel({
             </div>
             <button
               onClick={() => { resetPriceOverrides(); onWholesaleChange?.(null); }}
-              className="p-1 rounded text-status-warning hover:text-content-primary shrink-0"
+              aria-label="Revenir aux prix normaux"
+              className="w-11 h-11 -my-2 -mr-2 rounded-lg flex items-center justify-center text-status-warning hover:text-content-primary shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>

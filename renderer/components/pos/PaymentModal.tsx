@@ -70,7 +70,9 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
   // Validation client sur l'écran secondaire avant encaissement — préférence
   // caissier persistée. true = l'étape "En attente du client" est sautée.
   const [skipClientConfirm, setSkipClientConfirm] = useState<boolean>(() => {
-    try { return localStorage.getItem('pos:skip-client-confirm') === '1'; } catch { return false; }
+    // Désactivée par défaut : sans écran client, la vente attendrait une
+    // validation qui ne viendra pas. '0' = activée explicitement par la caisse.
+    try { return localStorage.getItem('pos:skip-client-confirm') !== '0'; } catch { return true; }
   });
 
   const cart = useCartStore();
@@ -704,7 +706,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
           <div>
             <label className="label">
               Client
-              <span className="text-content-muted text-[10px] ml-1">(optionnel — active la fidélité)</span>
+              <span className="text-content-muted text-xs ml-1">(optionnel — active la fidélité)</span>
             </label>
             <input
               type="text"
@@ -885,7 +887,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
 
             <div>
               <label className="text-xs text-content-secondary mb-1 block">
-                Téléphone <span className="text-content-muted text-[10px]">(optionnel)</span>
+                Téléphone <span className="text-content-muted text-xs">(optionnel)</span>
               </label>
               <input
                 type="tel"
@@ -900,7 +902,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
 
             <div>
               <label className="text-xs text-content-secondary mb-1 block">
-                Adresse de livraison <span className="text-content-muted text-[10px]">(optionnel)</span>
+                Adresse de livraison <span className="text-content-muted text-xs">(optionnel)</span>
               </label>
               <input
                 type="text"
@@ -974,15 +976,18 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
                 onClick={() => { setNumpad('montant'); setErreur(''); }}
                 className="input text-2xl font-bold text-center py-3 w-full cursor-pointer hover:border-brand-500 transition-colors"
               >
-                {montantRecu || <span className="text-content-primary">Appuyer pour saisir</span>}
+                {montantRecu || <span className="text-base font-medium text-content-muted">Appuyer pour saisir</span>}
               </button>
               <div className="grid grid-cols-4 gap-2 mt-2">
                 {suggestions.map((v) => (
                   <button
                     key={v}
                     onClick={() => { setMontantRecu(String(v)); setErreur(''); }}
-                    className={`btn-secondary py-1.5 text-xs ${montantRecuNum === v ? 'border border-brand-500 text-content-brand' : ''}`}
+                    className={`btn-secondary min-h-11 px-1 py-1 text-sm leading-tight flex flex-col items-center justify-center ${montantRecuNum === v ? 'border border-brand-500 text-content-brand' : ''}`}
                   >
+                    {v === Math.round(effectiveTotal) && (
+                      <span className="text-[11px] font-semibold text-content-secondary">Exact</span>
+                    )}
                     {fmt(v)}
                   </button>
                 ))}
@@ -1001,7 +1006,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
             <div className="space-y-3">
               {methode === 'mobile_money' && (
                 <div>
-                  <label className="label">Téléphone client <span className="text-content-muted text-[10px]">(optionnel)</span></label>
+                  <label className="label">Téléphone client <span className="text-content-muted text-xs">(optionnel)</span></label>
                   <input
                     type="tel"
                     inputMode="tel"
@@ -1015,7 +1020,7 @@ export function PaymentModal({ taxRate, taxInclusive, currency, onClose, onSucce
               <div>
                 <label className="label">
                   {methode === 'card' ? 'Référence carte' : 'Référence de transaction'}{' '}
-                  <span className="text-content-muted text-[10px]">(optionnel)</span>
+                  <span className="text-content-muted text-xs">(optionnel)</span>
                 </label>
                 <input
                   type="text"

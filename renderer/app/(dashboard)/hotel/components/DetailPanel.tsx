@@ -94,7 +94,7 @@ export function DetailPanel({
                 ].filter(Boolean).join('\n');
                 triggerWhatsAppShare(res.guest?.phone, msg);
               }}
-              className="p-1.5 rounded-lg text-green-500 hover:text-green-400 hover:bg-surface-hover"
+              className="p-1.5 rounded-lg text-green-500 hover:text-green-700 dark:hover:text-green-400 hover:bg-surface-hover"
             >
               <MessageCircle className="w-4 h-4" />
             </button>

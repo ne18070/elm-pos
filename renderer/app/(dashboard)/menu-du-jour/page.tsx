@@ -15,6 +15,7 @@ import { getDailyMenu, saveDailyMenu, clearDailyMenu } from '@services/supabase/
 import { getWhatsAppConfig, broadcastDailyMenu, getBroadcastLog, type BroadcastResult, type BroadcastLog } from '@services/supabase/whatsapp';
 import { getFloors } from '@services/supabase/restaurant';
 import type { Product, RestaurantFloor } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 export default function MenuDuJourPage() {
   const { business, user } = useAuthStore();
@@ -266,9 +267,7 @@ export default function MenuDuJourPage() {
       )}
 
       {loading ? (
-        <div className="flex justify-center py-12 text-content-secondary">
-          <Loader2 className="w-6 h-6 animate-spin" />
-        </div>
+        <LoadingSkeleton variant="list" />
       ) : (
         <>
           {/* Image du menu */}
@@ -443,7 +442,7 @@ export default function MenuDuJourPage() {
               </div>
               {broadcastResult.errors.length > 0 && (
                 <details className="text-xs text-content-secondary">
-                  <summary className="cursor-pointer flex items-center gap-1 text-status-warning hover:text-yellow-300">
+                  <summary className="cursor-pointer flex items-center gap-1 text-status-warning hover:text-yellow-700 dark:hover:text-yellow-300">
                     <AlertTriangle className="w-3 h-3" /> Voir les erreurs
                   </summary>
                   <ul className="mt-2 space-y-1 pl-4">

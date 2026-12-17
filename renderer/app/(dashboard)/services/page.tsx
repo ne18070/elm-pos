@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { Wrench, Plus, Link2, Check, Package2, History, AlertCircle, Settings2, MessageCircle, Printer, CalendarClock } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -12,7 +11,6 @@ import { useCashSessionStore } from '@/store/cashSession';
 import { cn } from '@/lib/utils';
 import {
   type ServiceOrder,
-  type ServiceOrderStatus,
   getServiceOrderById,
   getStaleOrderCount,
   getUnpaidTerminatedCount,
@@ -39,19 +37,12 @@ import { OnboardingChecklist } from '@/components/shared/OnboardingChecklist';
 
 type PageTab = 'orders' | 'rendezvous' | 'catalog' | 'subjects' | 'campagnes';
 
-const VALID_STATUSES = new Set(['attente', 'en_cours', 'termine', 'paye', 'annule']);
 
 export default function ServicesPage() {
   const { business, setBusiness } = useAuthStore();
   const { session: cashSession } = useCashSessionStore();
   const can = useCan();
   const { success, error: notifError } = useNotificationStore();
-  const searchParams = useSearchParams();
-  const statusParam = searchParams.get('status');
-  const initialStatus: ServiceOrderStatus | 'all' =
-    statusParam && VALID_STATUSES.has(statusParam)
-      ? (statusParam as ServiceOrderStatus)
-      : 'all';
   
   const currency = business?.currency ?? 'XOF';
   const businessId = business?.id ?? '';
@@ -331,7 +322,6 @@ export default function ServicesPage() {
             onPrintOrder={handlePrintOrder}
             printingOrderId={printingOrderId}
             refreshTrigger={refreshTrigger}
-            initialStatus={initialStatus}
             onStatusChange={() => setRefreshTrigger(prev => prev + 1)}
           />
         )}

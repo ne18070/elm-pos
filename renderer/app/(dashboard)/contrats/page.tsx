@@ -5,8 +5,7 @@ import { displayCurrency } from '@/lib/utils';
 import { useState, useEffect, useMemo } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import {
-  Plus, Car, FileText, Pencil, Trash2, X, Loader2,
-  Send, Archive, Share2, CheckCircle, Clock, FileSignature,
+  Plus, Car, FileText, Pencil, Trash2, X, Send, Archive, Share2, CheckCircle, Clock, FileSignature,
   Download, Copy, Check, Banknote, AlertCircle, RefreshCw,
   ExternalLink, XCircle, Search, Filter,
 } from 'lucide-react';
@@ -35,6 +34,7 @@ import { TemplatePanel } from './TemplatePanel';
 import { ContractFormPanel } from './ContractFormPanel';
 import { ContractDetailPanel } from './ContractDetailPanel';
 import { OnboardingChecklist } from '@/components/shared/OnboardingChecklist';
+import { LoadingSkeleton } from '@/components/ui';
 
 // ------ Local Components --------------------------------------------------------------------------------------------------------------------
 
@@ -47,7 +47,7 @@ function DashboardMetrics({ contracts }: { contracts: Contract[] }) {
     
     return [
       { label: 'Contrats actifs', value: active.length, icon: FileText, color: 'text-brand-500' },
-      { label: 'Attente signature', value: awaiting.length, icon: Clock, color: 'text-blue-400' },
+      { label: 'Attente signature', value: awaiting.length, icon: Clock, color: 'text-blue-700 dark:text-blue-400' },
       { label: 'Paiements dus', value: unpaid.length, icon: Banknote, color: 'text-status-warning' },
       { label: 'Véhicules loués', value: rentedVehicles, icon: Car, color: 'text-status-success' },
     ];
@@ -255,9 +255,7 @@ export default function ContratsPage() {
 
   if (loading) {
     return (
-      <div className="h-full flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-      </div>
+      <LoadingSkeleton variant="page" />
     );
   }
 
@@ -436,7 +434,7 @@ export default function ContratsPage() {
                     {c.status === 'signed'
                       ? <CheckCircle className="w-5 h-5 text-status-success" />
                       : c.status === 'sent'
-                        ? <Clock className="w-5 h-5 text-blue-400" />
+                        ? <Clock className="w-5 h-5 text-blue-700 dark:text-blue-400" />
                         : c.status === 'cancelled'
                           ? <XCircle className="w-5 h-5 text-status-error" />
                           : <FileText className="w-5 h-5 text-content-brand" />}

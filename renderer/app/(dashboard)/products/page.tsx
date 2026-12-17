@@ -497,7 +497,7 @@ export default function ProductsPage() {
                 </div>
 
                 {/* Actions — toujours visibles sur mobile, au hover sur desktop */}
-                <div className="flex gap-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <div className="flex gap-2 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   {can('edit_product') && (
                     <button
                       onClick={(e) => handleEdit(product, e)}
@@ -657,7 +657,7 @@ export default function ProductsPage() {
 
                     {/* Actions */}
                     <td className="px-3 py-2">
-                      <div className="flex gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <div className="flex gap-1.5 can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                         {can('edit_product') && (
                           <button
                             onClick={(e) => handleEdit(product, e)}

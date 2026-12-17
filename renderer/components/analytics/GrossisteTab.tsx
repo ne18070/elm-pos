@@ -237,7 +237,7 @@ export function GrossisteTab({ businessId, days, fmt, onItemsLoaded }: Props) {
                           {clientList.map((name) => (
                             <span
                               key={name}
-                              className="text-xs px-2 py-0.5 rounded-full bg-sky-900/30 border border-sky-800/50 text-sky-300 cursor-pointer hover:bg-sky-900/50"
+                              className="text-xs px-2 py-0.5 rounded-full bg-sky-900/30 border border-sky-800/50 text-sky-700 dark:text-sky-300 cursor-pointer hover:bg-sky-900/50"
                               onClick={() => {
                                 const entry = Array.from(r.clients.entries()).find(([, n]) => n === name);
                                 if (entry) setClientFilter(entry[0] === clientFilter ? '' : entry[0]);

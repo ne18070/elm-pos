@@ -12,7 +12,15 @@ interface UseServiceOrdersOptions {
   page: number;
   pageSize: number;
   refreshTrigger?: number;
+  /** Tableau de l'atelier : travaux en cours (tous) + derniers payés, sans pagination. */
+  board?: boolean;
 }
+
+/** Travaux affichés par le tableau (au-delà, la liste paginée prend le relais). */
+export const BOARD_ACTIVE_LIMIT = 300;
+/** Colonne « Payé » du tableau : seulement les plus récents. */
+export const BOARD_PAID_LIMIT = 20;
+const BOARD_ACTIVE: ServiceOrderStatus[] = ['attente', 'en_cours', 'pause', 'termine'];
 
 export function useServiceOrders({
   businessId,
@@ -22,6 +30,7 @@ export function useServiceOrders({
   page,
   pageSize,
   refreshTrigger = 0,
+  board = false,
 }: UseServiceOrdersOptions) {
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -55,17 +64,20 @@ export function useServiceOrders({
     setLoading(true);
     
     try {
+      const common = { date: dateFilter || undefined, search: search || undefined };
       const [ordersResult, orderCounts] = await Promise.all([
-        getServiceOrders(businessId, {
-          date: dateFilter || undefined,
-          status: statusFilter,
-          search: search || undefined,
-          page,
-          pageSize,
-        }),
-        getServiceOrderCounts(businessId, { date: dateFilter || undefined, search: search || undefined }),
+        board
+          ? Promise.all([
+              getServiceOrders(businessId, { ...common, statuses: BOARD_ACTIVE, pageSize: BOARD_ACTIVE_LIMIT }),
+              getServiceOrders(businessId, { ...common, status: 'paye', pageSize: BOARD_PAID_LIMIT }),
+            ]).then(([active, paid]) => ({
+              data:  [...active.data, ...paid.data],
+              count: active.count + paid.count,
+            }))
+          : getServiceOrders(businessId, { ...common, status: statusFilter, page, pageSize }),
+        getServiceOrderCounts(businessId, common),
       ]);
-      
+
       if (requestId !== lastRequestRef.current) return;
 
       setOrders(ordersResult.data);
@@ -80,7 +92,7 @@ export function useServiceOrders({
         setLoading(false);
       }
     }
-  }, [businessId, statusFilter, search, dateFilter, page, pageSize, notifError]);
+  }, [businessId, statusFilter, search, dateFilter, page, pageSize, board, notifError]);
 
   useEffect(() => {
     loadOrders();

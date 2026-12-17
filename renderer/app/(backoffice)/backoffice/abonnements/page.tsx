@@ -55,7 +55,7 @@ function Pagination({ total, page, onChange }: { total: number; page: number; on
 }
 
 export default function SubscriptionsPage() {
-  const { error: notifError } = useNotificationStore();
+  const { error: notifError, success } = useNotificationStore();
   const [rows, setRows]             = useState<SubscriptionRow[]>([]);
   const [plans, setPlans]           = useState<Plan[]>([]);
   const [loading, setLoading]       = useState(true);
@@ -116,7 +116,8 @@ export default function SubscriptionsPage() {
       return;
     }
     try {
-      await activateSubscription(form.businessId, form.planId, totalDays, form.note || undefined, amount);
+      const end = await activateSubscription(form.businessId, form.planId, totalDays, form.note || undefined, amount);
+      if (end) success(`Abonnement actif jusqu'au ${new Date(end).toLocaleDateString('fr-FR')}.`);
       setForm(null);
       await load();
     } catch (e) { notifError(toUserError(e)); }
@@ -311,6 +312,22 @@ export default function SubscriptionsPage() {
                </div>
             </div>
           </div>
+          {(() => {
+            // Même règle que activate_subscription (migration 250) : un abonnement en cours
+            // est prolongé depuis sa fin, les jours restants ne sont pas perdus.
+            const row = form && rows.find((r) => r.business_id === form.businessId);
+            if (!form || !row || row.status !== 'active' || !row.expires_at) return null;
+            const currentEnd = new Date(row.expires_at);
+            if (currentEnd <= new Date()) return null;
+            const days = form.mode === 'mois' ? (parseInt(form.days) || 1) * 30 : parseInt(form.days) || 30;
+            const newEnd = new Date(currentEnd.getTime() + days * 86_400_000);
+            return (
+              <p className="text-xs text-content-secondary bg-badge-info border border-status-info/30 rounded-xl p-3">
+                Abonnement en cours jusqu&apos;au {currentEnd.toLocaleDateString('fr-FR')} : la durée s&apos;ajoute
+                à cette date. Nouvelle fin : <strong className="text-content-primary">{newEnd.toLocaleDateString('fr-FR')}</strong>.
+              </p>
+            );
+          })()}
           <div>
             <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Montant facturé</label>
             <input

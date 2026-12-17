@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useUrlTab } from '@/hooks/useUrlTab';
 import {
   Search, RefreshCw, Package2, Wrench, User, History,
   ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight,
@@ -319,7 +320,7 @@ export function SubjectsTab({ businessId, currency }: { businessId: string; curr
   const { subjects, summary, loading, refresh } = useServiceSubjects(businessId);
   const { config: loyaltyConfig, balances: loyaltyBalances } = useLoyalty(businessId);
 
-  const [tab,           setTab]           = useState<'clients' | 'subjects'>('clients');
+  const [tab,           setTab]           = useUrlTab<'clients' | 'subjects'>('clients', ['clients', 'subjects'], 'fiches');
   const [search,        setSearch]        = useState('');
   const [page,          setPage]          = useState(1);
   const [sortKey,       setSortKey]       = useState<string>('total_spent');

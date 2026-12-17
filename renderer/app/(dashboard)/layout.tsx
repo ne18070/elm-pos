@@ -9,7 +9,6 @@ import { Sidebar, MobileTopBar, MobileBottomNav } from '@/components/shared/Side
 import { TrialBanner } from '@/components/shared/TrialBanner';
 import { InactivityGuard } from '@/components/shared/InactivityGuard';
 import { CommandPalette } from '@/components/shared/CommandPalette';
-import { Loader2 } from 'lucide-react';
 import { useRealtimeSync } from '@/hooks/useRealtimeSync';
 import { useAlertCleanup } from '@/hooks/useAlertCleanup';
 import { NAV_ITEMS } from '@/lib/nav-config';
@@ -23,6 +22,7 @@ import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { updateStaffHeartbeat } from '@services/supabase/staff';
 import { useSidebarStore } from '@/store/sidebar';
 import { AssistantWidget } from '@/components/shared/AssistantWidget';
+import { LoadingSkeleton } from '@/components/ui';
 
 function MobileLayout({ children }: { children: React.ReactNode }) {
   const setDrawerOpen = useSidebarStore(s => s.setDrawerOpen);
@@ -191,9 +191,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <MobileLayout>
       {isLoading ? (
-        <div className="flex-1 flex items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-        </div>
+        <LoadingSkeleton variant="page" />
       ) : user ? children : null}
     </MobileLayout>
   );

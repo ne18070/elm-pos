@@ -95,6 +95,15 @@
   :focus-visible {
     @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-surface;
   }
+
+  /* Écrans tactiles : les petits boutons-icônes (p-0.5 / p-1 / p-1.5, w-6…w-8)
+     prennent au moins 44 px (CLAUDE.md › touch targets). À la souris, rien ne change. */
+  @media (pointer: coarse) {
+    :is(button, a, [role="button"]):is(.p-0\.5, .p-1, .p-1\.5, .w-6, .w-7, .w-8) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
 }
 
 @layer base {

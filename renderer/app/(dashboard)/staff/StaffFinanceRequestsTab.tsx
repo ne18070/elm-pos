@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Loader2, Banknote, Trash2, Wallet } from 'lucide-react';
+import { Banknote, Trash2, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
@@ -10,12 +10,13 @@ import {
   FINANCIAL_REQUEST_KIND_LABELS, FINANCIAL_REQUEST_STATUS_LABELS,
   type StaffFinancialRequest, type FinancialRequestKind, type FinancialRequestStatus,
 } from '@services/supabase/staff-finance';
+import { LoadingSkeleton } from '@/components/ui';
 
 const STATUS_COLOR: Record<FinancialRequestStatus, string> = {
   en_attente: 'text-status-warning',
   approuvee:  'text-status-success',
   rejetee:    'text-status-error',
-  decaissee:  'text-blue-400',
+  decaissee:  'text-blue-700 dark:text-blue-400',
   remboursee: 'text-content-muted',
 };
 
@@ -58,7 +59,7 @@ export function StaffFinanceRequestsTab({
 
   const filtered = requests.filter((r) => kindFilter === 'all' || r.kind === kindFilter);
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="p-4 max-w-5xl mx-auto space-y-4">

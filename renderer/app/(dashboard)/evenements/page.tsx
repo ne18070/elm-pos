@@ -14,6 +14,7 @@ import {
   listGuests, updateGuest, checkInGuest, undoCheckIn,
   type EventItem, type EventGuest,
 } from '@services/supabase/event-guests';
+import { LoadingSkeleton } from '@/components/ui';
 
 const COMBINING_DIACRITIC_MIN = 0x0300;
 const COMBINING_DIACRITIC_MAX = 0x036f;
@@ -752,7 +753,7 @@ export default function EvenementsPage() {
         maxWidth="max-w-sm"
       >
         {loadingArchived ? (
-          <div className="flex justify-center py-8"><Loader2 className="w-5 h-5 animate-spin text-content-muted" /></div>
+          <LoadingSkeleton variant="list" />
         ) : archivedEvents.length === 0 ? (
           <p className="text-center text-content-muted py-8 text-sm">Aucun événement archivé</p>
         ) : (

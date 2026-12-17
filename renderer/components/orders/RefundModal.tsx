@@ -161,7 +161,7 @@ export function RefundModal({ order, currency, refunds = [], onConfirm, onClose 
 
         {/* Avertissement remboursement total */}
         {type === 'full' && (
-          <div className="flex gap-2 p-3 bg-yellow-900/20 border border-yellow-800 rounded-xl text-xs text-yellow-300">
+          <div className="flex gap-2 p-3 bg-yellow-900/20 border border-yellow-800 rounded-xl text-xs text-yellow-700 dark:text-yellow-300">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>
               Le stock des produits sera restauré et le coupon éventuellement appliqué sera décrémenté.

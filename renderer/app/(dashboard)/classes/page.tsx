@@ -8,6 +8,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
 import { getClassrooms, createClassroom, updateClassroom, deleteClassroom } from '@services/supabase/education';
 import type { Classroom } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 export default function ClassesPage() {
   const { business } = useAuthStore();
@@ -120,9 +121,7 @@ export default function ClassesPage() {
         </div>
 
         {loading ? (
-          <div className="flex justify-center py-12">
-            <Loader2 className="w-6 h-6 animate-spin text-content-secondary" />
-          </div>
+          <LoadingSkeleton variant="list" />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {classrooms.map((c) => (

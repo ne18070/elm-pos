@@ -159,9 +159,10 @@ export function SupportPanel({ isOpen, onClose }: { isOpen: boolean; onClose: ()
                 <button
                   type="button"
                   onClick={() => removeAttachment(url)}
-                  className="absolute inset-0 bg-red-500/80 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-content-primary"
+                  aria-label="Retirer la capture"
+                  className="absolute top-1 right-1 w-8 h-8 rounded-full bg-status-error text-white shadow flex items-center justify-center can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                 >
-                  <Trash2 size={16} />
+                  <Trash2 size={14} />
                 </button>
               </div>
             ))}

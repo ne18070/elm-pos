@@ -180,7 +180,7 @@ export function TemplatePanel({
                     key={key}
                     type="button"
                     onMouseDown={(e) => { e.preventDefault(); insertVariable(key); }}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-badge-info text-blue-300 border border-blue-800 hover:bg-blue-800/50 transition-colors font-mono"
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-badge-info text-blue-700 dark:text-blue-300 border border-blue-800 hover:bg-blue-800/50 transition-colors font-mono"
                   >
                     {label}
                   </button>

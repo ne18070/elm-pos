@@ -11,6 +11,7 @@ import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import { type Dossier } from '@services/supabase/dossiers';
 import { useCan } from '@/hooks/usePermission';
 import type { WorkflowInstance, Workflow } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 export function WorkflowPanel({ dossier, businessId, userId, onClose }: { dossier: Dossier; businessId: string; userId?: string; onClose: () => void; }) {
   const [instances, setInstances] = useState<WorkflowInstance[]>([]);
@@ -105,7 +106,7 @@ export function WorkflowPanel({ dossier, businessId, userId, onClose }: { dossie
             )}
           </div>
         )}
-        {loading ? <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-content-brand" /></div> : instances.length === 0 ? (
+        {loading ? <LoadingSkeleton variant="list" /> : instances.length === 0 ? (
           <div className="py-20 text-center space-y-3">
             <GitBranch className="w-10 h-10 text-content-muted mx-auto" />
             <p className="text-xs text-content-muted italic font-medium tracking-tight">Aucun processus en cours pour ce dossier.</p>

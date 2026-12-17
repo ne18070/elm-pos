@@ -31,7 +31,7 @@ const CATEGORIES: { key: TemplateCategory; label: string; color: string }[] = [
   { key: 'termine', label: 'Terminé',    color: 'text-status-success  bg-badge-success  border-status-success/30'  },
   { key: 'devis',   label: 'Devis',      color: 'text-content-brand   bg-brand-500/10   border-brand-500/30'        },
   { key: 'avis',    label: 'Avis client',color: 'text-status-info     bg-badge-info     border-status-info/30'      },
-  { key: 'promo',   label: 'Promotion',  color: 'text-purple-400      bg-purple-400/10  border-purple-400/30'       },
+  { key: 'promo',   label: 'Promotion',  color: 'text-purple-700 dark:text-purple-400      bg-purple-400/10  border-purple-400/30'       },
   { key: 'autre',   label: 'Autre',      color: 'text-content-muted   bg-surface-hover  border-surface-border'      },
 ];
 

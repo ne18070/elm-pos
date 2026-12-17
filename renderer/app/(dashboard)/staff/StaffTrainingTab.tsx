@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Loader2, GraduationCap, Trash2, Lightbulb, FileCheck } from 'lucide-react';
+import { GraduationCap, Trash2, Lightbulb, FileCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
 import {
@@ -9,13 +9,14 @@ import {
   TRAINING_STATUS_LABELS,
   type StaffTrainingRequest, type TrainingStatus,
 } from '@services/supabase/staff-training';
+import { LoadingSkeleton } from '@/components/ui';
 
 const STATUS_COLOR: Record<TrainingStatus, string> = {
   exprime:    'text-content-muted',
   en_attente: 'text-status-warning',
   approuvee:  'text-status-success',
   rejetee:    'text-status-error',
-  realisee:   'text-blue-400',
+  realisee:   'text-blue-700 dark:text-blue-400',
 };
 
 export function StaffTrainingTab({
@@ -47,7 +48,7 @@ export function StaffTrainingTab({
     });
   }
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+  if (loading) return <LoadingSkeleton variant="list" />;
 
   return (
     <div className="p-4 max-w-5xl mx-auto space-y-3">

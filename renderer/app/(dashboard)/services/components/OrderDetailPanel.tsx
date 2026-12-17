@@ -293,7 +293,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
               <OTNumber n={order.order_number} />
               <StatusBadge status={order.status} />
               {order.is_credit && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-400">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-400">
                   Crédit
                 </span>
               )}
@@ -713,7 +713,7 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
                     className={cn(
                       'flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-40',
                       order.is_credit
-                        ? 'bg-blue-500/15 border-blue-500/30 text-blue-400 hover:bg-blue-500/25'
+                        ? 'bg-blue-500/15 border-blue-500/30 text-blue-700 dark:text-blue-400 hover:bg-blue-500/25'
                         : 'border-surface-border text-content-secondary hover:bg-surface-hover',
                     )}
                     title={order.is_credit ? 'Retirer le statut crédit' : 'Marquer comme paiement différé (crédit)'}

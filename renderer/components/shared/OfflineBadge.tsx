@@ -75,7 +75,7 @@ export function OfflineBadge({ compact = false }: { compact?: boolean }) {
           <button
             onClick={flush}
             disabled={syncing}
-            className="flex items-center gap-1 text-blue-400 hover:text-blue-300 transition-colors"
+            className="flex items-center gap-1 text-blue-700 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
           >
             <RefreshCw className={cn('w-3 h-3', syncing && 'animate-spin')} />
             {syncing ? 'Sync...' : 'Sync'}

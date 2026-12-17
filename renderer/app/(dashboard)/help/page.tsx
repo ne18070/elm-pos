@@ -8,13 +8,14 @@ import {
   Users, CreditCard, Search,
   AlertCircle, CheckCircle, Info, MapPin,
   Store, BedDouble, BookOpen, Scale, Briefcase, Receipt, GitBranch, Gavel, FileText, Sparkles, Copy, ArrowLeft,
-  MessageSquare, Bug, Lightbulb, Clock, XCircle, CheckCircle2, ChevronRight, Paperclip, ExternalLink, RefreshCw, Activity, Loader2
+  MessageSquare, Bug, Lightbulb, Clock, XCircle, CheckCircle2, ChevronRight, Paperclip, ExternalLink, RefreshCw, Activity
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { cn } from '@/lib/utils';
 import { getMyTickets, type SupportTicket, type TicketStatus } from '@services/supabase/support';
 import { useNotificationStore } from '@/store/notifications';
 import { hasFeature } from '@/lib/permissions';
+import { LoadingSkeleton } from '@/components/ui';
 
 type Tab = 'faq' | 'tickets';
 type BusinessType = 'restaurant' | 'retail' | 'service' | 'hotel' | 'juridique';
@@ -214,7 +215,7 @@ const SECTIONS: Section[] = [
     id: 'tracking',
     icon: MapPin,
     title: 'Tracking terrain (GPS)',
-    color: 'text-cyan-400',
+    color: 'text-cyan-700 dark:text-cyan-400',
     topics: [
       {
         question: 'Comment activer mon tracking ?',
@@ -343,7 +344,7 @@ const SECTIONS: Section[] = [
     id: 'compta',
     icon: BookOpen,
     title: 'Comptabilité',
-    color: 'text-indigo-400',
+    color: 'text-indigo-700 dark:text-indigo-400',
     roles: ['owner', 'admin'],
     excludeFor: ['juridique'],
     topics: [
@@ -742,7 +743,7 @@ export default function HelpPage() {
             </div>
             
             {loadingTickets ? (
-              <div className="flex justify-center py-20"><Loader2 className="animate-spin text-brand-500" /></div>
+              <LoadingSkeleton variant="list" />
             ) : tickets.length === 0 ? (
               <div className="card p-12 text-center border-dashed">
                 <MessageSquare className="mx-auto text-content-secondary mb-4" size={40} />

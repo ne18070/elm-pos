@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { useUrlTab } from '@/hooks/useUrlTab';
 import { Package, Truck, Clock, CheckCircle, Loader2, RefreshCcw, Phone, MapPin } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -10,6 +11,7 @@ import { toUserError } from '@/lib/user-error';
 import { formatCurrency } from '@/lib/utils';
 import { cn } from '@/lib/utils';
 import type { Order } from '@pos-types';
+import { LoadingSkeleton } from '@/components/ui';
 
 type Channel = 'emporter' | 'livraison';
 type Step = 'pending' | 'ready' | 'done';
@@ -55,7 +57,7 @@ export default function CommandesEmporterPage() {
   const [orders, setOrders]   = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed]   = useState(false);
-  const [tab, setTab]         = useState<'all' | Channel>('all');
+  const [tab, setTab]         = useUrlTab<'all' | Channel>('all', ['all', 'emporter', 'livraison'], 'canal');
   const [updating, setUpdating] = useState<string | null>(null);
 
   const fmt = (v: number) => formatCurrency(v, business?.currency ?? 'XOF');
@@ -160,9 +162,7 @@ export default function CommandesEmporterPage() {
 
       {/* Liste */}
       {loading ? (
-        <div className="flex justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-        </div>
+        <LoadingSkeleton variant="list" />
       ) : displayed.length === 0 ? (
         !failed && (
           <EmptyState

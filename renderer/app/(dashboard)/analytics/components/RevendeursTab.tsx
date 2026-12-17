@@ -9,9 +9,9 @@ import { usePeriod } from '../lib/period';
 
 const TYPE_LABELS: Record<string, string> = { gros: 'Gros', demi_gros: 'Demi-gros', detaillant: 'Détaillant' };
 const TYPE_COLORS: Record<string, string> = {
-  gros:      'bg-purple-500/20 text-purple-400',
-  demi_gros: 'bg-blue-500/20 text-blue-400',
-  detaillant:'bg-emerald-500/20 text-emerald-400',
+  gros:      'bg-purple-500/20 text-purple-700 dark:text-purple-400',
+  demi_gros: 'bg-blue-500/20 text-blue-700 dark:text-blue-400',
+  detaillant:'bg-emerald-500/20 text-emerald-700 dark:text-emerald-400',
 };
 
 interface RevendeursTabProps {

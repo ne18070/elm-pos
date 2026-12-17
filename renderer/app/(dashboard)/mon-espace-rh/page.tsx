@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import {
-  UserCircle, Loader2, Wallet, Palmtree, FileText, Download, Plus,
+  UserCircle, Wallet, Palmtree, FileText, Download, Plus,
   Clock, CheckCircle2, XCircle, Ban, Lock, Contact, ListChecks, Briefcase, CalendarDays,
   Target, ChevronLeft, ChevronRight, GraduationCap, Plane, Lightbulb, MapPin, Banknote, PiggyBank,
   ScanLine, LogIn,
@@ -55,6 +55,7 @@ import {
   FINANCIAL_REQUEST_STATUS_LABELS,
   type StaffFinancialRequest, type FinancialRequestStatus,
 } from '@services/supabase/staff-finance';
+import { LoadingSkeleton } from '@/components/ui';
 
 type Tab = 'dossier' | 'bulletins' | 'conges' | 'taches' | 'objectifs' | 'formation' | 'mission' | 'prets' | 'avance' | 'documents';
 
@@ -159,7 +160,7 @@ export default function MonEspaceRhPage() {
   }
 
   if (loading) {
-    return <div className="h-full flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-content-brand" /></div>;
+    return <LoadingSkeleton variant="page" />;
   }
 
   if (!myStaff) {
@@ -685,7 +686,7 @@ const ATT_DAY_CFG: Record<string, { short: string; color: string; bg: string }> 
   retard:   { short: 'R', color: 'text-status-orange',     bg: 'bg-badge-orange' },
   absent:   { short: 'A', color: 'text-status-error',      bg: 'bg-badge-error' },
   half_day: { short: 'D', color: 'text-status-warning',    bg: 'bg-badge-warning' },
-  leave:    { short: 'C', color: 'text-blue-300',           bg: 'bg-badge-info' },
+  leave:    { short: 'C', color: 'text-blue-700 dark:text-blue-300',           bg: 'bg-badge-info' },
   holiday:  { short: 'F', color: 'text-content-secondary',  bg: 'bg-surface-hover' },
 };
 
@@ -830,7 +831,7 @@ const TRAINING_STATUS_COLOR: Record<TrainingStatus, string> = {
   en_attente: 'text-status-warning',
   approuvee:  'text-status-success',
   rejetee:    'text-status-error',
-  realisee:   'text-blue-400',
+  realisee:   'text-blue-700 dark:text-blue-400',
 };
 
 function FormationPanel({
@@ -1027,7 +1028,7 @@ const FINANCIAL_REQUEST_STATUS_COLOR: Record<FinancialRequestStatus, string> = {
   en_attente: 'text-status-warning',
   approuvee:  'text-status-success',
   rejetee:    'text-status-error',
-  decaissee:  'text-blue-400',
+  decaissee:  'text-blue-700 dark:text-blue-400',
   remboursee: 'text-content-muted',
 };
 

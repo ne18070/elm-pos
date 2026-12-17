@@ -179,7 +179,7 @@ export function AttendanceTab({
           { label: 'Retards',       value: stats.retardDays,  icon: Clock,      color: 'text-status-orange',   border: 'border-orange-900/20', bg: 'bg-orange-500/5' },
           { label: 'Absents',       value: stats.absentDays,  icon: UserMinus,  color: 'text-status-error',    border: 'border-red-900/20', bg: 'bg-red-500/5'   },
           { label: 'Demi-j.',       value: stats.halfDays,    icon: Coffee,     color: 'text-status-warning',  border: 'border-amber-900/20', bg: 'bg-amber-500/5' },
-          { label: 'Congés',         value: stats.leaveDays,   icon: Plane,      color: 'text-blue-400',   border: 'border-blue-900/20', bg: 'bg-blue-500/5'  },
+          { label: 'Congés',         value: stats.leaveDays,   icon: Plane,      color: 'text-blue-700 dark:text-blue-400',   border: 'border-blue-900/20', bg: 'bg-blue-500/5'  },
         ].map(({ label, value, icon: Icon, color, border, bg }) => (
           <div key={label} className={`bg-surface-card border ${border} ${bg} rounded-2xl p-4 flex flex-col items-center justify-center shadow-sm`}>
             <Icon className={`w-4 h-4 mb-2 ${color}`} />
@@ -261,7 +261,7 @@ export function AttendanceTab({
                           </div>
                           <button
                             onClick={() => onPrintSheet(s)}
-                            className="p-1.5 text-content-muted hover:text-content-brand hover:bg-brand-500/10 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                            className="p-1.5 text-content-muted hover:text-content-brand hover:bg-brand-500/10 rounded-lg transition-all can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                           >
                             <Printer size={14} />
                           </button>
