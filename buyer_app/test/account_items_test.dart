@@ -116,4 +116,53 @@ void main() {
     expect(await store.trackedRequests(), isEmpty);
     expect(prefs.getString('favorite_businesses'), '[]');
   });
+  group('rememberTracking', () {
+    TrackedRequest req(String token, DateTime at, {String label = 'N° 0001'}) =>
+        TrackedRequest(token: token, businessName: 'B', label: label, createdAt: at);
+
+    test('rouvrir un suivi garde sa date et sa place', () async {
+      final store = LocalStore();
+      final sync = _RecordingSync();
+      store.sync = sync;
+      await store.rememberTracking(req('t1', DateTime(2026, 12, 1)));
+      await store.rememberTracking(req('t2', DateTime(2026, 12, 2)));
+
+      final entry = await store.rememberTracking(req('t1', DateTime(2026, 12, 10), label: 'Demande n° 1'));
+
+      expect(entry.createdAt, DateTime(2026, 12, 1));
+      final list = await store.trackedRequests();
+      expect(list.map((r) => r.token), ['t2', 't1']);
+      expect(list.last.label, 'Demande n° 1');
+      expect(sync.saved, ['tracking:t1', 'tracking:t2']);
+    });
+
+    test('la date lue sur le serveur corrige une ancienne date d’ouverture', () async {
+      final store = LocalStore();
+      final sync = _RecordingSync();
+      store.sync = sync;
+      await store.rememberTracking(req('t1', DateTime(2026, 12, 10)));
+
+      final entry = await store.rememberTracking(req('t1', DateTime(2026, 11, 3)), knownDate: true);
+
+      expect(entry.createdAt, DateTime(2026, 11, 3));
+      expect((await store.trackedRequests()).single.createdAt, DateTime(2026, 11, 3));
+      // Copie du compte mise à jour une fois, pas à chaque ouverture
+      await store.rememberTracking(req('t1', DateTime(2026, 11, 3)), knownDate: true);
+      expect(sync.saved, ['tracking:t1', 'tracking:t1']);
+    });
+
+    test('un ordre de boutique liée reste du compte quand on l’ouvre', () async {
+      final store = LocalStore();
+      final sync = _RecordingSync();
+      store.sync = sync;
+      await store.syncAccountTrackings([
+        TrackedRequest(token: 't2', businessName: 'B', label: 'N° 2', createdAt: DateTime(2026, 11, 1), fromAccount: true),
+      ]);
+
+      final entry = await store.rememberTracking(req('t2', DateTime(2026, 11, 1)), knownDate: true);
+
+      expect(entry.fromAccount, isTrue);
+      expect(sync.saved, isEmpty);
+    });
+  });
 }

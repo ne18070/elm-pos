@@ -294,7 +294,9 @@ class _LivreurHomeState extends State<LivreurHome> {
   }
 
   /// [quiet] : actualisation en arrière-plan, sans message si le réseau manque
-  Future<void> _load({bool silent = false, bool quiet = false}) async {
+  /// [done] : relecture après une action réussie — si elle échoue, le livreur
+  /// garde la confirmation (sinon il croirait l'action ratée et la referait)
+  Future<void> _load({bool silent = false, bool quiet = false, String? done}) async {
     // Écran quitté : myDeliveries rebasculerait l'en-tête partagé sur cette boutique
     if (!mounted) return;
     if (!silent) {
@@ -333,17 +335,27 @@ class _LivreurHomeState extends State<LivreurHome> {
               for (final (businessId, order, _) in all)
                 if (byId[businessId] != null) (shop: byId[businessId]!, order: order),
             ];
-      // Attendues l'une après l'autre (pas Future.wait / .wait) : une session
-      // expirée arrive telle quelle jusqu'au `on AuthException`
-      final claimable = <_Claim>[];
-      final cash = <String, LivreurCash>{};
-      for (final shop in readShops) {
-        // Migration 206 absente : pas de section « À prendre »
-        final rows = await repo.claimableOrders(shop.id).catchError((Object _) => <ClaimableOrder>[]);
-        claimable.addAll(rows.map((order) => (shop: shop, order: order)));
-        final c = await repo.livreurCash(shop.id).then<LivreurCash?>((c) => c, onError: (Object _) => null);
-        if (c != null) cash[shop.id] = c;
-      }
+      // « À prendre » et argent de chaque boutique : toutes les boutiques EN MÊME
+      // TEMPS (l'une après l'autre, l'écran attendait 2 appels par boutique). Ces
+      // RPC prennent la boutique en paramètre, sans en-tête x-business-id partagé ;
+      // chaque erreur est rattrapée à part (migration 206 absente, réseau) : une
+      // boutique en échec ne vide pas les autres. Une session expirée arrive par
+      // les lectures ci-dessus, attendues seules jusqu'au `on AuthException`.
+      final perShop = await Future.wait([
+        for (final shop in readShops)
+          Future.wait<Object?>([
+            repo.claimableOrders(shop.id).catchError((Object _) => <ClaimableOrder>[]),
+            repo.livreurCash(shop.id).then<LivreurCash?>((c) => c, onError: (Object _) => null),
+          ]).then((r) => (shop: shop, claims: r[0] as List<ClaimableOrder>, cash: r[1] as LivreurCash?)),
+      ]);
+      final claimable = <_Claim>[
+        for (final r in perShop)
+          for (final order in r.claims) (shop: r.shop, order: order),
+      ];
+      final cash = <String, LivreurCash>{
+        for (final r in perShop)
+          if (r.cash != null) r.shop.id: r.cash!,
+      };
       final requests = await requestsLoad;
       final clientRequests = await clientLoad;
       if (!mounted) return;
@@ -373,7 +385,9 @@ class _LivreurHomeState extends State<LivreurHome> {
       await widget.onSessionExpired();
     } catch (_) {
       if (!mounted || quiet) return;
-      if (silent) {
+      if (done != null) {
+        showPartnerToast(context, '$done. Liste pas à jour : tirez vers le bas pour actualiser.');
+      } else if (silent) {
         showPartnerToast(context, 'Actualisation impossible. Vérifiez votre connexion.');
       } else {
         setState(() => _error = 'Impossible de charger vos livraisons. Vérifiez votre connexion.');
@@ -394,8 +408,9 @@ class _LivreurHomeState extends State<LivreurHome> {
       // Écran quitté pendant l'action (retour à la boutique gérée) : pas de relecture,
       // elle rebasculerait l'en-tête x-business-id partagé sur cette boutique
       if (!mounted) return;
-      showPartnerToast(context, release ? 'Main baissée' : '✋ Noté : la boutique vous l’attribuera une fois prête');
-      await _load(silent: true);
+      final done = release ? 'Main baissée' : '✋ Noté : la boutique vous l’attribuera une fois prête';
+      showPartnerToast(context, done);
+      await _load(silent: true, done: done);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {
@@ -411,7 +426,7 @@ class _LivreurHomeState extends State<LivreurHome> {
       // Écran quitté pendant l'action : pas de relecture (voir _claimAction)
       if (!mounted) return;
       if (result != false) showPartnerToast(context, success);
-      await _load(silent: true);
+      await _load(silent: true, done: result != false ? success : null);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {
@@ -603,11 +618,10 @@ class _LivreurHomeState extends State<LivreurHome> {
     try {
       await widget.repository.respondClientLivreur(request.id, accept);
       if (!mounted) return;
-      showPartnerToast(
-        context,
-        accept ? '✋ Noté : ${request.businessName} vous confiera la commande une fois prête' : 'Livraison refusée',
-      );
-      await _load(silent: true);
+      final done =
+          accept ? '✋ Noté : ${request.businessName} vous confiera la commande une fois prête' : 'Livraison refusée';
+      showPartnerToast(context, done);
+      await _load(silent: true, done: done);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {
@@ -621,8 +635,9 @@ class _LivreurHomeState extends State<LivreurHome> {
     try {
       await widget.repository.answerLinkRequest(request.id, accept);
       if (!mounted) return;
-      showPartnerToast(context, accept ? 'Vous livrez maintenant pour ${request.businessName}' : 'Demande refusée');
-      await _load(silent: true);
+      final done = accept ? 'Vous livrez maintenant pour ${request.businessName}' : 'Demande refusée';
+      showPartnerToast(context, done);
+      await _load(silent: true, done: done);
     } catch (e) {
       if (mounted) showPartnerToast(context, partnerErrorMessage(e));
     } finally {

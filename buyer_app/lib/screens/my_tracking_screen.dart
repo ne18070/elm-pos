@@ -51,6 +51,11 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   List<TrackedRequest>? _requests;
   List<LoyaltyCard>? _cards;
   List<Appointment> _appointments = const [];
+
+  /// Éléments retirés à l'écran, en attente de la fin du message « Annuler »
+  /// (clés `order:…`, `request:…`, `appointment:…`) : masqués même si une
+  /// relecture les ramène entre-temps
+  final Set<String> _removing = {};
   late String? _pendingOrderRef = widget.openOrderRef;
 
   /// Ouvre la commande de la notification dès qu'elle apparaît dans la liste
@@ -180,10 +185,43 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     if (mounted) setState(() => _appointments = list);
   }
 
-  Future<void> _forgetAppointment(Appointment appointment) async {
-    await widget.store.forgetAppointment(appointment.token);
-    final list = await widget.store.myAppointments();
-    if (mounted) setState(() => _appointments = list);
+  Future<void> _forgetAppointment(Appointment appointment) => _removeWithUndo(
+        'appointment:${appointment.token}',
+        'Rendez-vous retiré de votre espace',
+        () async {
+          await widget.store.forgetAppointment(appointment.token);
+          final list = await widget.store.myAppointments();
+          if (mounted) setState(() => _appointments = list);
+        },
+      );
+
+  /// Retrait avec « Annuler » : l'élément disparaît tout de suite, mais rien n'est
+  /// effacé (téléphone, notifications, compte client) avant la fermeture du
+  /// message sans « Annuler » — un autre retrait, ou l'écran quitté, la valident.
+  Future<void> _removeWithUndo(String key, String message, Future<void> Function() commit) async {
+    setState(() => _removing.add(key));
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final reason = await messenger
+        .showSnackBar(
+          SnackBar(
+            content: Text(message),
+            duration: const Duration(seconds: 5),
+            // Avec une action, un SnackBar reste affiché par défaut jusqu'à un geste
+            persist: false,
+            action: SnackBarAction(label: 'Annuler', onPressed: () {}),
+          ),
+        )
+        .closed;
+    if (reason == SnackBarClosedReason.action) {
+      if (mounted) setState(() => _removing.remove(key));
+      return;
+    }
+    try {
+      await commit();
+    } finally {
+      _removing.remove(key);
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _loadLoyalty() async {
@@ -261,33 +299,32 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     await _load();
   }
 
-  Future<void> _forgetRequest(TrackedRequest request) async {
-    final next = await widget.store.forgetTracking(request.token);
-    // Retiré = plus notifié : abonnement du suivi et ordre lié au compte client
-    PushService.instance.unsubscribe(request.token);
-    ClientAccount.instance.forgetOrder(request.token);
-    if (!mounted) return;
-    setState(() => _requests = next);
-    _toast('${request.label} retiré de vos suivis');
-  }
+  Future<void> _forgetRequest(TrackedRequest request) => _removeWithUndo(
+        'request:${request.token}',
+        '${request.label} retiré de vos suivis',
+        () async {
+          final next = await widget.store.forgetTracking(request.token);
+          // Retiré = plus notifié : abonnement du suivi et ordre lié au compte client
+          PushService.instance.unsubscribe(request.token);
+          ClientAccount.instance.forgetOrder(request.token);
+          if (mounted) setState(() => _requests = next);
+        },
+      );
 
-  Future<void> _hideOrder(MyOrder order) async {
-    await widget.store.hideOrder(order.key);
-    if (!mounted) return;
-    setState(() => _orders = _orders?.where((o) => o.key != order.key).toList());
-    _toast('Commande retirée de votre espace');
-  }
-
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
-  }
+  Future<void> _hideOrder(MyOrder order) => _removeWithUndo(
+        'order:${order.key}',
+        // En cours : le client doit savoir qu'il ne la suivra plus ici
+        order.isOpen ? 'Commande en cours retirée : vous ne la suivrez plus ici' : 'Commande retirée de votre espace',
+        () async {
+          await widget.store.hideOrder(order.key);
+          if (mounted) setState(() => _orders = _orders?.where((o) => o.key != order.key).toList());
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
     final hasAccount = ClientAccount.instance.hasAccount;
-    final openOrders = _orders?.where((o) => o.isOpen).length ?? 0;
+    final openOrders = _orders?.where((o) => o.isOpen && !_removing.contains('order:${o.key}')).length ?? 0;
     return DefaultTabController(
       length: 3,
       initialIndex: widget.initialTab.index,
@@ -297,7 +334,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           actions: [
             IconButton(
               tooltip: 'Mon compte client',
-              icon: const Icon(Icons.qr_code_2_rounded),
+              icon: const Icon(Icons.account_circle_outlined),
               onPressed: _openClientAccount,
             ),
           ],
@@ -333,7 +370,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   }
 
   Widget _buildOrders(bool hasAccount) {
-    final orders = _orders;
+    final orders = _orders?.where((o) => !_removing.contains('order:${o.key}')).toList();
     if (orders == null) return const Center(child: CircularProgressIndicator());
     return RefreshIndicator(
       onRefresh: _load,
@@ -342,7 +379,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           if (!hasAccount)
-            _ClientCodeBanner(
+            _ClientAccountBanner(
               title: 'Retrouvez aussi vos achats en boutique',
               body: 'Créez votre compte client et vérifiez votre numéro : vos boutiques sont liées dès votre '
                   'première commande, et leurs achats arrivent ici.',
@@ -351,8 +388,8 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
           if (orders.isEmpty)
             const _EmptyState(
               icon: Icons.shopping_bag_outlined,
-              text: 'Vos commandes apparaîtront ici avec leur avancement : celles passées dans l’app '
-                  'et les achats des boutiques qui ont scanné votre code client.',
+              text: 'Vos commandes apparaîtront ici avec leur avancement : celles passées dans l’app, '
+                  'et vos achats sur place dans les boutiques où vous avez déjà commandé avec votre compte client.',
             )
           else
             for (final order in orders)
@@ -363,17 +400,18 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   }
 
   Widget _buildRequests(bool hasAccount) {
-    final requests = _requests;
+    final requests = _requests?.where((r) => !_removing.contains('request:${r.token}')).toList();
     if (requests == null) return const Center(child: CircularProgressIndicator());
+    final appointments = _appointments.where((a) => !_removing.contains('appointment:${a.token}')).toList();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          if (_appointments.isNotEmpty) ...[
+          if (appointments.isNotEmpty) ...[
             const SectionTitle('Rendez-vous'),
-            for (final a in _appointments)
+            for (final a in appointments)
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
@@ -388,9 +426,9 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
                         : '${formatDayLong(a.requestedDate)}, ${a.requestedSlotLabel}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: Text('${a.businessName} · ${a.statusLabel}'),
+                  subtitle: Text('${a.businessName} · ${a.currentLabel}'),
                   onTap: () => _openAppointment(a),
-                  trailing: a.isOpen
+                  trailing: a.isActive
                       ? const Icon(Icons.chevron_right_rounded)
                       : IconButton(
                           tooltip: 'Retirer',
@@ -403,13 +441,13 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
             if (requests.isNotEmpty) const SectionTitle('Réparations et demandes'),
           ],
           if (!hasAccount)
-            _ClientCodeBanner(
+            _ClientAccountBanner(
               title: 'Suivez vos réparations et services',
               body: 'Créez votre compte client et vérifiez votre numéro : vos boutiques sont liées dès votre '
                   'première commande, et vous êtes prévenu ici à chaque étape.',
               onOpen: _openClientAccount,
             ),
-          if (requests.isEmpty && _appointments.isEmpty)
+          if (requests.isEmpty && appointments.isEmpty)
             const _EmptyState(
               icon: Icons.assignment_outlined,
               text: 'Vos réparations, entretiens et demandes de service apparaîtront ici, '
@@ -449,7 +487,7 @@ extension on _MyTrackingScreenState {
         padding: const EdgeInsets.all(16),
         children: [
           if (!hasAccount)
-            _ClientCodeBanner(
+            _ClientAccountBanner(
               title: 'Cumulez des points chez vos boutiques',
               body: 'Créez votre compte client et vérifiez votre numéro : vos points de fidélité '
                   's’affichent ici, avec ce qu’il vous manque pour en profiter.',
@@ -700,8 +738,8 @@ class _OrderCard extends StatelessWidget {
 }
 
 /// Invitation à créer le compte client : commandes et ordres arrivent alors seuls.
-class _ClientCodeBanner extends StatelessWidget {
-  const _ClientCodeBanner({required this.title, required this.body, required this.onOpen});
+class _ClientAccountBanner extends StatelessWidget {
+  const _ClientAccountBanner({required this.title, required this.body, required this.onOpen});
 
   final String title;
   final String body;
@@ -721,7 +759,7 @@ class _ClientCodeBanner extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(Icons.qr_code_2_rounded, size: 36, color: scheme.onPrimaryContainer),
+              Icon(Icons.account_circle_outlined, size: 36, color: scheme.onPrimaryContainer),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

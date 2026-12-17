@@ -143,8 +143,31 @@ class Appointment {
   final DateTime createdAt;
 
   bool get isOpen => status == 'requested' || status == 'proposed' || status == 'confirmed';
-  bool get needsClientAnswer => status == 'proposed';
-  bool get canCancel => isOpen && (scheduledAt == null || scheduledAt!.isAfter(DateTime.now()));
+  /// Proposition de la boutique à accepter (pas une fois son horaire passé)
+  bool get needsClientAnswer => status == 'proposed' && !isExpired(DateTime.now());
+  bool get canCancel =>
+      isOpen && !isExpired(DateTime.now()) && (scheduledAt == null || scheduledAt!.isAfter(DateTime.now()));
+
+  /// Encore en cours pour le client : ni clos, ni resté sans réponse
+  bool get isActive => isOpen && !isExpired(DateTime.now());
+
+  /// Demande restée sans réponse jusqu'à son jour, ou horaire proposé par la
+  /// boutique passé sans réponse du client : plus rien à traiter, elle va dans
+  /// « Passés » (le jour même, la boutique peut encore répondre). Même règle que
+  /// la limite de 3 demandes en attente de request_appointment (migration 246) :
+  /// changer les deux ensemble.
+  bool isExpired(DateTime now) {
+    if (status == 'proposed' && scheduledAt != null) return scheduledAt!.isBefore(now);
+    if (status != 'requested' && status != 'proposed') return false;
+    final day = DateTime(requestedDate.year, requestedDate.month, requestedDate.day);
+    return day.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  /// Demande à laquelle la boutique doit encore répondre (pastille « Rendez-vous »)
+  bool awaitsShop(DateTime now) => status == 'requested' && !isExpired(now);
+
+  /// Libellé à afficher maintenant : « Sans réponse » pour une demande expirée
+  String get currentLabel => isExpired(DateTime.now()) ? 'Sans réponse' : statusLabel;
 
   String get statusLabel => switch (status) {
         'requested' => 'En attente de réponse',

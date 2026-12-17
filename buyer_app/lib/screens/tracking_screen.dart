@@ -43,13 +43,58 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   bool _linkTried = false;
 
+  /// Abonnement déjà en place cherché une fois (permission accordée avant)
+  bool _subscriptionChecked = false;
+
+  /// Relecture en cours : les relectures automatiques ne s'empilent pas
+  bool _refreshing = false;
+
+  AppLifecycleListener? _lifecycle;
+  StreamSubscription<Uri>? _pushes;
+  Timer? _poll;
+  static const _pollEvery = Duration(minutes: 1);
+
   @override
   void initState() {
     super.initState();
     _load();
+    // L'avancement arrive sans geste : retour dans l'app, notification reçue app
+    // ouverte, et toutes les minutes tant que la demande n'est pas close
+    _lifecycle = AppLifecycleListener(onResume: () => _load(showSpinner: false, auto: true));
+    _pushes = PushService.instance.foregroundLinks.listen((link) {
+      // Une notification de suivi (ce jeton ou un autre de la même demande)
+      if (link.path.startsWith('/track') || link.path.startsWith('/mon-espace')) {
+        _load(showSpinner: false, auto: true);
+      }
+    });
+    _poll = Timer.periodic(_pollEvery, (_) {
+      final inForeground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (inForeground && _isOpen) _load(showSpinner: false, auto: true);
+    });
   }
 
-  Future<void> _load({bool showSpinner = true}) async {
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _pushes?.cancel();
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// Prestation pas encore payée ni annulée (un dossier n'est pas relu en boucle)
+  bool get _isOpen {
+    final data = _data;
+    return data != null &&
+        data.isService &&
+        data.status != ServiceStatus.paye &&
+        data.status != ServiceStatus.annule;
+  }
+
+  /// [auto] : relecture sans geste du client — rien n'est signalé si elle échoue
+  Future<void> _load({bool showSpinner = true, bool auto = false}) async {
+    // Relecture demandée (avis envoyé, tirer pour actualiser) : jamais sautée
+    if (auto && _refreshing) return;
+    _refreshing = true;
     setState(() {
       _loading = showSpinner;
       _error = null;
@@ -61,8 +106,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
           token: widget.token,
           businessName: data.business.name,
           label: data.reference,
-          createdAt: DateTime.now(),
+          createdAt: data.createdAt ?? DateTime.now(),
         ),
+        knownDate: data.createdAt != null,
       );
       if (mounted) {
         setState(() {
@@ -87,13 +133,36 @@ class _TrackingScreenState extends State<TrackingScreen> {
         _linkTried = true;
         unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.tracking, widget.token));
       }
+      if (!_subscriptionChecked && !entry.fromAccount && data.isService) {
+        _subscriptionChecked = true;
+        unawaited(_checkSubscription());
+      }
     } on TrackingException catch (e) {
       if (mounted) setState(() => _error = e.message);
+      _refreshFailed(auto);
     } catch (_) {
       if (mounted) setState(() => _error = 'Impossible de charger le suivi. Vérifiez votre connexion.');
+      _refreshFailed(auto);
     } finally {
+      _refreshing = false;
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// Le suivi déjà affiché reste à l'écran ; le client qui a tiré pour actualiser
+  /// est prévenu que ce n'est pas à jour
+  void _refreshFailed(bool auto) {
+    if (auto || !mounted || _data == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(_error ?? 'Actualisation impossible. Vérifiez votre connexion.')));
+  }
+
+  /// Permission déjà accordée : ce suivi est abonné (il l'est à chaque lancement),
+  /// « Me prévenir » ne doit pas être proposé
+  Future<void> _checkSubscription() async {
+    final ok = await PushService.instance.subscribeIfAllowed(widget.token);
+    if (ok && mounted) setState(() => _notificationsOn = true);
   }
 
   Future<void> _enableNotifications() async {

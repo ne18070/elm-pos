@@ -617,29 +617,41 @@ class LocalStore {
     }
   }
 
-  /// Ajoute (ou remonte en tête) une demande suivie ; garde les infos déjà connues.
-  /// Mémorise un suivi consulté (en tête de liste) et renvoie l'entrée gardée.
+  /// Mémorise un suivi consulté et renvoie l'entrée gardée. Nouveau : en tête de
+  /// liste. Déjà suivi : nom et référence mis à jour À SA PLACE, sans changer sa
+  /// date — « Mon espace » montre le jour de la demande, pas celui de la dernière
+  /// consultation. [knownDate] : [request.createdAt] est la date de la demande
+  /// lue sur le serveur, elle remplace alors celle gardée (anciennes entrées
+  /// datées de leur ouverture).
+  ///
   /// Un ordre déjà synchronisé par le compte client le reste (fromAccount) :
   /// l'ouvrir ne doit pas en faire un suivi « utilisateur », que PushService
   /// abonnerait au jeton et qu'une déliaison ne retirerait plus.
-  Future<TrackedRequest> rememberTracking(TrackedRequest request) async {
+  Future<TrackedRequest> rememberTracking(TrackedRequest request, {bool knownDate = false}) async {
     final current = await trackedRequests();
-    final previous = current.where((r) => r.token == request.token).firstOrNull;
-    final entry = previous?.fromAccount == true
-        ? TrackedRequest(
+    final index = current.indexWhere((r) => r.token == request.token);
+    final previous = index < 0 ? null : current[index];
+    final entry = previous == null
+        ? request
+        : TrackedRequest(
             token: request.token,
             businessName: request.businessName,
             label: request.label,
-            createdAt: previous!.createdAt,
-            fromAccount: true,
-          )
-        : request;
-    final next = [entry, ...current.where((r) => r.token != request.token)].take(_trackedMax).toList();
+            createdAt: knownDate ? request.createdAt : previous.createdAt,
+            fromAccount: previous.fromAccount,
+          );
+    final List<TrackedRequest> next;
+    if (previous == null) {
+      next = [entry, ...current].take(_trackedMax).toList();
+    } else {
+      next = [...current];
+      next[index] = entry;
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_trackedKey, jsonEncode(next.map((r) => r.toJson()).toList()));
     // Suivi ouvert par l'utilisateur : les ordres des boutiques liées reviennent
-    // déjà par la liaison
-    if (previous == null && !entry.fromAccount) {
+    // déjà par la liaison. Copie du compte mise à jour si la date a été corrigée.
+    if (!entry.fromAccount && (previous == null || previous.createdAt != entry.createdAt)) {
       sync?.itemSaved(AccountItemKind.tracking, entry.token, entry.toJson());
     }
     return entry;

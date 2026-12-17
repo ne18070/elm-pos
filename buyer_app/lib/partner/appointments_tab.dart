@@ -10,6 +10,13 @@ import 'partner_repository.dart';
 import 'partner_widgets.dart';
 import 'service_orders_tab.dart';
 
+/// Libellé côté boutique : une demande restée sans réponse jusqu'à son jour
+/// n'est plus « en attente » (Appointment.isExpired)
+String appointmentShopLabel(Appointment a, DateTime now) => a.isExpired(now) ? 'Sans réponse' : a.statusLabel;
+
+StatusTone appointmentShopTone(Appointment a, DateTime now) =>
+    a.isExpired(now) ? StatusTone.neutral : appointmentTone(a.status);
+
 StatusTone appointmentTone(String status) => switch (status) {
       'requested' => StatusTone.warning,
       'proposed' => StatusTone.info,
@@ -145,7 +152,8 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
         _items = items;
         _error = null;
       });
-      widget.onPendingCount?.call(items.where((a) => a.status == 'requested').length);
+      final now = DateTime.now();
+      widget.onPendingCount?.call(items.where((a) => a.awaitsShop(now)).length);
       // Demandes auxquelles la boutique a répondu : alertes retirées de la barre
       unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } on PostgrestException catch (e) {
@@ -168,15 +176,16 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
 
   List<Appointment> get _visible {
     final now = DateTime.now();
+    bool toHandle(Appointment a) => (a.status == 'requested' || a.status == 'proposed') && !a.isExpired(now);
     final list = switch (_filter) {
-      _Filter.toHandle => _items.where((a) => a.status == 'requested' || a.status == 'proposed').toList()
+      _Filter.toHandle => _items.where(toHandle).toList()
         ..sort((a, b) => a.requestedDate.compareTo(b.requestedDate)),
       _Filter.upcoming => _items
           .where((a) => a.status == 'confirmed' && (a.scheduledAt == null || a.scheduledAt!.isAfter(now.subtract(const Duration(hours: 2)))))
           .toList()
         ..sort((a, b) => (a.scheduledAt ?? a.requestedDate).compareTo(b.scheduledAt ?? b.requestedDate)),
       _Filter.past => _items
-          .where((a) => !(a.status == 'requested' || a.status == 'proposed') &&
+          .where((a) => !toHandle(a) &&
               !(a.status == 'confirmed' && (a.scheduledAt == null || a.scheduledAt!.isAfter(now.subtract(const Duration(hours: 2))))))
           .toList()
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
@@ -215,7 +224,8 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
     }
     final theme = Theme.of(context);
     final visible = _visible;
-    final toHandle = _items.where((a) => a.status == 'requested').length;
+    final now = DateTime.now();
+    final toHandle = _items.where((a) => a.awaitsShop(now)).length;
     return RefreshIndicator(
       onRefresh: () => _load(silent: true),
       child: CustomScrollView(
@@ -281,7 +291,7 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    trailing: StatusChip(label: a.statusLabel, tone: appointmentTone(a.status)),
+                    trailing: StatusChip(label: appointmentShopLabel(a, now), tone: appointmentShopTone(a, now)),
                   );
                 },
               ),
@@ -312,6 +322,30 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
       : _initialTime();
   final _message = TextEditingController();
   bool _busy = false;
+
+  /// Ouverture de la fiche : un rendez-vous ne change pas d'état pendant qu'elle est ouverte
+  final DateTime _openedAt = DateTime.now();
+
+  late final bool _expired = a.isExpired(_openedAt);
+
+  /// Début du rendez-vous confirmé (heure fixée, sinon celle du créneau demandé)
+  late final DateTime _startsAt = a.scheduledAt ??
+      DateTime(a.requestedDate.year, a.requestedDate.month, a.requestedDate.day, _initialTime().hour,
+          _initialTime().minute);
+
+  /// Rendez-vous confirmé commencé : plus d'horaire à changer, seulement le clore
+  late final bool _started = a.status == 'confirmed' && !_startsAt.isAfter(_openedAt);
+
+  @override
+  void initState() {
+    super.initState();
+    // Horaire proposé par défaut déjà passé (demande sans réponse, rendez-vous à
+    // déplacer) : même heure le lendemain, plutôt qu'un bouton désactivé en rouge
+    if (_scheduled.isBefore(_openedAt)) {
+      final tomorrow = DateUtils.dateOnly(_openedAt).add(const Duration(days: 1));
+      _date = tomorrow;
+    }
+  }
 
   TimeOfDay _initialTime() {
     final exact = a.requestedTime;
@@ -397,8 +431,12 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final canAnswer = a.status == 'requested' || a.status == 'proposed' || a.status == 'confirmed';
-    final canClose = a.status == 'confirmed';
+    final isConfirmed = a.status == 'confirmed';
+    final canAnswer = a.status == 'requested' || a.status == 'proposed' || (isConfirmed && !_started);
+    // « Effectué » dès 30 min avant (client en avance), « Client absent » une fois l'heure passée
+    final now = DateTime.now();
+    final canClose = isConfirmed && !now.isBefore(_startsAt.subtract(const Duration(minutes: 30)));
+    final canNoShow = isConfirmed && !now.isBefore(_startsAt);
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
       child: SingleChildScrollView(
@@ -409,7 +447,7 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
             Row(
               children: [
                 Expanded(child: Text(a.clientName, style: theme.textTheme.titleLarge)),
-                StatusChip(label: a.statusLabel, tone: appointmentTone(a.status)),
+                StatusChip(label: appointmentShopLabel(a, _openedAt), tone: appointmentShopTone(a, _openedAt)),
               ],
             ),
             const SizedBox(height: 8),
@@ -423,7 +461,16 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
             ],
             if (canAnswer) ...[
               const Divider(height: 28),
-              Text('Heure du rendez-vous', style: theme.textTheme.titleSmall),
+              if (_expired) ...[
+                Text(
+                  a.status == 'proposed'
+                      ? 'L’horaire proposé est passé sans réponse du client. Vous pouvez lui en proposer un autre.'
+                      : 'Le jour demandé est passé sans réponse. Vous pouvez proposer un autre horaire au client.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+              ],
+              Text(isConfirmed ? 'Déplacer le rendez-vous' : 'Heure du rendez-vous', style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -461,22 +508,31 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
                     style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
                   ),
                 ),
-              FilledButton(
-                onPressed: _busy || _isPast ? null : () => _act('confirm'),
-                child: Text('Confirmer ${formatWhenLong(_scheduled)}'),
-              ),
+              // Demande passée : le client n'a rien accepté, on lui propose (pas de confirmation d'office)
+              if (_expired)
+                FilledButton(
+                  onPressed: _busy || _isPast ? null : () => _act('propose'),
+                  child: Text('Proposer ${formatWhenLong(_scheduled)}'),
+                )
+              else
+                FilledButton(
+                  onPressed: _busy || _isPast ? null : () => _act('confirm'),
+                  child: Text(isConfirmed
+                      ? 'Déplacer au ${formatWhenLong(_scheduled)}'
+                      : 'Confirmer ${formatWhenLong(_scheduled)}'),
+                ),
               const SizedBox(height: 8),
               Row(
                 children: [
-                  if (a.status != 'confirmed')
+                  if (!isConfirmed && !_expired)
                     Expanded(
                       child: OutlinedButton(
                         onPressed: _busy || _isPast ? null : () => _act('propose'),
                         child: const Text('Proposer cet horaire'),
                       ),
                     ),
-                  if (a.status != 'confirmed') const SizedBox(width: 8),
-                  if (a.status != 'confirmed')
+                  if (!isConfirmed && !_expired) const SizedBox(width: 8),
+                  if (!isConfirmed)
                     Expanded(
                       child: TextButton(
                         onPressed: _busy ? null : () => _act('decline'),
@@ -500,11 +556,18 @@ class _AppointmentSheetState extends State<_AppointmentSheet> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: TextButton(
-                      onPressed: _busy ? null : () => _act('no_show'),
+                      onPressed: _busy || !canNoShow ? null : () => _act('no_show'),
                       child: const Text('Client absent'),
                     ),
                   ),
                 ],
+              ),
+            ] else if (isConfirmed) ...[
+              const SizedBox(height: 12),
+              Text(
+                '« Effectué » et « Client absent » seront proposés à l’heure du rendez-vous.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
             ],
           ],

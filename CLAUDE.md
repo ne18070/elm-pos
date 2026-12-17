@@ -157,6 +157,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 - `request_appointment` refuses a moment already past TODAY, in the shop's local time (`businesses.timezone`, default Africa/Dakar — also used now for the « 3 next months » date check): a slot once it has ended, an exact time more than 5 min ago (hint `appointment_past`). The app is stricter on purpose (`appointmentSlotOpen` / `appointmentTimeOpen` in `buyer_app/lib/models/appointment.dart`: a slot needs 1 h left, an exact time 30 min ahead) so a phone clock slightly off is never refused by the server.
 - Slot end hours (morning 12 h, afternoon 17 h, evening 20 h) live in both `AppointmentSlot.endHour` (app) and the SQL: change both together.
+- Expired requests (migration 246): a `requested` appointment whose day has passed, or a `proposed` one whose proposed time has passed, is « Sans réponse » (`Appointment.isExpired`): out of the partner « À traiter » list and badge (`awaitsShop`), no accept / cancel for the client (`currentLabel`, `isActive`), and NOT counted in the 3-pending limit of `request_appointment`. Same rule in both places: change them together. The day itself still counts (the shop can answer).
 
 ### Phone numbers in the buyer app (migration 211)
 

@@ -476,7 +476,17 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final a = _a;
+    final expired = a.isExpired(DateTime.now());
     final (IconData icon, Color bg, Color fg, String title, String hint) = switch (a.status) {
+      'requested' || 'proposed' when expired => (
+          Icons.event_busy_outlined,
+          scheme.surfaceContainerHighest,
+          scheme.onSurface,
+          'Sans réponse',
+          a.status == 'proposed'
+              ? 'L’horaire proposé est passé. Faites une nouvelle demande, ou appelez l’établissement.'
+              : '${a.businessName} n’a pas répondu à temps. Faites une nouvelle demande, ou appelez l’établissement.',
+        ),
       'requested' => (
           Icons.hourglass_top_rounded,
           scheme.tertiaryContainer,

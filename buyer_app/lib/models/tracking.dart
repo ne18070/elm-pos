@@ -89,6 +89,7 @@ class TrackingData {
     this.paid = 0,
     this.events = const [],
     this.rating,
+    this.createdAt,
   });
 
   factory TrackingData.fromJson(Map<String, dynamic> json) {
@@ -122,6 +123,7 @@ class TrackingData {
         paid: _toDouble(s['paid_amount']),
         events: events,
         rating: s['client_rating'] is num ? (s['client_rating'] as num).toInt() : null,
+        createdAt: DateTime.tryParse('${s['created_at']}')?.toLocal(),
       );
     }
 
@@ -133,6 +135,7 @@ class TrackingData {
       statusLabel: '${d['status'] ?? '—'}',
       subject: d['type_affaire'] as String?,
       events: events,
+      createdAt: DateTime.tryParse('${d['created_at']}')?.toLocal(),
     );
   }
 
@@ -147,6 +150,9 @@ class TrackingData {
   final double paid;
   final List<TrackingEvent> events;
   final int? rating;
+
+  /// Jour de la demande (ou du dossier) ; null si le serveur ne le donne pas
+  final DateTime? createdAt;
 
   bool get canRate =>
       isService && rating == null && (status == ServiceStatus.termine || status == ServiceStatus.paye);

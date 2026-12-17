@@ -568,7 +568,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// Prouve le numéro du compte avec le code reçu par SMS
   Future<void> verifyPhone(String code) async {
     final profile = _profile;
-    if (profile == null) throw const ClientCodeException('Créez d’abord votre code client.');
+    if (profile == null) throw const ClientCodeException('Créez d’abord votre compte client.');
     await _checkSmsCode(profile.phone, code);
     try {
       _checked(await _sms.rpc('client_app_verify_phone', params: {'p_secret': await _secret()}));

@@ -154,6 +154,24 @@ class PushService {
     }
   }
 
+  /// Déjà prévenu pour ce suivi ? Sans rien demander : permission déjà accordée →
+  /// (ré)abonnement, sans effet s'il l'était (un suivi gardé sur le téléphone est
+  /// réabonné à chaque lancement). Faux si la permission manque ou hors ligne.
+  Future<bool> subscribeIfAllowed(String trackingToken) async {
+    if (!_ready) return false;
+    try {
+      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      if (!_isAuthorized(settings.authorizationStatus)) return false;
+      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      if (token == null) return false;
+      await _repository.registerPushDevice(trackingToken, token, _platform);
+      return true;
+    } catch (error) {
+      debugPrint('Abonnement aux notifications impossible : $error');
+      return false;
+    }
+  }
+
   /// Abonne ce téléphone aux étapes d'une commande passée dans l'app (permission
   /// demandée ici, juste après la commande). RPC absente (migration 183 pas encore
   /// appliquée) ou hors ligne : sans conséquence, la commande reste dans « Mon espace ».

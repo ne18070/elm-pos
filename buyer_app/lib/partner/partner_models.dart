@@ -165,6 +165,23 @@ class PartnerProduct {
   final bool priceVaries;
 
   bool get outOfStock => trackStock && (stock ?? 0) <= 0;
+
+  /// Même produit, stock relu sur le serveur (modification refusée : stock changé)
+  PartnerProduct withStock(int? value) => PartnerProduct(
+        id: id,
+        name: name,
+        price: price,
+        isActive: isActive,
+        description: description,
+        imageUrl: imageUrl,
+        categoryId: categoryId,
+        categoryName: categoryName,
+        trackStock: trackStock,
+        stock: value,
+        variantCount: variantCount,
+        fromPrice: fromPrice,
+        priceVaries: priceVaries,
+      );
 }
 
 /// Champs modifiables depuis l'app (les variantes, code-barres, prix de gros… restent intacts).
@@ -185,6 +202,10 @@ class ProductDraft {
   final String? imageUrl;
   final String? categoryId;
   final bool trackStock;
+
+  /// Quantité à écrire, seulement quand la boutique l'a changée : null = stock
+  /// laissé tel quel sur le serveur (des ventes ont pu le faire baisser pendant
+  /// que le formulaire était ouvert, le renvoyer les annulerait)
   final int? stock;
 
   Map<String, Object?> toJson() => {
@@ -194,7 +215,7 @@ class ProductDraft {
         'image_url': imageUrl,
         'category_id': categoryId,
         'track_stock': trackStock,
-        'stock': trackStock ? (stock ?? 0) : stock,
+        if (stock != null) 'stock': stock,
       };
 }
 

@@ -531,7 +531,13 @@ class _SettleLivreurCashDialogState extends State<SettleLivreurCashDialog> {
                 controller: _reason,
                 maxLength: 160,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(labelText: 'Motif', hintText: 'Ex : payé par Wave, essence'),
+                // Correction = argent jamais reçu, passé en perte (658) : un paiement
+                // mobile money reçu par la boutique n'en est pas une
+                decoration: const InputDecoration(
+                  labelText: 'Motif',
+                  hintText: 'Ex : erreur de saisie, essence payée par le livreur',
+                  helperText: 'Compté comme une perte en comptabilité.',
+                ),
                 onChanged: (_) => setState(() {}),
               ),
           ],

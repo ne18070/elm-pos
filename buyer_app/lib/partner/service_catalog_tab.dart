@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,6 +6,7 @@ import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
+import 'partner_widgets.dart';
 import 'product_form_screen.dart' show NewCategoryDialog;
 import 'product_share_action.dart';
 
@@ -290,13 +292,31 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
   );
   late final _description = TextEditingController(text: widget.item?.description);
   late final List<PartnerCategory> _categories = [...widget.categories];
-  late String? _categoryId =
-      _categories.any((c) => c.id == widget.item?.categoryId) ? widget.item?.categoryId : null;
+  late String? _categoryId = _categories.any((c) => c.id == widget.item?.categoryId) ? widget.item?.categoryId : null;
 
   bool _saving = false;
   String? _error;
 
   bool get _isNew => widget.item == null;
+
+  /// Valeurs des champs, comparées à celles de l'ouverture (« Quitter sans enregistrer ? »)
+  List<Object?> _snapshot() => [
+        _name.text.trim(),
+        _price.text.trim(),
+        _duration.text.trim(),
+        _description.text.trim(),
+        _categoryId,
+      ];
+
+  late final List<Object?> _initial = _snapshot();
+
+  bool _isDirty() => !listEquals(_snapshot(), _initial);
+
+  @override
+  void initState() {
+    super.initState();
+    _initial; // valeurs d'ouverture, avant toute saisie
+  }
 
   static const _durationPresets = [15, 30, 45, 60, 90, 120];
 
@@ -312,8 +332,7 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
   static String _formatNumber(double value) =>
       value == value.roundToDouble() ? value.toInt().toString() : value.toString();
 
-  static double? _parsePrice(String raw) =>
-      double.tryParse(raw.replaceAll(RegExp(r'[\s  ]'), '').replaceAll(',', '.'));
+  static double? _parsePrice(String raw) => double.tryParse(raw.replaceAll(RegExp(r'[\s  ]'), '').replaceAll(',', '.'));
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
@@ -394,8 +413,7 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
       return;
     }
     try {
-      final created =
-          await widget.repository.createServiceCategory(widget.business.id, name, _categories.length);
+      final created = await widget.repository.createServiceCategory(widget.business.id, name, _categories.length);
       if (!mounted) return;
       setState(() {
         _categories.add(created);
@@ -414,142 +432,144 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final item = widget.item;
-    final currencyLabel =
-        formatCurrency(0, widget.business.currency).replaceAll(RegExp(r'^[\d,.\s  -]+'), '');
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(_isNew ? 'Nouvelle prestation' : 'Modifier la prestation'),
-        actions: [
-          // Partage la version enregistrée (en ligne), pas les modifications en cours
-          if (item != null && item.isActive)
-            Builder(
-              builder: (buttonContext) => IconButton(
-                tooltip: 'Partager (WhatsApp, Statut…)',
-                icon: const Icon(Icons.share_outlined),
-                onPressed: _saving ? null : () => shareServiceOf(buttonContext, widget.business, item),
-              ),
-            ),
-        ],
-      ),
-      body: Form(
-        key: _formKey,
-        autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          children: [
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.sentences,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Nom de la prestation', hintText: 'Ex : Vidange complète'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'Donnez un nom à la prestation.' : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _price,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                labelText: 'Prix',
-                suffixText: currencyLabel,
-                hintText: 'Ex : 15000',
-                helperText: '0 = prix sur devis',
-              ),
-              validator: (v) {
-                final price = _parsePrice(v ?? '');
-                if (price == null) return 'Saisissez un prix en chiffres, ex. 15000 (0 = sur devis).';
-                if (price < 0) return 'Le prix ne peut pas être négatif.';
-                return null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _duration,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(labelText: 'Durée (optionnel)', suffixText: 'min'),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final m in _durationPresets)
-                  ListenableBuilder(
-                    listenable: _duration,
-                    builder: (context, _) => ChoiceChip(
-                      label: Text(formatDuration(m)),
-                      selected: _duration.text.trim() == '$m',
-                      onSelected: (_) => _duration.text = '$m',
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    key: ValueKey(_categories.length),
-                    initialValue: _categoryId,
-                    decoration: const InputDecoration(labelText: 'Catégorie'),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('Sans catégorie')),
-                      for (final c in _categories) DropdownMenuItem(value: c.id, child: Text(c.name)),
-                    ],
-                    onChanged: (v) => setState(() => _categoryId = v),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: IconButton.outlined(
-                    tooltip: 'Nouvelle catégorie',
-                    onPressed: _saving ? null : _createCategory,
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _description,
-              minLines: 2,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Description (optionnel)',
-                hintText: 'Ce qui est inclus, conditions…',
-                alignLabelWithHint: true,
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!, style: TextStyle(color: scheme.error)),
-            ],
-            if (item != null) ...[
-              const SizedBox(height: 24),
-              Center(
-                child: TextButton.icon(
-                  onPressed: _saving ? null : _toggleVisible,
-                  style: TextButton.styleFrom(foregroundColor: item.isActive ? scheme.error : scheme.primary),
-                  icon: Icon(item.isActive ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  label: Text(item.isActive ? 'Masquer de la vitrine' : 'Remettre en ligne'),
+    final currencyLabel = formatCurrency(0, widget.business.currency).replaceAll(RegExp(r'^[\d,.\s  -]+'), '');
+    return UnsavedChangesScope(
+      isDirty: _isDirty,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_isNew ? 'Nouvelle prestation' : 'Modifier la prestation'),
+          actions: [
+            // Partage la version enregistrée (en ligne), pas les modifications en cours
+            if (item != null && item.isActive)
+              Builder(
+                builder: (buttonContext) => IconButton(
+                  tooltip: 'Partager (WhatsApp, Statut…)',
+                  icon: const Icon(Icons.share_outlined),
+                  onPressed: _saving ? null : () => shareServiceOf(buttonContext, widget.business, item),
                 ),
               ),
-            ],
           ],
         ),
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton(
-            onPressed: _saving ? null : _save,
-            child: _saving
-                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : Text(_isNew ? 'Ajouter la prestation' : 'Enregistrer'),
+        body: Form(
+          key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Nom de la prestation', hintText: 'Ex : Vidange complète'),
+                validator: (v) => (v ?? '').trim().isEmpty ? 'Donnez un nom à la prestation.' : null,
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _price,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Prix',
+                  suffixText: currencyLabel,
+                  hintText: 'Ex : 15000',
+                  helperText: '0 = prix sur devis',
+                ),
+                validator: (v) {
+                  final price = _parsePrice(v ?? '');
+                  if (price == null) return 'Saisissez un prix en chiffres, ex. 15000 (0 = sur devis).';
+                  if (price < 0) return 'Le prix ne peut pas être négatif.';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _duration,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(labelText: 'Durée (optionnel)', suffixText: 'min'),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final m in _durationPresets)
+                    ListenableBuilder(
+                      listenable: _duration,
+                      builder: (context, _) => ChoiceChip(
+                        label: Text(formatDuration(m)),
+                        selected: _duration.text.trim() == '$m',
+                        onSelected: (_) => _duration.text = '$m',
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String?>(
+                      key: ValueKey(_categories.length),
+                      initialValue: _categoryId,
+                      decoration: const InputDecoration(labelText: 'Catégorie'),
+                      items: [
+                        const DropdownMenuItem(value: null, child: Text('Sans catégorie')),
+                        for (final c in _categories) DropdownMenuItem(value: c.id, child: Text(c.name)),
+                      ],
+                      onChanged: (v) => setState(() => _categoryId = v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: IconButton.outlined(
+                      tooltip: 'Nouvelle catégorie',
+                      onPressed: _saving ? null : _createCategory,
+                      icon: const Icon(Icons.create_new_folder_outlined),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _description,
+                minLines: 2,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Description (optionnel)',
+                  hintText: 'Ce qui est inclus, conditions…',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Text(_error!, style: TextStyle(color: scheme.error)),
+              ],
+              if (item != null) ...[
+                const SizedBox(height: 24),
+                Center(
+                  child: TextButton.icon(
+                    onPressed: _saving ? null : _toggleVisible,
+                    style: TextButton.styleFrom(foregroundColor: item.isActive ? scheme.error : scheme.primary),
+                    icon: Icon(item.isActive ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                    label: Text(item.isActive ? 'Masquer de la vitrine' : 'Remettre en ligne'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: FilledButton(
+              onPressed: _saving ? null : _save,
+              child: _saving
+                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                  : Text(_isNew ? 'Ajouter la prestation' : 'Enregistrer'),
+            ),
           ),
         ),
       ),

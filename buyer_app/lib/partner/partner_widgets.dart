@@ -8,6 +8,51 @@ import '../services/crash_reporting.dart';
 import '../utils/format.dart';
 import 'partner_repository.dart';
 
+/// Formulaire modifié et pas enregistré : le retour (bouton, geste, flèche de la
+/// barre) demande « Quitter sans enregistrer ? ». Une sortie par Navigator.pop
+/// (après l'enregistrement) n'est pas retenue. [isDirty] compare les champs à
+/// leurs valeurs d'ouverture.
+///
+/// canPop toujours faux : les champs (distances de livraison ajoutées à la volée…)
+/// ne préviennent pas tous d'un changement, la vérification se fait au retour.
+class UnsavedChangesScope extends StatelessWidget {
+  const UnsavedChangesScope({super.key, required this.isDirty, required this.child});
+
+  final bool Function() isDirty;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          final navigator = Navigator.of(context);
+          if (!isDirty() || await confirmDiscardChanges(context)) navigator.pop();
+        },
+        child: child,
+      );
+}
+
+/// « Quitter sans enregistrer ? » : vrai si l'utilisateur abandonne ses modifications
+Future<bool> confirmDiscardChanges(BuildContext context) async {
+  final leave = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Quitter sans enregistrer ?'),
+      content: const Text('Vos modifications seront perdues.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Continuer')),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+          child: const Text('Quitter'),
+        ),
+      ],
+    ),
+  );
+  return leave == true;
+}
+
 /// Message lisible pour une erreur d'action partenaire (RPC, RLS, réseau).
 String partnerErrorMessage(Object error) {
   if (error is PartnerException) return error.message;
@@ -24,7 +69,10 @@ String partnerErrorMessage(Object error) {
     for (final entry in linkErrors.entries) {
       if (error.message.contains(entry.key)) return entry.value;
     }
-    final message = error.message.replaceFirst(RegExp(r'^(ACCES_REFUSE|MONTANT_SUPERIEUR_AU_RESTE|ENCAISSER_AVANT_LIVRAISON|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|NUMERO_TROP_COURT|DEPENSE_INVALIDE|DEPENSE_INTROUVABLE|PERIODE_INVALIDE):\s*'), '');
+    final message = error.message.replaceFirst(
+        RegExp(
+            r'^(ACCES_REFUSE|MONTANT_SUPERIEUR_AU_RESTE|ENCAISSER_AVANT_LIVRAISON|LIMITE_LIVRAISONS|COMMANDE_DEJA_PRISE|COMMANDE_PLUS_DISPONIBLE|NUMERO_TROP_COURT|DEPENSE_INVALIDE|DEPENSE_INTROUVABLE|PERIODE_INVALIDE):\s*'),
+        '');
     return message.isEmpty ? 'Action refusée.' : message;
   }
   // Erreur inattendue (ni refus serveur, ni réseau) : remontée pour être corrigée
@@ -142,8 +190,7 @@ class CustomerContactCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () =>
-                          openExternal(context, Uri.parse('https://wa.me/${whatsAppNumber(phone!)}')),
+                      onPressed: () => openExternal(context, Uri.parse('https://wa.me/${whatsAppNumber(phone!)}')),
                       icon: const Icon(Icons.chat_outlined),
                       label: const Text('WhatsApp'),
                     ),

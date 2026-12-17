@@ -628,7 +628,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
             ? _repository.openBoutiqueOrderCount(business.id)
             : Future.value(0),
         business.hasServices
-            ? _repository.appointments(business.id).then((a) => a.where((x) => x.status == 'requested').length)
+            ? _repository.appointments(business.id).then((a) {
+                final now = DateTime.now();
+                return a.where((x) => x.awaitsShop(now)).length;
+              })
             : Future.value(0),
         business.hasServices
             ? _repository.openServiceOrders(business.id).then((o) => o.length)

@@ -400,8 +400,8 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
       builder: (context) => AlertDialog(
         title: Text('Délier ${link.businessName} ?'),
         content: const Text(
-          'Vous ne recevrez plus ses achats ni l’avancement de vos services dans l’app. '
-          'La boutique pourra vous lier à nouveau en scannant votre code.',
+          'Vous ne verrez plus dans l’app vos achats sur place chez elle ni l’avancement de vos services. '
+          'Ce lien ne sera pas recréé, même si vous y commandez à nouveau.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Annuler')),

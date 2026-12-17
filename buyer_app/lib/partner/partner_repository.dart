@@ -203,21 +203,36 @@ class PartnerRepository {
 
   /// Met à jour le produit ; une correction de stock d'un produit déjà suivi passe
   /// aussi en comptabilité (record_stock_adjustment), comme sur le web.
+  ///
+  /// [before] porte le stock que l'écran a montré : une nouvelle quantité n'est
+  /// écrite que si le serveur a toujours celle-là, sinon [StockChanged] (une vente
+  /// entre-temps serait effacée et l'écart jamais passé en comptabilité).
   Future<PartnerProduct> update(String businessId, PartnerProduct before, ProductDraft draft) async {
     await _ensureActive(businessId);
-    final rows = await _db
+    final writesStock = draft.stock != null;
+    final guardStock = writesStock && before.trackStock;
+    var query = _db
         .from('products')
         .update({...draft.toJson(), 'updated_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('id', before.id)
-        .select(_productColumns);
+        .eq('id', before.id);
+    if (guardStock) {
+      query = before.stock == null ? query.isFilter('stock', null) : query.eq('stock', before.stock!);
+    }
+    final rows = await query.select(_productColumns);
     if (rows.isEmpty) {
+      if (guardStock) {
+        final current = await _db.from('products').select('stock').eq('id', before.id).maybeSingle();
+        if (current != null) throw StockChanged((current['stock'] as num?)?.toInt());
+      }
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cette boutique.');
     }
     final updated = PartnerProduct.fromJson(rows.first);
 
     final changes = <String, Object?>{};
     if (before.price != updated.price) changes['price'] = {'from': before.price, 'to': updated.price};
-    if (before.stock != updated.stock) changes['stock'] = {'from': before.stock, 'to': updated.stock};
+    if (writesStock && before.stock != updated.stock) {
+      changes['stock'] = {'from': before.stock, 'to': updated.stock};
+    }
     if (before.trackStock != updated.trackStock) {
       changes['track_stock'] = {'from': before.trackStock, 'to': updated.trackStock};
     }
@@ -229,7 +244,8 @@ class PartnerRepository {
     });
 
     // Premier renseignement du stock = solde d'ouverture, pas une variation
-    final adjusted = before.trackStock && before.stock != null && before.stock != updated.stock;
+    // Stock non envoyé : un écart vient des ventes, déjà comptées
+    final adjusted = writesStock && before.trackStock && before.stock != null && before.stock != updated.stock;
     if (adjusted) {
       try {
         await _db.rpc('record_stock_adjustment', params: {
@@ -1238,6 +1254,16 @@ class PartnerRepository {
 }
 
 /// Le travail a changé depuis que l'écran l'a chargé : rien n'est enregistré
+/// Stock modifié sur le serveur (ventes, autre appareil) depuis l'ouverture du formulaire
+class StockChanged extends PartnerException {
+  StockChanged(this.current)
+      : super('Le stock a changé pendant votre modification (ventes ou autre appareil) : '
+            'il est maintenant de ${current ?? 0}. Vérifiez la quantité puis enregistrez à nouveau.');
+
+  /// Stock actuel sur le serveur
+  final int? current;
+}
+
 class ServiceOrderChanged extends PartnerException {
   const ServiceOrderChanged(super.message);
 }
