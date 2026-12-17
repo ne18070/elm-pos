@@ -709,7 +709,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       // partagé) ; la boutique gérée est relue au retour (_exitLivreurMode)
       if (_livreurMode) return;
       unawaited(_checkSubscription());
-      unawaited(_checkOnboarding());
+      unawaited(_navPhase == PartnerNavPhase.onboarding ? _checkOnboarding() : _loadMenuState());
       // Alertes traitées entre-temps (web, autre téléphone) : retirées de la barre
       if (_business != null) unawaited(PartnerAlertCleanup.sweep(_repository));
     });
@@ -1025,7 +1025,15 @@ class _ProductsHomeState extends State<_ProductsHome> {
     } finally {
       if (_isCurrent(business)) setState(() => _loading = false);
     }
+    // Point sur ☰ (avis sans réponse, argent chez les livreurs) dès l'ouverture,
+    // sans attendre que le menu soit ouvert ; la mise en route le relit elle-même
+    if (_isCurrent(business) && _ready && _navPhase == PartnerNavPhase.full) unawaited(_loadMenuState());
   }
+
+  /// Quelque chose attend dans le menu : avis sans réponse, argent à recevoir ou à
+  /// payer aux livreurs — un point sur ☰ invite à l'ouvrir
+  bool get _menuNeedsAttention =>
+      _unansweredReviews > 0 || _livreursCash.any((l) => l.due != 0);
 
   /// Étape de navigation : mémorisée, sinon décidée une fois (boutique neuve ou
   /// non). Un gérant a toujours la navigation complète.
@@ -1217,6 +1225,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onExit: livreurOnly ? null : () => unawaited(_exitLivreurMode()),
         // Retour vers la boutique gérée, sinon vers l'espace Gestion
         exitLabel: livreurOnly ? null : _business?.name ?? (_gestionBusinesses.isNotEmpty ? 'la gestion' : null),
+        exitToGestion: !livreurOnly && _business == null && _gestionBusinesses.isNotEmpty,
         onDeleteAccount: _openAccountDeletion,
         // Accueil de l'app : l'annuaire n'est pas derrière, on le rouvre à sa place
         onOpenShops: livreurOnly && PartnerSession.livreurOnly.value ? _openShops : null,
@@ -1229,6 +1238,19 @@ class _ProductsHomeState extends State<_ProductsHome> {
     final business = _business;
     return Scaffold(
       appBar: AppBar(
+        leading: !_ready
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  tooltip: _menuNeedsAttention ? 'Menu, des éléments à traiter' : 'Menu',
+                  icon: Badge(
+                    isLabelVisible: _menuNeedsAttention,
+                    smallSize: 9,
+                    child: const Icon(Icons.menu_rounded),
+                  ),
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
+              ),
         titleSpacing: _businesses.length > 1 ? 4 : null,
         title: _businesses.length > 1
             ? TextButton.icon(

@@ -41,6 +41,7 @@ class LivreurHome extends StatefulWidget {
     this.initialBusinessId,
     this.onExit,
     this.exitLabel,
+    this.exitToGestion = false,
     this.onOpenShops,
     this.onDeleteAccount,
   });
@@ -64,6 +65,9 @@ class LivreurHome extends StatefulWidget {
   /// nom). null : compte seulement livreur, rien derrière.
   final VoidCallback? onExit;
   final String? exitLabel;
+
+  /// Le retour mène à l'espace Gestion (pas à une boutique gérée)
+  final bool exitToGestion;
 
   /// Compte seulement livreur (« Mes livraisons » = accueil) : ouvre l'annuaire pour
   /// commander comme client. null : l'annuaire est déjà derrière.
@@ -851,6 +855,16 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
             ),
           ],
         ),
+        // Compte qui gère aussi une boutique : le retour vers elle reste visible en
+        // haut (le menu ☰ occupe la place de la flèche)
+        actions: [
+          if (onExit != null)
+            TextButton.icon(
+              onPressed: onExit,
+              icon: Icon(widget.exitToGestion ? Icons.insights_outlined : Icons.storefront_outlined),
+              label: Text(widget.exitToGestion ? 'Gestion' : 'Ma boutique'),
+            ),
+        ],
         bottom: _loading || _error != null
             ? null
             : TabBar(
