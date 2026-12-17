@@ -213,6 +213,7 @@ Future<void> main() async {
           info: info,
           paymentMethod: PaymentMethod.mobileMoney,
           repository: _DemoOrderRepository(Supabase.instance.client, sample),
+          store: store,
         );
       case 'code-client':
         target = ClientAccountScreen(store: store);

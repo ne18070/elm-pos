@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
@@ -10,6 +9,7 @@ import '../models/tracking.dart';
 import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/review_widgets.dart';
 
@@ -231,15 +231,9 @@ class _TrackingScreenState extends State<TrackingScreen> {
           ],
           if ((data.business.phone ?? '').isNotEmpty) ...[
             const SizedBox(height: 24),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              onPressed: () => launchUrl(
-                Uri.parse('https://wa.me/${digitsOnly(data.business.phone!)}'),
-                mode: LaunchMode.externalApplication,
-              ),
-              icon: const Icon(Icons.chat_outlined),
-              label: Text('Contacter ${data.business.name}'),
-            ),
+            Text('Contacter ${data.business.name}', style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            ShopContactButtons(phone: data.business.phone),
           ],
           const SizedBox(height: 24),
         ],

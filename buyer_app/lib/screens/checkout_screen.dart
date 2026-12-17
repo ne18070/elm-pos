@@ -491,6 +491,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           info: widget.info,
           paymentMethod: _payment,
           repository: widget.repository,
+          store: widget.store,
         ),
       ),
     );

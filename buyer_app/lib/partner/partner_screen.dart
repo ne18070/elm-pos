@@ -625,7 +625,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       await _loadMenuState();
       final results = await Future.wait<int>([
         business.sellsProducts
-            ? _repository.boutiqueOrders(business.id, limit: 50).then((o) => o.where((x) => x.needsAction).length)
+            ? _repository.openBoutiqueOrderCount(business.id)
             : Future.value(0),
         business.hasServices
             ? _repository.appointments(business.id).then((a) => a.where((x) => x.status == 'requested').length)

@@ -21,6 +21,7 @@ class ShareItem {
     required this.id,
     required this.name,
     required this.priceText,
+    this.pricePrefix,
     required this.shopName,
     required this.shopUrl,
     required this.link,
@@ -39,12 +40,14 @@ class ShareItem {
     required String shopName,
     String? description,
     String? imageUrl,
+    bool priceFrom = false,
   }) =>
       ShareItem._(
         kind: ShareKind.product,
         id: id,
         name: name,
         priceText: formatCurrency(price, currency),
+        pricePrefix: priceFrom ? 'À partir de' : null,
         shopName: shopName,
         shopUrl: ProductShare.boutiqueUrl(ref),
         link: ProductShare.productUrl(ref, id),
@@ -82,6 +85,12 @@ class ShareItem {
   final String id;
   final String name;
   final String priceText;
+
+  /// « À partir de » : produit à options de prix différents ([priceText] = la moins chère)
+  final String? pricePrefix;
+
+  /// Prix complet, pour le texte : « À partir de 6 000 FCFA »
+  String get fullPriceText => pricePrefix == null ? priceText : '$pricePrefix $priceText';
   final String shopName;
 
   /// Lien court de l'établissement, affiché sur le visuel (facile à recopier)
@@ -134,7 +143,7 @@ class ProductShare {
   static String buildText(ShareItem item) {
     final buffer = StringBuffer()
       ..writeln('*${item.name.trim()}*')
-      ..writeln(item.detail == null ? item.priceText : '${item.priceText} · ${item.detail}');
+      ..writeln(item.detail == null ? item.fullPriceText : '${item.fullPriceText} · ${item.detail}');
     final details = _shorten(item.description);
     if (details.isNotEmpty) {
       buffer
@@ -210,6 +219,7 @@ class ProductShare {
       final png = await ProductStatusCard.render(
         name: item.name,
         priceText: item.priceText,
+        pricePrefix: item.pricePrefix,
         shopName: item.shopName,
         shopUrl: item.shopUrl,
         description: item.description,

@@ -25,6 +25,53 @@ enum AppointmentSlot {
         AppointmentSlot.evening => (17, 30),
         AppointmentSlot.exact => (9, 0),
       };
+
+  /// Heure de fin du créneau (« Heure précise » : fin de journée)
+  int get endHour => switch (this) {
+        AppointmentSlot.morning => 12,
+        AppointmentSlot.afternoon => 17,
+        AppointmentSlot.evening || AppointmentSlot.exact => 20,
+      };
+}
+
+/// Il doit rester au moins ce temps dans un créneau d'aujourd'hui pour le proposer
+const appointmentSlotMargin = Duration(hours: 1);
+
+/// Une heure précise d'aujourd'hui doit laisser ce délai à l'établissement
+const appointmentExactMargin = Duration(minutes: 30);
+
+bool _sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// Créneau encore possible ce jour-là : un autre jour, toujours ; aujourd'hui,
+/// s'il en reste au moins [appointmentSlotMargin] (le matin jusqu'à 11 h).
+bool appointmentSlotOpen(AppointmentSlot slot, DateTime day, DateTime now) {
+  if (!_sameDay(day, now)) return !day.isBefore(DateTime(now.year, now.month, now.day));
+  final end = DateTime(now.year, now.month, now.day, slot.endHour);
+  return !now.add(appointmentSlotMargin).isAfter(end);
+}
+
+/// Heure précise encore possible : un autre jour, toujours ; aujourd'hui, au moins
+/// [appointmentExactMargin] après maintenant
+bool appointmentTimeOpen(DateTime day, int hour, int minute, DateTime now) {
+  if (!_sameDay(day, now)) return !day.isBefore(DateTime(now.year, now.month, now.day));
+  final at = DateTime(now.year, now.month, now.day, hour, minute);
+  return !at.isBefore(now.add(appointmentExactMargin));
+}
+
+/// Première heure précise possible aujourd'hui, arrondie au quart d'heure suivant
+/// (14 h 07 + 30 min → 14 h 45)
+DateTime earliestAppointmentTime(DateTime now) {
+  final start = now.add(appointmentExactMargin);
+  final minute = DateTime(start.year, start.month, start.day, start.hour, start.minute);
+  final exact = minute.isBefore(start) ? minute.add(const Duration(minutes: 1)) : minute;
+  final extra = (15 - exact.minute % 15) % 15;
+  return exact.add(Duration(minutes: extra));
+}
+
+/// Premier jour proposé : aujourd'hui tant qu'un créneau y est encore ouvert
+DateTime firstAppointmentDay(DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  return appointmentSlotOpen(AppointmentSlot.evening, today, now) ? today : today.add(const Duration(days: 1));
 }
 
 class Appointment {

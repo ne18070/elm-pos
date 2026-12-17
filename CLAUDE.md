@@ -153,6 +153,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - `/backoffice/suivi` — disputes: search by client phone / order ref / `OT-n` across shops, case timeline (`admin_support_case`), internal ELM notes. `support_events` is written by triggers (`trg_*_support_track` on `orders`, `payments`, `service_orders`, `appointments`) whatever the channel, readable by superadmins only, and must never block a sale (errors → `RAISE WARNING`). To track another column, add it to BOTH the `UPDATE OF` list and the trigger argument.
 - New superadmin RPCs: call `public._assert_superadmin()` and `REVOKE ... FROM PUBLIC, anon` (EXECUTE is granted to PUBLIC by default).
 
+### Appointment times not in the past (migration 245)
+
+- `request_appointment` refuses a moment already past TODAY, in the shop's local time (`businesses.timezone`, default Africa/Dakar — also used now for the « 3 next months » date check): a slot once it has ended, an exact time more than 5 min ago (hint `appointment_past`). The app is stricter on purpose (`appointmentSlotOpen` / `appointmentTimeOpen` in `buyer_app/lib/models/appointment.dart`: a slot needs 1 h left, an exact time 30 min ahead) so a phone clock slightly off is never refused by the server.
+- Slot end hours (morning 12 h, afternoon 17 h, evening 20 h) live in both `AppointmentSlot.endHour` (app) and the SQL: change both together.
+
 ### Phone numbers in the buyer app (migration 211)
 
 - `withCountryCode` (`buyer_app/lib/utils/format.dart`): a 9-digit number starting with 7 or 3 gets `+221` (same rule as `public.normalize_phone`); anything else is left untouched — never guess another country (`07 08 09 10 11` is an Ivorian mobile). Applied when leaving a `PhoneField` (`lib/widgets/phone_field.dart`, use it for every phone input), on submit, and when reading server rows (`phoneOrNull`).

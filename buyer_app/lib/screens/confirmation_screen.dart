@@ -1,21 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
+import '../data/local_store.dart';
 import '../models/boutique.dart';
+import '../models/my_order.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
 import '../widgets/shop_location.dart';
-
-const _statusLabels = {
-  'pending': 'En attente',
-  'confirmed': 'Confirmée',
-  'paid': 'Payée',
-  'completed': 'Terminée',
-  'cancelled': 'Annulée',
-  'refunded': 'Remboursée',
-};
+import 'order_detail_screen.dart';
 
 /// Confirmation après commande — lue via la RPC get_boutique_order(token).
 class ConfirmationScreen extends StatefulWidget {
@@ -25,12 +19,14 @@ class ConfirmationScreen extends StatefulWidget {
     required this.info,
     required this.paymentMethod,
     required this.repository,
+    required this.store,
   });
 
   final String token;
   final BoutiqueInfo info;
   final PaymentMethod paymentMethod;
   final BoutiqueRepository repository;
+  final LocalStore store;
 
   @override
   State<ConfirmationScreen> createState() => _ConfirmationScreenState();
@@ -94,17 +90,43 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     }
   }
 
-  Future<void> _contactOnWhatsApp() async {
-    final digits = digitsOnly(widget.info.phone ?? '');
-    final opened = await launchUrl(
-      Uri.parse('https://wa.me/$digits'),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Impossible d’ouvrir WhatsApp sur cet appareil.')),
+  /// La commande telle que « Mon espace » la montre (même statut, mêmes mots)
+  MyOrder _asMyOrder(BoutiqueOrderDetail order) => MyOrder(
+        id: order.id,
+        token: widget.token,
+        businessId: widget.info.id,
+        businessName: widget.info.name,
+        logoUrl: widget.info.logoUrl,
+        currency: widget.info.currency,
+        createdAt: DateTime.now(),
+        total: order.total,
+        status: order.status,
+        source: 'boutique',
+        deliveryType: order.deliveryType,
+        deliveryStatus: order.deliveryStatus,
+        deliveryCode: order.deliveryCode,
+        items: [for (final i in order.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total)],
+        placedInApp: true,
       );
+
+  /// « Suivre ma commande » : son suivi remplace la confirmation (retour = la boutique).
+  /// La commande gardée sur le téléphone d'abord : elle a les identifiants produit
+  /// de « Commander à nouveau ».
+  Future<void> _openTracking() async {
+    MyOrder? saved;
+    try {
+      saved = (await widget.store.myOrders()).where((o) => o.token == widget.token).firstOrNull;
+    } catch (_) {
+      // Rien de gardé : la commande lue ici suffit
     }
+    if (!mounted) return;
+    final order = saved ?? (_order == null ? null : _asMyOrder(_order!));
+    if (order == null) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => OrderDetailScreen(order: order, repository: widget.repository, store: widget.store),
+      ),
+    );
   }
 
   @override
@@ -161,7 +183,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _InfoRow(label: 'Statut', value: _statusLabels[order.status] ?? order.status),
+                  _InfoRow(label: 'Statut', value: _asMyOrder(order).stageLabel),
                   _InfoRow(
                     label: 'Réception',
                     value: order.isDelivery ? 'Livraison' : 'En boutique',
@@ -254,16 +276,22 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             ),
             const SizedBox(height: 8),
           ],
-          if ((widget.info.phone ?? '').isNotEmpty) ...[
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              onPressed: _contactOnWhatsApp,
-              icon: const Icon(Icons.chat_outlined),
-              label: Text('Contacter ${widget.info.name} sur WhatsApp'),
-            ),
-            const SizedBox(height: 8),
-          ],
-          FilledButton(
+          // Action principale : savoir où en est la commande, et où la retrouver
+          FilledButton.icon(
+            onPressed: _openTracking,
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('Suivre ma commande'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Vous la retrouverez aussi dans « Mon espace », en haut de l’accueil.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 16),
+          ShopContactButtons(phone: widget.info.phone, phone2: widget.info.phone2),
+          const SizedBox(height: 8),
+          TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Retour à la boutique'),
           ),

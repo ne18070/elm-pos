@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/boutique_repository.dart';
@@ -6,6 +8,7 @@ import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/service.dart';
 import '../services/product_share.dart';
+import '../state/cart.dart' show cartRestoreMessage;
 import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/call_shop.dart';
@@ -97,11 +100,19 @@ class _ServiceScreenState extends State<ServiceScreen> {
         _catalog = catalog;
         _offlineSince = null;
       });
+      if (_cartRestored) {
+        _cart.refresh(catalog);
+      } else {
+        await _restoreCart();
+        if (!mounted) return;
+      }
       _openLinkedService();
     } catch (_) {
       if (!mounted) return;
       if (_info != null) {
         setState(() => _offlineSince = _cachedAt ?? DateTime.now());
+        // Hors ligne : demande gardée remise avec les prestations du téléphone
+        unawaited(_restoreCart());
       } else {
         setState(() => _error = 'Impossible de charger les services. Vérifiez votre connexion.');
       }
@@ -133,6 +144,37 @@ class _ServiceScreenState extends State<ServiceScreen> {
 
   List<ServiceItem> get _filtered =>
       _categoryId == null ? _catalog : _catalog.where((i) => i.categoryId == _categoryId).toList();
+
+  /// Demande gardée sur le téléphone déjà remise en place (une seule fois)
+  bool _cartRestored = false;
+
+  /// Prestations choisies à la dernière visite remises avec le catalogue chargé ;
+  /// ensuite chaque changement est gardé. Écouté seulement après la remise : une
+  /// demande encore vide n'efface jamais celle qui est gardée.
+  Future<void> _restoreCart() async {
+    if (_cartRestored || _info == null) return;
+    _cartRestored = true;
+    final businessId = _info!.id;
+    try {
+      final saved = await widget.store.savedCart(businessId, VisitKind.service);
+      if (!mounted) return;
+      if (saved.isNotEmpty) {
+        final message = cartRestoreMessage(_cart.restore(saved, _catalog), request: true);
+        if (message != null) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(message)));
+        }
+      }
+    } catch (_) {
+      // Demande gardée illisible : on repart de zéro
+    }
+    if (!mounted) return;
+    _cart.addListener(() => unawaited(
+          widget.store.saveCart(businessId, VisitKind.service, _cart.toSaved()).catchError((Object _) {}),
+        ));
+    if (!_cart.isEmpty) unawaited(widget.store.saveCart(businessId, VisitKind.service, _cart.toSaved()));
+  }
 
   bool _linkedServiceHandled = false;
 
@@ -177,7 +219,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
                 Row(
                   children: [
                     Text(
-                      item.price > 0 ? formatCurrency(item.price, info.currency) : 'Prix sur devis',
+                      item.priceLabel(info.currency),
                       style: theme.textTheme.titleMedium?.copyWith(
                         color: theme.colorScheme.primary,
                         fontWeight: FontWeight.w700,
@@ -334,7 +376,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
                     const SizedBox(width: 8),
                     Text('Demander (${_cart.count})'),
                     const Spacer(),
-                    Text(formatCurrency(_cart.total, info.currency)),
+                    Text(serviceTotalLabel(_cart.total, info.currency, hasQuote: _cart.hasQuoteItems)),
                   ],
                 ),
               ),
@@ -498,7 +540,7 @@ class _ServiceTile extends StatelessWidget {
                   Row(
                     children: [
                       Text(
-                        formatCurrency(item.price, currency),
+                        item.priceLabel(currency),
                         style: theme.textTheme.titleSmall?.copyWith(
                           color: theme.colorScheme.primary,
                           fontWeight: FontWeight.w700,

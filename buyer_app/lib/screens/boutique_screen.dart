@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/boutique_repository.dart';
@@ -119,6 +121,12 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         _products = products;
         _offlineSince = null;
       });
+      if (_cartRestored) {
+        _cart.refresh(products); // prix et stock du moment
+      } else {
+        await _restoreCart();
+        if (!mounted) return;
+      }
       _applyReorder();
       _openLinkedProduct();
     } catch (_) {
@@ -126,6 +134,8 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
       if (_info != null) {
         // Catalogue déjà affiché (cache ou chargement précédent) : on le garde
         setState(() => _offlineSince = _cachedAt ?? DateTime.now());
+        // Hors ligne : panier gardé remis avec le catalogue du téléphone
+        unawaited(_restoreCart());
       } else {
         setState(() => _error = 'Impossible de charger la boutique. Vérifiez votre connexion.');
       }
@@ -144,6 +154,44 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
       _products = products.value;
       _cachedAt = products.savedAt;
       _loading = false;
+    });
+  }
+
+  /// Panier gardé sur le téléphone déjà remis en place (une seule fois)
+  bool _cartRestored = false;
+
+  /// Panier de la dernière visite remis avec le catalogue chargé ; ensuite chaque
+  /// changement du panier est gardé sur le téléphone. Écouté seulement après la
+  /// remise : un panier encore vide n'efface jamais celui qui est gardé.
+  Future<void> _restoreCart() async {
+    if (_cartRestored || _info == null) return;
+    _cartRestored = true;
+    final businessId = _info!.id;
+    try {
+      final saved = await widget.store.savedCart(businessId, VisitKind.boutique);
+      if (!mounted) return;
+      if (saved.isNotEmpty) {
+        final message = cartRestoreMessage(_cart.restore(saved, _products));
+        // « Commander à nouveau » annonce déjà ce qui manque
+        if (message != null && widget.reorder == null) _showSnack(message);
+      }
+    } catch (_) {
+      // Panier gardé illisible : on repart d'un panier vide
+    }
+    if (!mounted) return;
+    _cart.addListener(() => unawaited(
+          widget.store.saveCart(businessId, VisitKind.boutique, _cart.toSaved()).catchError((Object _) {}),
+        ));
+    // Articles ajoutés avant la remise (rare) : gardés eux aussi
+    if (!_cart.isEmpty) unawaited(widget.store.saveCart(businessId, VisitKind.boutique, _cart.toSaved()));
+  }
+
+  void _showSnack(String message) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
     });
   }
 
@@ -203,20 +251,28 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
             ShopActivity(id: c.id, label: c.name),
       ];
 
-  List<BoutiqueProduct> get _filtered {
+  /// Catégorie et recherche, sans la règle des épuisés
+  bool _matchesSearch(BoutiqueProduct p) {
     final query = _search.trim().toLowerCase();
+    if (_categoryId != null && p.categoryId != _categoryId) return false;
+    if (query.isEmpty) return true;
+    return p.name.toLowerCase().contains(query) || (p.description ?? '').toLowerCase().contains(query);
+  }
+
+  /// Produits qui correspondent mais sont cachés parce qu'épuisés
+  int get _hiddenSoldOut =>
+      _showOutOfStock ? 0 : _products.where((p) => p.outOfStock && _matchesSearch(p)).length;
+
+  List<BoutiqueProduct> get _filtered {
     final result = _products.where((p) {
       if (!_showOutOfStock && p.outOfStock) return false;
-      if (_categoryId != null && p.categoryId != _categoryId) return false;
-      if (query.isEmpty) return true;
-      return p.name.toLowerCase().contains(query) ||
-          (p.description ?? '').toLowerCase().contains(query);
+      return _matchesSearch(p);
     }).toList();
     switch (_sort) {
       case _SortKey.priceAsc:
-        result.sort((a, b) => a.price.compareTo(b.price));
+        result.sort((a, b) => a.fromPrice.compareTo(b.fromPrice));
       case _SortKey.priceDesc:
-        result.sort((a, b) => b.price.compareTo(a.price));
+        result.sort((a, b) => b.fromPrice.compareTo(a.fromPrice));
       case _SortKey.name:
         result.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       case _SortKey.standard:
@@ -331,12 +387,23 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
             Text(product.name, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 4),
             Text(
-              formatCurrency(product.price, currency),
+              product.priceVaries
+                  ? 'À partir de ${formatCurrency(product.fromPrice, currency)}'
+                  : formatCurrency(product.fromPrice, currency),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: Theme.of(context).colorScheme.primary,
                     fontWeight: FontWeight.w700,
                   ),
             ),
+            if (product.hasVariants) ...[
+              const SizedBox(height: 2),
+              Text(
+                product.variants.length == 1
+                    ? 'Option : ${product.variants.single.name}'
+                    : '${product.variants.length} options, à choisir à l’ajout au panier',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
             if ((product.description ?? '').isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(product.description!),
@@ -388,7 +455,9 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         ref: info.publicRef,
         id: product.id,
         name: product.name,
-        price: product.price,
+        // Produit à options : le prix de la moins chère, annoncé « À partir de »
+        price: product.fromPrice,
+        priceFrom: product.priceVaries,
         currency: info.currency,
         shopName: info.name,
         description: product.description,
@@ -550,16 +619,12 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
           if (products.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(32),
-                  child: Text(
-                    _products.isEmpty
-                        ? 'Cette boutique n’a pas encore de produits en ligne.'
-                        : 'Aucun produit ne correspond à votre recherche.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
+              child: _EmptyCatalog(
+                noProducts: _products.isEmpty,
+                hiddenSoldOut: _hiddenSoldOut,
+                searching: _search.trim().isNotEmpty,
+                inCategory: _categoryId != null,
+                onShowSoldOut: () => setState(() => _showOutOfStock = true),
               ),
             )
           else
@@ -586,6 +651,82 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Catalogue vide à l'écran : dit pourquoi (rien en ligne, tout épuisé, rien ne
+/// correspond) et propose la seule action utile.
+class _EmptyCatalog extends StatelessWidget {
+  const _EmptyCatalog({
+    required this.noProducts,
+    required this.hiddenSoldOut,
+    required this.searching,
+    required this.inCategory,
+    required this.onShowSoldOut,
+  });
+
+  final bool noProducts;
+
+  /// Produits qui correspondent mais sont épuisés (cachés par défaut)
+  final int hiddenSoldOut;
+  final bool searching;
+  final bool inCategory;
+  final VoidCallback onShowSoldOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final soldOut = !noProducts && hiddenSoldOut > 0;
+    final (IconData icon, String title, String? detail) = switch (true) {
+      _ when noProducts => (
+          Icons.storefront_outlined,
+          'Cette boutique n’a pas encore de produits en ligne.',
+          'Revenez bientôt, ou appelez la boutique.',
+        ),
+      _ when soldOut && !searching && !inCategory => (
+          Icons.inventory_2_outlined,
+          'Tous les produits sont épuisés pour le moment.',
+          'La boutique les remettra en vente dès son réassort.',
+        ),
+      _ when soldOut => (
+          Icons.inventory_2_outlined,
+          hiddenSoldOut == 1 ? 'Le seul produit trouvé est épuisé.' : 'Les produits trouvés sont tous épuisés.',
+          null,
+        ),
+      _ when searching => (
+          Icons.search_off_rounded,
+          'Aucun produit ne correspond à votre recherche.',
+          'Essayez un autre mot, ou choisissez « Tout ».',
+        ),
+      _ => (Icons.search_off_rounded, 'Aucun produit dans cette catégorie.', null),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 32, 32, 64),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 40, color: scheme.outline),
+          const SizedBox(height: 12),
+          Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+          if (detail != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              detail,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+          if (soldOut) ...[
+            const SizedBox(height: 16),
+            OutlinedButton(
+              onPressed: onShowSoldOut,
+              child: Text(hiddenSoldOut == 1 ? 'Voir le produit épuisé' : 'Voir les $hiddenSoldOut produits épuisés'),
+            ),
+          ],
         ],
       ),
     );
@@ -675,8 +816,20 @@ class _ProductCard extends StatelessWidget {
             style: theme.textTheme.bodyMedium?.copyWith(height: 1.25),
           ),
           const SizedBox(height: 2),
-          Text(
-            formatCurrency(product.price, currency),
+          Text.rich(
+            TextSpan(
+              children: [
+                // Options à prix différents : le prix le plus bas, annoncé comme tel
+                if (product.priceVaries)
+                  TextSpan(
+                    text: 'À partir de ',
+                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w400),
+                  ),
+                TextSpan(text: formatCurrency(product.fromPrice, currency)),
+              ],
+            ),
+            // Carte étroite : « À partir de » passe à la ligne, le montant n'est jamais coupé
+            maxLines: 2,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
               color: product.outOfStock ? scheme.onSurfaceVariant : scheme.onSurface,

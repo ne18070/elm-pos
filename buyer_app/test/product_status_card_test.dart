@@ -72,4 +72,20 @@ void main() {
       expect((await decode(png)).height, 1920);
     });
   });
+
+  testWidgets('produit à options : « À partir de » devant le montant, montant entier', (tester) async {
+    await tester.runAsync(() async {
+      final png = await ProductStatusCard.render(
+        name: 'T-shirt brodé',
+        priceText: '125 000 FCFA',
+        pricePrefix: 'À partir de',
+        shopName: 'Chez Awa Couture',
+        shopUrl: 'https://www.elm-app.click/boutique/chez-awa-couture',
+        photo: await _photo(),
+      );
+      final out = Platform.environment['STATUS_CARD_PREFIX_OUT'];
+      if (out != null) File(out).writeAsBytesSync(png);
+      expect((await decode(png)).width, 1080);
+    });
+  });
 }

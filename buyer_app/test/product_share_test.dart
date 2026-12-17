@@ -96,4 +96,20 @@ void main() {
       _id,
     );
   });
+
+  test('produit à options : « À partir de » dans le texte, montant seul sur la pastille', () {
+    final item = ShareItem.product(
+      ref: 'chez-awa',
+      id: _id,
+      name: 'T-shirt',
+      price: 6000,
+      currency: 'XOF',
+      shopName: 'Chez Awa',
+      priceFrom: true,
+    );
+    expect(item.priceText, formatCurrency(6000, 'XOF'));
+    expect(item.pricePrefix, 'À partir de');
+    expect(ProductShare.buildText(item), startsWith('*T-shirt*\nÀ partir de ${formatCurrency(6000, 'XOF')}\n'));
+    expect(_product().pricePrefix, isNull);
+  });
 }

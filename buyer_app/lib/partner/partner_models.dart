@@ -1,5 +1,6 @@
 // Modèles de l'espace partenaire — colonnes de public.products / categories.
 
+import '../models/boutique.dart' show BoutiqueProduct;
 import '../models/delivery_point.dart';
 import '../models/delivery_pricing.dart';
 import '../utils/format.dart';
@@ -108,13 +109,24 @@ class PartnerProduct {
     this.trackStock = false,
     this.stock,
     this.variantCount = 0,
-  });
+    double? fromPrice,
+    this.priceVaries = false,
+  }) : fromPrice = fromPrice ?? price;
 
   factory PartnerProduct.fromJson(Map<String, dynamic> json) {
     final rawCategory = json['category'] is List
         ? ((json['category'] as List).isEmpty ? null : (json['category'] as List).first)
         : json['category'];
     final variants = json['variants'];
+    // Prix affiché aux clients : même règle que la vitrine (BoutiqueProduct.fromPrice)
+    final asShown = BoutiqueProduct.fromJson({
+      'id': json['id'],
+      'name': json['name'],
+      'price': json['price'],
+      'track_stock': json['track_stock'],
+      'stock': json['stock'],
+      'variants': variants is List ? variants : const [],
+    });
     return PartnerProduct(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -127,6 +139,8 @@ class PartnerProduct {
       trackStock: json['track_stock'] == true,
       stock: _toIntOrNull(json['stock']),
       variantCount: variants is List ? variants.length : 0,
+      fromPrice: asShown.fromPrice,
+      priceVaries: asShown.priceVaries,
     );
   }
 
@@ -143,6 +157,12 @@ class PartnerProduct {
 
   /// Variantes (tailles, couleurs…) : modifiables sur le web uniquement
   final int variantCount;
+
+  /// Prix vu par les clients : l'option la moins chère encore disponible
+  final double fromPrice;
+
+  /// Options à prix différents : « À partir de »
+  final bool priceVaries;
 
   bool get outOfStock => trackStock && (stock ?? 0) <= 0;
 }
@@ -451,7 +471,8 @@ class PartnerOrder {
 
   double get balanceDue => (total - amountPaid).clamp(0, double.infinity).toDouble();
 
-  /// Encore une action à faire : encaisser ou remettre au client
+  /// Encore une action à faire : encaisser ou remettre au client. Même règle en
+  /// SQL : PartnerRepository._openOrderFilter — changer les deux ensemble.
   bool get needsAction => !isCancelled && (!isPaid || !isHandedOver);
 
   bool get canCollect => status == 'pending' && balanceDue > 0.005;

@@ -27,6 +27,7 @@ class ProductStatusCard {
   static Future<Uint8List> render({
     required String name,
     required String priceText,
+    String? pricePrefix,
     required String shopName,
     required String shopUrl,
     String? description,
@@ -120,10 +121,16 @@ class ProductStatusCard {
       );
     }
 
-    // Prix : pastille jaune « soleil » à cheval sur le bas de la photo
+    // Prix : pastille jaune « soleil » à cheval sur le bas de la photo. « À partir de »
+    // en plus petit devant le montant : en grand, le montant serait coupé (« … »)
+    final prefixPainter = (pricePrefix ?? '').trim().isEmpty
+        ? null
+        : _painter(pricePrefix!.trim(), style(42, ElmColors.ink, FontWeight.w700), maxWidth: 320, maxLines: 1);
+    const prefixGap = 18.0;
+    final prefixWidth = prefixPainter == null ? 0.0 : prefixPainter.width + prefixGap;
     final pricePainter = _painter(priceText, style(76, ElmColors.ink, FontWeight.w900),
-        maxWidth: width - 240, maxLines: 1);
-    final pillWidth = pricePainter.width + 112;
+        maxWidth: width - 240 - prefixWidth, maxLines: 1);
+    final pillWidth = prefixWidth + pricePainter.width + 112;
     final pillRect = Rect.fromCenter(
       center: Offset(width / 2, photoRect.bottom),
       width: pillWidth,
@@ -133,8 +140,16 @@ class ProductStatusCard {
       RRect.fromRectAndRadius(pillRect, Radius.circular(pillRect.height / 2)),
       Paint()..color = ElmColors.sun,
     );
+    if (prefixPainter != null) {
+      // Aligné sur la ligne de base du montant
+      final baseline = pricePainter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+      final prefixBaseline = prefixPainter.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+      prefixPainter
+        ..paint(canvas, Offset(pillRect.left + 56, pillRect.top + 22 + baseline - prefixBaseline))
+        ..dispose();
+    }
     pricePainter
-      ..paint(canvas, Offset(pillRect.left + 56, pillRect.top + 22))
+      ..paint(canvas, Offset(pillRect.left + 56 + prefixWidth, pillRect.top + 22))
       ..dispose();
 
     // Nom puis début de la description

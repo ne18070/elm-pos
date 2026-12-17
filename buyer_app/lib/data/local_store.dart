@@ -43,6 +43,41 @@ class RecentBoutique {
       };
 }
 
+/// Ligne d'un panier gardé sur le téléphone : seulement l'article et la quantité.
+/// Prix et stock sont relus dans le catalogue au retour dans la boutique.
+class SavedCartLine {
+  const SavedCartLine({required this.itemId, required this.quantity, this.variantId, this.name = ''});
+
+  static SavedCartLine? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = json['item_id'];
+    final quantity = json['quantity'];
+    if (id is! String || id.isEmpty || quantity is! num || quantity < 1) return null;
+    final variant = json['variant_id'];
+    return SavedCartLine(
+      itemId: id,
+      variantId: variant is String ? variant : null,
+      quantity: quantity.toInt(),
+      name: json['name'] is String ? json['name'] as String : '',
+    );
+  }
+
+  /// Produit ou prestation
+  final String itemId;
+  final String? variantId;
+  final int quantity;
+
+  /// Nom affiché quand l'article n'a pas pu être remis au panier
+  final String name;
+
+  Map<String, Object?> toJson() => {
+        'item_id': itemId,
+        if (name.isNotEmpty) 'name': name,
+        if (variantId != null) 'variant_id': variantId,
+        'quantity': quantity,
+      };
+}
+
 /// Coordonnées saisies à la dernière commande, pour pré-remplir la suivante.
 class CustomerDetails {
   const CustomerDetails({required this.name, required this.phone, this.phone2, this.address, this.location});
@@ -199,6 +234,54 @@ class LocalStore {
   static const _hiddenOrdersKey = 'hidden_orders';
   static const _appointmentsKey = 'my_appointments';
   static const _nearMeKey = 'directory_near_me';
+
+  // ── Paniers ─────────────────────────────────────────────────────────────
+  // Un panier par établissement et par type de visite (produits / prestations),
+  // gardé sur le téléphone : retour arrière, lien ouvert ou app fermée ne le
+  // vident plus. Oublié après [_cartMaxAge] (prix et envies ont changé).
+
+  static const _cartMaxAge = Duration(days: 30);
+
+  static String _cartKey(String businessId, VisitKind kind) => 'cart_${kind.name}_$businessId';
+
+  Future<List<SavedCartLine>> savedCart(String businessId, VisitKind kind) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _cartKey(businessId, kind);
+    final raw = prefs.getString(key);
+    if (raw == null) return const [];
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAt = DateTime.tryParse('${json['saved_at']}');
+      if (savedAt == null || DateTime.now().difference(savedAt) > _cartMaxAge) {
+        await prefs.remove(key);
+        return const [];
+      }
+      return [
+        for (final line in (json['lines'] as List? ?? const []))
+          if (SavedCartLine.fromJson(line) case final saved?) saved,
+      ];
+    } catch (_) {
+      await prefs.remove(key);
+      return const [];
+    }
+  }
+
+  /// Panier vide : retiré du téléphone
+  Future<void> saveCart(String businessId, VisitKind kind, List<SavedCartLine> lines) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = _cartKey(businessId, kind);
+    if (lines.isEmpty) {
+      await prefs.remove(key);
+      return;
+    }
+    await prefs.setString(
+      key,
+      jsonEncode({
+        'saved_at': DateTime.now().toIso8601String(),
+        'lines': [for (final line in lines) line.toJson()],
+      }),
+    );
+  }
 
   /// « Près de moi » choisi dans l'annuaire : le choix est gardé, jamais la position
   Future<bool> nearMe() async => (await SharedPreferences.getInstance()).getBool(_nearMeKey) ?? false;

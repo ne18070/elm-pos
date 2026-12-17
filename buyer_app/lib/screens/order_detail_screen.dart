@@ -7,7 +7,9 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
 import '../services/app_rating.dart';
+import '../services/push_service.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
 import '../widgets/review_widgets.dart';
@@ -30,19 +32,71 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   late MyOrder _order = widget.order;
   bool _refreshing = false;
 
+  /// Indicateur de la carte d'étape : relectures demandées par le client seulement
+  bool _spinner = false;
+
   /// Détail relu par jeton (commande en ligne) : dit si l'avis est possible / déjà donné
   BoutiqueOrderDetail? _detail;
+
+  /// Boutique de la commande : son numéro pour « Appeler » / « WhatsApp »
+  BoutiqueInfo? _shop;
+
+  /// Statut relu sans que le client tire l'écran : retour dans l'app, notification
+  /// de cette commande reçue app ouverte, et chaque minute tant qu'elle est en cours
+  /// (une notification peut ne jamais arriver : pas de Google Play, batterie…)
+  AppLifecycleListener? _lifecycle;
+  StreamSubscription<Uri>? _pushes;
+  Timer? _poll;
+  static const _pollEvery = Duration(minutes: 1);
 
   @override
   void initState() {
     super.initState();
     _refresh();
+    _loadShop();
+    _lifecycle = AppLifecycleListener(onResume: () => _refresh(silent: true));
+    _pushes = PushService.instance.foregroundLinks.listen(_onPush);
+    _poll = Timer.periodic(_pollEvery, (_) {
+      final inForeground = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      if (inForeground && _order.isOpen) _refresh(silent: true);
+    });
   }
 
-  Future<void> _refresh() async {
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _pushes?.cancel();
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  /// Notification reçue app ouverte : relue si elle concerne cette commande
+  void _onPush(Uri link) {
+    if (!link.path.startsWith('/mon-espace')) return;
+    final ref = link.queryParameters['commande'];
+    if (ref == null || ref == _order.token || ref == _order.id) _refresh(silent: true);
+  }
+
+  /// Numéro de la boutique : version du téléphone d'abord, puis le réseau
+  Future<void> _loadShop() async {
+    final id = _order.businessId;
+    if (id == null) return;
+    try {
+      final cached = await widget.repository.cachedBoutique(id);
+      if (cached != null && mounted) setState(() => _shop = cached.value);
+      final fresh = await widget.repository.findBoutique(id);
+      if (fresh != null && mounted) setState(() => _shop = fresh);
+    } catch (_) {
+      // Hors ligne : le numéro gardé, ou pas de bouton
+    }
+  }
+
+  /// [silent] : relecture automatique, sans indicateur (pas de clignotement chaque minute)
+  Future<void> _refresh({bool silent = false}) async {
     final token = _order.token;
-    if (token == null) return;
-    setState(() => _refreshing = true);
+    if (token == null || _refreshing) return;
+    _refreshing = true;
+    if (!silent) setState(() => _spinner = true);
     try {
       final detail = await widget.repository.order(token);
       if (detail == null || !mounted) return;
@@ -79,7 +133,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     } catch (_) {
       // Hors ligne : le dernier état connu reste affiché
     } finally {
-      if (mounted) setState(() => _refreshing = false);
+      _refreshing = false;
+      if (mounted) setState(() => _spinner = false);
     }
   }
 
@@ -127,7 +182,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: _refresh,
+        onRefresh: () => _refresh(),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -151,7 +206,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 20),
-            OrderStageCard(order: order, refreshing: _refreshing),
+            OrderStageCard(order: order, refreshing: _spinner),
             if (_detail?.deliveryFailedText case final failed?) ...[
               const SizedBox(height: 12),
               _DeliveryNotice(
@@ -170,6 +225,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if (order.codeToShow != null) ...[
               const SizedBox(height: 12),
               DeliveryCodeCard(code: order.codeToShow!),
+            ],
+            // Joindre la boutique sans quitter l'écran (livraison non aboutie, retard…)
+            if ((_shop?.phone ?? _shop?.phone2 ?? '').isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ShopContactButtons(phone: _shop!.phone, phone2: _shop!.phone2),
             ],
             const SizedBox(height: 20),
             const SectionTitle('Articles'),

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
@@ -10,9 +9,11 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
 import '../partner/partner_session.dart';
+import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../state/service_cart.dart';
 import '../utils/format.dart';
+import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import 'tracking_screen.dart';
@@ -80,18 +81,26 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   String? _optional(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
   Future<void> _submit() async {
+    // Double appui : verrouillé AVANT toute attente, sinon deux demandes partent
+    if (_submitting) return;
     if (!_formKey.currentState!.validate()) return;
-    // Une boutique ne fait pas de demande chez elle-même (un livreur, si)
-    if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
-      if (mounted) setState(() => _submitError = ownShopMessage);
-      return;
-    }
     setState(() {
       _submitting = true;
       _submitError = null;
     });
+    final ServiceRequestResult result;
     try {
-      final result = await widget.repository.createServiceRequest(
+      // Une boutique ne fait pas de demande chez elle-même (un livreur, si)
+      if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
+        if (mounted) {
+          setState(() {
+            _submitError = ownShopMessage;
+            _submitting = false;
+          });
+        }
+        return;
+      }
+      result = await widget.repository.createServiceRequest(
         businessId: widget.info.id,
         clientName: _name.text.trim(),
         clientPhone: withCountryCode(_phone.text),
@@ -100,6 +109,28 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
         notes: _optional(_notes),
         items: widget.cart.toRequestItems(),
       );
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitError = withoutOwnShopCode(e.message);
+          _submitting = false;
+        });
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _submitError = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.';
+          _submitting = false;
+        });
+      }
+      return;
+    }
+
+    // La demande EXISTE désormais chez l'établissement. Une erreur locale ci-dessous
+    // ne doit jamais être présentée comme un échec d'envoi : le client renverrait
+    // une seconde demande.
+    try {
       final saved = await widget.store.customerDetails();
       await widget.store.saveCustomerDetails(
         CustomerDetails(
@@ -110,8 +141,12 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
           location: saved?.location,
         ),
       );
-      final trackingToken = result.trackingToken;
-      if (trackingToken != null) {
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Coordonnées non enregistrées');
+    }
+    final trackingToken = result.trackingToken;
+    if (trackingToken != null) {
+      try {
         // « Mes suivis » + notifications à chaque étape (permission demandée maintenant)
         await widget.store.rememberTracking(
           TrackedRequest(
@@ -122,25 +157,23 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
           ),
         );
         await PushService.instance.subscribe(trackingToken);
-        // Numéro vérifié du compte : la boutique est liée dès cette demande
-        unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.service, trackingToken));
+      } catch (error, stack) {
+        CrashReporting.record(error, stack, reason: 'Suivi non enregistré sur le téléphone');
       }
-      if (!mounted) return;
-      setState(() {
-        _result = result;
-        _sentLines = widget.cart.lines;
-        _sentTotal = widget.cart.total;
-      });
-      widget.cart.clear();
-    } on PostgrestException catch (e) {
-      if (mounted) setState(() => _submitError = withoutOwnShopCode(e.message));
-    } catch (_) {
-      if (mounted) {
-        setState(() => _submitError = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.');
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
+      // Numéro vérifié du compte : la boutique est liée dès cette demande
+      unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.service, trackingToken));
     }
+    if (!mounted) {
+      widget.cart.clear();
+      return;
+    }
+    setState(() {
+      _result = result;
+      _sentLines = widget.cart.lines;
+      _sentTotal = widget.cart.total;
+      _submitting = false;
+    });
+    widget.cart.clear();
   }
 
   @override
@@ -196,7 +229,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                                 line.quantity > 1 ? '${line.item.name} × ${line.quantity}' : line.item.name,
                               ),
                             ),
-                            Text(formatCurrency(line.total, currency)),
+                            Text(serviceLineLabel(line.item, line.total, currency)),
                           ],
                         ),
                       ),
@@ -206,11 +239,21 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                         Text('Total estimé', style: theme.textTheme.titleMedium),
                         const Spacer(),
                         Text(
-                          formatCurrency(widget.cart.total, currency),
+                          serviceTotalLabel(widget.cart.total, currency, hasQuote: widget.cart.hasQuoteItems),
                           style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                         ),
                       ],
                     ),
+                    if (widget.cart.hasQuoteItems) ...[
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '${widget.info.name} vous indiquera le prix des prestations sur devis après votre demande.',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -277,7 +320,6 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   Widget _buildSuccess(BuildContext context, ServiceRequestResult result) {
     final theme = Theme.of(context);
     final currency = widget.info.currency;
-    final phone = digitsOnly(widget.info.phone ?? '');
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -329,7 +371,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                               line.quantity > 1 ? '${line.item.name} × ${line.quantity}' : line.item.name,
                             ),
                           ),
-                          Text(formatCurrency(line.total, currency)),
+                          Text(serviceLineLabel(line.item, line.total, currency)),
                         ],
                       ),
                     ),
@@ -339,7 +381,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
                       Text('Total estimé', style: theme.textTheme.titleMedium),
                       const Spacer(),
                       Text(
-                        formatCurrency(_sentTotal, currency),
+                        serviceTotalLabel(_sentTotal, currency, hasQuote: _sentLines.any((l) => l.item.onQuote)),
                         style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ],
@@ -349,18 +391,8 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
             ),
           ),
           const SizedBox(height: 24),
-          if (phone.isNotEmpty) ...[
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-              onPressed: () => launchUrl(
-                Uri.parse('https://wa.me/$phone'),
-                mode: LaunchMode.externalApplication,
-              ),
-              icon: const Icon(Icons.chat_outlined),
-              label: Text('Contacter ${widget.info.name} sur WhatsApp'),
-            ),
-            const SizedBox(height: 8),
-          ],
+          ShopContactButtons(phone: widget.info.phone, phone2: widget.info.phone2),
+          const SizedBox(height: 8),
           if (result.trackingToken != null) ...[
             FilledButton.icon(
               onPressed: () => Navigator.of(context).pushReplacement(

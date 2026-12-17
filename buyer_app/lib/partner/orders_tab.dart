@@ -35,7 +35,15 @@ class PartnerOrdersTab extends StatefulWidget {
 }
 
 class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepAliveClientMixin {
-  List<PartnerOrder> _orders = [];
+  /// Commandes récentes (« Toutes »), par pages de [PartnerRepository.ordersPageSize]
+  List<PartnerOrder> _recent = [];
+
+  /// Toutes les commandes à traiter, quel que soit leur âge (« À traiter », pastille)
+  List<PartnerOrder> _todo = [];
+
+  /// Une page de commandes plus anciennes reste à lire
+  bool _hasMore = false;
+  bool _loadingMore = false;
   bool _loading = true;
   String? _error;
   _OrderFilter _filter = _OrderFilter.todo;
@@ -69,13 +77,20 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
       });
     }
     try {
-      final orders = await widget.repository.boutiqueOrders(widget.business.id);
+      // Pages déjà ouvertes avec « Voir plus » relues en entier
+      final pages = (_recent.length / PartnerRepository.ordersPageSize).ceil().clamp(1, 20);
+      final results = await Future.wait([
+        widget.repository.boutiqueOrders(widget.business.id, limit: pages * PartnerRepository.ordersPageSize),
+        widget.repository.openBoutiqueOrders(widget.business.id),
+      ]);
       if (!mounted) return;
       setState(() {
-        _orders = orders;
+        _recent = results[0];
+        _todo = results[1];
+        _hasMore = _recent.length == pages * PartnerRepository.ordersPageSize;
         _error = null;
       });
-      widget.onTodoCount(orders.where((o) => o.needsAction).length);
+      widget.onTodoCount(_todo.length);
       // Alertes « Nouvelle commande » déjà traitées : retirées de la barre de notifications
       unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } catch (_) {
@@ -88,6 +103,33 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// « Voir plus » : page de commandes plus anciennes
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.repository.boutiqueOrders(widget.business.id, offset: _recent.length);
+      if (!mounted) return;
+      setState(() {
+        final known = {for (final o in _recent) o.id};
+        _recent = [..._recent, ...page.where((o) => !known.contains(o.id))];
+        _hasMore = page.length == PartnerRepository.ordersPageSize;
+      });
+    } catch (_) {
+      if (mounted) showPartnerToast(context, 'Chargement impossible. Vérifiez votre connexion.');
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  /// « Toutes » : les commandes récentes, plus les commandes à traiter plus
+  /// anciennes (jamais absentes de « Toutes » alors qu'elles sont « À traiter »)
+  List<PartnerOrder> get _all {
+    final known = {for (final o in _recent) o.id};
+    return [..._recent, ..._todo.where((o) => !known.contains(o.id))]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
   Future<void> _open(PartnerOrder order) async {
@@ -119,8 +161,10 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
       );
     }
 
-    final todo = _orders.where((o) => o.needsAction).toList();
-    final visible = _filter == _OrderFilter.todo ? todo : _orders;
+    final todo = _todo;
+    final all = _all;
+    final visible = _filter == _OrderFilter.todo ? todo : all;
+    final showMore = _filter == _OrderFilter.all && _hasMore;
     return RefreshIndicator(
       onRefresh: () => _load(silent: true),
       child: CustomScrollView(
@@ -133,7 +177,8 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
                 showSelectedIcon: false,
                 segments: [
                   ButtonSegment(value: _OrderFilter.todo, label: Text('À traiter (${todo.length})')),
-                  ButtonSegment(value: _OrderFilter.all, label: Text('Toutes (${_orders.length})')),
+                  // Pas de nombre : seules les commandes récentes sont lues
+                  const ButtonSegment(value: _OrderFilter.all, label: Text('Toutes')),
                 ],
                 selected: {_filter},
                 onSelectionChanged: (s) => setState(() => _filter = s.first),
@@ -145,7 +190,7 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
               hasScrollBody: false,
               child: PartnerEmptyState(
                 icon: Icons.receipt_long_outlined,
-                message: _orders.isEmpty
+                message: all.isEmpty
                     ? 'Aucune commande en ligne pour l’instant.\n'
                         'Les commandes passées sur votre boutique (site et app ELM Boutique) arrivent ici.'
                     : 'Tout est traité : aucune commande à encaisser ou à remettre.',
@@ -161,6 +206,18 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
                   order: visible[index],
                   currency: widget.business.currency,
                   onTap: () => _open(visible[index]),
+                ),
+              ),
+            ),
+          if (showMore && visible.isNotEmpty)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                child: OutlinedButton(
+                  onPressed: _loadingMore ? null : _loadMore,
+                  child: _loadingMore
+                      ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.5))
+                      : const Text('Voir les commandes plus anciennes'),
                 ),
               ),
             ),
@@ -339,18 +396,30 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
   Future<void> _run(Future<Object?> Function() action, String success) async {
     setState(() => _busy = true);
     try {
-      final result = await action();
-      final fresh = await widget.repository.boutiqueOrder(_order.id);
-      if (!mounted) return;
-      final livreurBefore = _order.livreurId;
-      setState(() {
-        if (fresh != null) _order = fresh;
-      });
-      // Livreur attribué ou changé : a-t-il l'appli ?
-      if (_order.livreurId != livreurBefore) unawaited(_loadLivreurStatus());
-      if (result != false) showPartnerToast(context, success);
-    } catch (e) {
-      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+      final Object? result;
+      try {
+        result = await action();
+      } catch (e) {
+        if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+        return;
+      }
+      // L'action est FAITE. Une relecture impossible (réseau) n'est pas un échec :
+      // annoncer une erreur ferait encaisser ou remettre une seconde fois.
+      if (mounted && result != false) showPartnerToast(context, success);
+      try {
+        final fresh = await widget.repository.boutiqueOrder(_order.id);
+        if (!mounted) return;
+        final livreurBefore = _order.livreurId;
+        setState(() {
+          if (fresh != null) _order = fresh;
+        });
+        // Livreur attribué ou changé : a-t-il l'appli ?
+        if (_order.livreurId != livreurBefore) unawaited(_loadLivreurStatus());
+      } catch (_) {
+        if (mounted && result != false) {
+          showPartnerToast(context, '$success. Affichage pas à jour : revenez à la liste des commandes.');
+        }
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

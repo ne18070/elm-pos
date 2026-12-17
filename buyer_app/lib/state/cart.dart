@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/local_store.dart' show SavedCartLine;
 import '../models/boutique.dart';
 
 class CartLine {
@@ -139,6 +140,35 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ce qui est gardé sur le téléphone : articles et quantités, pas les prix
+  List<SavedCartLine> toSaved() => [
+        for (final line in _lines.values)
+          SavedCartLine(itemId: line.productId, variantId: line.variantId, quantity: line.quantity, name: line.name),
+      ];
+
+  /// Panier gardé remis en place avec le catalogue actuel (prix et stock du moment).
+  /// Renvoie les lignes qui n'ont pas pu être remises en entier : article retiré
+  /// de la vente, option disparue ou stock devenu insuffisant.
+  List<SavedCartLine> restore(List<SavedCartLine> saved, List<BoutiqueProduct> products) {
+    final missing = <SavedCartLine>[];
+    for (final line in saved) {
+      final product = products.where((p) => p.id == line.itemId).firstOrNull;
+      final variant = line.variantId == null
+          ? null
+          : product?.variants.where((v) => v.id == line.variantId).firstOrNull;
+      if (product == null || (line.variantId != null && variant == null) || (variant == null && product.hasVariants)) {
+        missing.add(line);
+        continue;
+      }
+      var placed = 0;
+      while (placed < line.quantity && add(product, variant)) {
+        placed++;
+      }
+      if (placed < line.quantity) missing.add(line);
+    }
+    return missing;
+  }
+
   /// Format attendu par la RPC create_boutique_order.
   List<Map<String, Object?>> toOrderItems() => _lines.values
       .map(
@@ -151,4 +181,22 @@ class Cart extends ChangeNotifier {
         },
       )
       .toList();
+}
+
+/// Message quand un panier gardé n'a pas pu être remis en entier ; null si tout y est.
+/// [request] : demande de prestations plutôt que panier de produits.
+String? cartRestoreMessage(List<SavedCartLine> missing, {bool request = false}) {
+  if (missing.isEmpty) return null;
+  final found = request ? 'Votre demande a été retrouvée' : 'Votre panier a été retrouvé';
+  final names = [
+    for (final line in missing)
+      if (line.name.trim().isNotEmpty) line.name.trim(),
+  ];
+  if (names.isEmpty) {
+    return request
+        ? '$found, mais certaines prestations ne sont plus proposées.'
+        : '$found, mais certains articles ne sont plus disponibles.';
+  }
+  return '$found · ${request ? 'plus proposé' : 'plus disponible'} : '
+      '${names.take(2).join(', ')}${names.length > 2 ? '…' : ''}';
 }

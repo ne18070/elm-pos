@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../data/local_store.dart' show SavedCartLine;
 import '../models/service.dart';
 
 class ServiceCartLine {
@@ -19,6 +20,9 @@ class ServiceCart extends ChangeNotifier {
   bool get isEmpty => _lines.isEmpty;
   int get count => _lines.values.fold(0, (sum, line) => sum + line.quantity);
   double get total => _lines.values.fold(0.0, (sum, line) => sum + line.total);
+
+  /// Une prestation au moins est « sur devis » : le total n'est pas complet
+  bool get hasQuoteItems => _lines.values.any((line) => line.item.onQuote);
 
   int quantityOf(ServiceItem item) => _lines[item.id]?.quantity ?? 0;
 
@@ -45,6 +49,42 @@ class ServiceCart extends ChangeNotifier {
 
   void clear() {
     _lines.clear();
+    notifyListeners();
+  }
+
+  /// Ce qui est gardé sur le téléphone : prestations et quantités, pas les prix
+  List<SavedCartLine> toSaved() => [
+        for (final line in _lines.values) SavedCartLine(itemId: line.item.id, quantity: line.quantity, name: line.item.name),
+      ];
+
+  /// Demande gardée remise en place avec le catalogue actuel ; renvoie les
+  /// prestations qui ne sont plus proposées
+  List<SavedCartLine> restore(List<SavedCartLine> saved, List<ServiceItem> catalog) {
+    final missing = <SavedCartLine>[];
+    for (final line in saved) {
+      final item = catalog.where((i) => i.id == line.itemId).firstOrNull;
+      if (item == null) {
+        missing.add(line);
+        continue;
+      }
+      final existing = _lines[item.id];
+      if (existing == null) {
+        _lines[item.id] = ServiceCartLine(item: item, quantity: line.quantity);
+      } else {
+        existing.quantity += line.quantity;
+      }
+    }
+    notifyListeners();
+    return missing;
+  }
+
+  /// Prestations relues dans le catalogue (prix, nom), quantités gardées. Une
+  /// prestation retirée reste : le serveur la refuse, le client la retire.
+  void refresh(List<ServiceItem> catalog) {
+    for (final line in lines) {
+      final item = catalog.where((i) => i.id == line.item.id).firstOrNull;
+      if (item != null) _lines[item.id] = ServiceCartLine(item: item, quantity: line.quantity);
+    }
     notifyListeners();
   }
 

@@ -365,9 +365,13 @@ class PartnerRepository {
       'claim:livreurs!orders_livreur_claim_id_fkey(name), '
       'items:order_items(name, quantity, price, total)';
 
+  /// Taille d'une page de commandes (« Voir plus » dans « Toutes »)
+  static const ordersPageSize = 100;
+
   /// Commandes passées sur la boutique en ligne, les plus récentes d'abord —
   /// même filtre que l'onglet « En ligne » de /orders (source = boutique).
-  Future<List<PartnerOrder>> boutiqueOrders(String businessId, {int limit = 100}) async {
+  /// [offset] : page suivante (« Voir plus »).
+  Future<List<PartnerOrder>> boutiqueOrders(String businessId, {int limit = ordersPageSize, int offset = 0}) async {
     await _ensureActive(businessId, read: true);
     final rows = await _readOrders((columns) => _db
         .from('orders')
@@ -375,8 +379,53 @@ class PartnerRepository {
         .eq('business_id', businessId)
         .eq('source', 'boutique')
         .order('created_at', ascending: false)
-        .limit(limit));
+        .order('id')
+        .range(offset, offset + limit - 1));
     return rows.map(PartnerOrder.fromJson).toList();
+  }
+
+  /// Filtre SQL de [PartnerOrder.needsAction] : pas annulée, et pas encore payée
+  /// OU pas encore remise au client. À changer avec needsAction.
+  static const _openOrderFilter = 'status.eq.pending,delivery_status.is.null,delivery_status.neq.delivered';
+
+  /// TOUTES les commandes encore à traiter (à encaisser ou à remettre), quel que
+  /// soit leur âge : une commande ancienne restée en suspens ne sort jamais de
+  /// « À traiter ». Lu par pages (PostgREST coupe chaque réponse à 1 000 lignes
+  /// sans erreur).
+  Future<List<PartnerOrder>> openBoutiqueOrders(String businessId) async {
+    await _ensureActive(businessId, read: true);
+    const page = 500;
+    final orders = <PartnerOrder>[];
+    while (true) {
+      final offset = orders.length;
+      final rows = await _readOrders((columns) => _db
+          .from('orders')
+          .select(columns)
+          .eq('business_id', businessId)
+          .eq('source', 'boutique')
+          .inFilter('status', const ['pending', 'paid'])
+          .or(_openOrderFilter)
+          .order('created_at', ascending: false)
+          .order('id')
+          .range(offset, offset + page - 1));
+      orders.addAll(rows.map(PartnerOrder.fromJson));
+      if (rows.length < page) break;
+    }
+    return orders;
+  }
+
+  /// Nombre de commandes à traiter (pastille), sans lire les commandes
+  Future<int> openBoutiqueOrderCount(String businessId) async {
+    await _ensureActive(businessId, read: true);
+    final res = await _db
+        .from('orders')
+        .select('id')
+        .eq('business_id', businessId)
+        .eq('source', 'boutique')
+        .inFilter('status', const ['pending', 'paid'])
+        .or(_openOrderFilter)
+        .count(CountOption.exact);
+    return res.count;
   }
 
   Future<PartnerOrder?> boutiqueOrder(String orderId) async {

@@ -198,6 +198,18 @@ class BoutiqueProduct {
   }
 
   double priceFor([BoutiqueVariant? variant]) => price + (variant?.priceModifier ?? 0);
+
+  /// Prix affiché d'un produit à options : celui de l'option la moins chère encore
+  /// disponible (toutes si aucune ne l'est). Sans option : le prix du produit.
+  double get fromPrice {
+    if (!hasVariants) return price;
+    final inStock = variants.where((v) => !variantOutOfStock(v));
+    final choices = inStock.isEmpty ? variants : inStock;
+    return choices.map(priceFor).reduce((a, b) => a < b ? a : b);
+  }
+
+  /// Les options n'ont pas toutes le même prix : afficher « À partir de »
+  bool get priceVaries => hasVariants && variants.map(priceFor).toSet().length > 1;
 }
 
 enum DeliveryType {

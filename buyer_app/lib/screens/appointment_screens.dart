@@ -11,6 +11,7 @@ import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
 import '../partner/partner_session.dart';
+import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../widgets/common.dart';
 import '../utils/format.dart';
@@ -45,7 +46,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
   final _note = TextEditingController();
   late String? _serviceId = widget.initialService?.id;
   late DateTime _date = _firstDay;
-  AppointmentSlot _slot = AppointmentSlot.morning;
+  late AppointmentSlot _slot = _firstOpenSlot(_date);
   TimeOfDay _time = const TimeOfDay(hour: 10, minute: 0);
   bool _sending = false;
   String? _error;
@@ -55,8 +56,30 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
     return DateTime(now.year, now.month, now.day);
   }
 
-  /// Après 18 h, aujourd'hui n'a plus de sens : on propose demain
-  static DateTime get _firstDay => DateTime.now().hour >= 18 ? _today.add(const Duration(days: 1)) : _today;
+  /// Aujourd'hui tant qu'un créneau y reste ouvert (jusqu'à 19 h), sinon demain
+  static DateTime get _firstDay => firstAppointmentDay(DateTime.now());
+
+  /// Créneaux de journée, sans « Heure précise »
+  static final _daySlots = AppointmentSlot.values.where((s) => s != AppointmentSlot.exact).toList();
+
+  bool _slotOpen(AppointmentSlot slot) => appointmentSlotOpen(slot, _date, DateTime.now());
+
+  static AppointmentSlot _firstOpenSlot(DateTime day) =>
+      _daySlots.firstWhere((s) => appointmentSlotOpen(s, day, DateTime.now()), orElse: () => _daySlots.first);
+
+  /// Le moment choisi est-il encore possible ? (le formulaire a pu rester ouvert)
+  bool get _choiceOpen => _slot == AppointmentSlot.exact
+      ? appointmentTimeOpen(_date, _time.hour, _time.minute, DateTime.now())
+      : _slotOpen(_slot);
+
+  /// Nouveau jour : un créneau (ou une heure) déjà passé ce jour-là est remplacé
+  /// par le premier créneau encore ouvert
+  void _selectDay(DateTime day) {
+    setState(() {
+      _date = day;
+      if (!_choiceOpen) _slot = _firstOpenSlot(day);
+    });
+  }
 
   @override
   void initState() {
@@ -86,11 +109,29 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       lastDate: _today.add(const Duration(days: 90)),
       helpText: 'Jour souhaité',
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked != null) _selectDay(picked);
   }
 
   Future<void> _pickTime() async {
-    final picked = await showTimePicker(context: context, initialTime: _time, helpText: 'Heure souhaitée');
+    // Aujourd'hui : le cadran s'ouvre sur la première heure possible, pas sur 10 h
+    final now = DateTime.now();
+    final initial = appointmentTimeOpen(_date, _time.hour, _time.minute, now)
+        ? _time
+        : TimeOfDay.fromDateTime(earliestAppointmentTime(now));
+    final picked = await showTimePicker(context: context, initialTime: initial, helpText: 'Heure souhaitée');
+    if (picked != null && !appointmentTimeOpen(_date, picked.hour, picked.minute, DateTime.now())) {
+      if (!mounted) return;
+      final first = earliestAppointmentTime(DateTime.now());
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(
+            'Cette heure est trop proche ou déjà passée : choisissez à partir de '
+            '${TimeOfDay.fromDateTime(first).format(context)}, ou un autre jour.',
+          ),
+        ));
+      return;
+    }
     if (picked != null) {
       setState(() {
         _time = picked;
@@ -100,18 +141,32 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
   }
 
   Future<void> _submit() async {
+    // Double appui : verrouillé AVANT toute attente, sinon deux demandes partent
+    if (_sending) return;
     if (!_formKey.currentState!.validate()) return;
-    // Une boutique ne prend pas rendez-vous chez elle-même (un livreur, si)
-    if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
-      if (mounted) setState(() => _error = ownShopMessage);
+    // Formulaire resté ouvert : le moment choisi a pu passer entre-temps
+    if (!_choiceOpen) {
+      _selectDay(_date.isBefore(_firstDay) ? _firstDay : _date);
+      setState(() => _error = 'Ce moment est déjà passé. Vérifiez le jour et le créneau proposés, puis renvoyez.');
       return;
     }
     setState(() {
       _sending = true;
       _error = null;
     });
+    final Appointment appointment;
     try {
-      final appointment = await widget.repository.requestAppointment(
+      // Une boutique ne prend pas rendez-vous chez elle-même (un livreur, si)
+      if (await PartnerSession.isTeamMemberOf(widget.info.id)) {
+        if (mounted) {
+          setState(() {
+            _error = ownShopMessage;
+            _sending = false;
+          });
+        }
+        return;
+      }
+      appointment = await widget.repository.requestAppointment(
         businessId: widget.info.id,
         clientName: _name.text,
         clientPhone: withCountryCode(_phone.text),
@@ -121,7 +176,32 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
         serviceItemId: _serviceId,
         note: _note.text,
       );
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = withoutOwnShopCode(e.message);
+          _sending = false;
+        });
+      }
+      return;
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion.';
+          _sending = false;
+        });
+      }
+      return;
+    }
+
+    // La demande EXISTE désormais chez l'établissement : une erreur locale ci-dessous
+    // n'est jamais présentée comme un échec d'envoi (le client la renverrait).
+    try {
       await widget.store.saveAppointment(appointment);
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Rendez-vous non enregistré sur le téléphone');
+    }
+    try {
       final saved = await widget.store.customerDetails();
       await widget.store.saveCustomerDetails(
         CustomerDetails(
@@ -132,28 +212,24 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
           location: saved?.location,
         ),
       );
-      // Prévenu de la réponse : permission demandée ici, au moment où elle a du sens
-      unawaited(PushService.instance.subscribeAppointment(appointment.token));
-      // Numéro vérifié du compte : la boutique est liée dès cette demande
-      unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.appointment, appointment.token));
-      if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => AppointmentDetailScreen(
-            appointment: appointment,
-            repository: widget.repository,
-            store: widget.store,
-            justRequested: true,
-          ),
-        ),
-      );
-    } on PostgrestException catch (e) {
-      if (mounted) setState(() => _error = withoutOwnShopCode(e.message));
-    } catch (_) {
-      if (mounted) setState(() => _error = 'La demande n’a pas pu être envoyée. Vérifiez votre connexion.');
-    } finally {
-      if (mounted) setState(() => _sending = false);
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Coordonnées non enregistrées');
     }
+    // Prévenu de la réponse : permission demandée ici, au moment où elle a du sens
+    unawaited(PushService.instance.subscribeAppointment(appointment.token).then((_) {}, onError: (Object _) {}));
+    // Numéro vérifié du compte : la boutique est liée dès cette demande
+    unawaited(ClientAccount.instance.linkAfterRequest(LinkSource.appointment, appointment.token));
+    if (!mounted) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => AppointmentDetailScreen(
+          appointment: appointment,
+          repository: widget.repository,
+          store: widget.store,
+          justRequested: true,
+        ),
+      ),
+    );
   }
 
   @override
@@ -207,7 +283,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
                         child: ChoiceChip(
                           showCheckmark: false,
                           selected: selected,
-                          onSelected: (_) => setState(() => _date = day),
+                          onSelected: (_) => _selectDay(day),
                           label: SizedBox(
                             width: 40,
                             child: Column(
@@ -243,11 +319,12 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final slot in AppointmentSlot.values.where((s) => s != AppointmentSlot.exact))
+                for (final slot in _daySlots)
                   ChoiceChip(
                     selected: _slot == slot,
-                    onSelected: (_) => setState(() => _slot = slot),
-                    label: Text('${slot.label} · ${slot.hint}'),
+                    // Aujourd'hui, un créneau (presque) terminé ne se choisit plus
+                    onSelected: _slotOpen(slot) ? (_) => setState(() => _slot = slot) : null,
+                    label: Text('${slot.label} · ${slot.hint}${_slotOpen(slot) ? '' : ' (passé)'}'),
                   ),
                 ChoiceChip(
                   selected: _slot == AppointmentSlot.exact,

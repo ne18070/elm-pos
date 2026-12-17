@@ -1,5 +1,7 @@
 // Catalogue de prestations — miroir de services/supabase/services-public.ts (page /services/[id]).
 
+import '../utils/format.dart';
+
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
@@ -46,6 +48,12 @@ class ServiceItem {
   final String? categoryId;
   final ServiceCategory? category;
 
+  /// Prix à 0 : l'établissement chiffre la prestation après la demande
+  bool get onQuote => price <= 0;
+
+  /// « 15 000 F CFA » ou « Prix sur devis » (même règle que l'espace partenaire)
+  String priceLabel(String currency) => onQuote ? 'Prix sur devis' : formatCurrency(price, currency);
+
   /// « 45 min », « 1 h 30 »
   String? get durationLabel {
     final d = durationMin;
@@ -72,3 +80,14 @@ class ServiceRequestResult {
   final int? orderNumber;
   final String? trackingToken;
 }
+
+/// Total d'une demande de prestations. Les prestations sur devis n'y sont pas
+/// comptées : « Sur devis » si toutes le sont, sinon « 15 000 F CFA + devis ».
+String serviceTotalLabel(double total, String currency, {required bool hasQuote}) {
+  if (!hasQuote) return formatCurrency(total, currency);
+  return total > 0 ? '${formatCurrency(total, currency)} + devis' : 'Sur devis';
+}
+
+/// Montant d'une ligne de demande : « Sur devis » pour une prestation à 0
+String serviceLineLabel(ServiceItem item, double lineTotal, String currency) =>
+    item.onQuote ? 'Sur devis' : formatCurrency(lineTotal, currency);
