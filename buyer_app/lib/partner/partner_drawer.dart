@@ -276,35 +276,19 @@ class PartnerDrawer extends StatelessWidget {
                       onTap: _closeThen(context, onOpenLivreursCash!),
                     ),
 
-                  // ── Compte ──
-                  const DrawerGroupTitle('Compte'),
-                  if (businessCount > 1)
-                    DrawerItem(
-                      icon: Icons.swap_horiz_rounded,
-                      label: 'Changer de boutique',
-                      onTap: _closeThen(context, onSwitchBusiness),
-                    ),
-                  if (b != null && access.canManageSubscription)
+                  // ── Compte ── (changer de boutique : l'en-tête ci-dessus ; « Ma boutique » :
+                  // l'onglet de la barre du bas — pas de doublon ici, le menu reste court)
+                  if (b != null && access.canManageSubscription) ...[
+                    const DrawerGroupTitle('Compte'),
                     _SubscriptionItem(
                       subscription: subscription,
                       onTap: canRenewInApp && onRenew != null ? _closeThen(context, onRenew!) : null,
                     ),
-                  DrawerItem(
-                    icon: Icons.person_remove_outlined,
-                    label: 'Supprimer mon compte',
-                    color: scheme.error,
-                    onTap: _closeThen(context, onDeleteAccount),
-                  ),
+                  ],
 
                   // ── Paramètres ──
                   const DrawerGroupTitle('Paramètres'),
                   if (b != null) ...[
-                    DrawerItem(
-                      icon: Icons.storefront_outlined,
-                      label: 'Ma boutique',
-                      subtitle: 'Logo, coordonnées, lien à partager',
-                      onTap: _closeThen(context, () => onOpenTarget(SetupTarget.shop)),
-                    ),
                     DrawerItem(
                       icon: Icons.star_outline_rounded,
                       label: 'Avis clients',
@@ -342,6 +326,15 @@ class PartnerDrawer extends StatelessWidget {
                     icon: Icons.privacy_tip_outlined,
                     label: 'Confidentialité',
                     onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
+                  ),
+                  // Action définitive : en fin de liste, à l'écart des actions courantes
+                  // (toujours accessible, exigence des stores)
+                  const Divider(height: 24, indent: 16, endIndent: 16),
+                  DrawerItem(
+                    icon: Icons.person_remove_outlined,
+                    label: 'Supprimer mon compte',
+                    color: scheme.error,
+                    onTap: _closeThen(context, onDeleteAccount),
                   ),
                 ],
               ),

@@ -9,7 +9,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
 import { cn } from '@/lib/utils';
 import { 
-  getLeaveRequests, updateLeaveRequestStatus, getLeaveTypes, 
+  getLeaveRequests, updateLeaveRequestStatus, LeaveRequestChangedError, getLeaveTypes, 
   getPressureDays, createLeaveRequest, upsertLeaveType, deletePressureDay, addPressureDay,
   type LeaveRequest, type LeaveType, 
   type PressureDay, type LeaveStatus 
@@ -75,6 +75,8 @@ export function LeaveManagementContent({ staffList, askConfirm }: { staffList: S
       loadData();
     } catch (e) {
       notifError(toUserError(e));
+      // Traitée ailleurs entre-temps : la liste montre le vrai statut
+      if (e instanceof LeaveRequestChangedError) loadData();
     }
   }
 

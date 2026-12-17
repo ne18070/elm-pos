@@ -270,6 +270,24 @@ export async function updateBusiness(
   }
 }
 
+/**
+ * Enregistre seulement les options [patch] de brand_config, fusionnées dans la base
+ * (merge_brand_config, migration 249) : une option changée ailleurs entre-temps n'est
+ * pas écrasée par la copie du navigateur. Ne jamais envoyer brand_config entier par
+ * updateBusiness. Renvoie le brand_config complet, à jour.
+ */
+export async function mergeBrandConfig(
+  businessId: string,
+  patch: Record<string, unknown>,
+): Promise<Record<string, any>> {
+  const { data, error } = await supabase.rpc('merge_brand_config' as never, {
+    p_business_id: businessId,
+    p_patch:       patch,
+  } as never);
+  if (error) throw new Error((error as { message?: string }).message ?? 'Enregistrement impossible');
+  return (data ?? {}) as Record<string, any>;
+}
+
 /** Visibilité dans l'annuaire de l'app ELM Boutique (true par défaut, migration 156) */
 export async function getDirectoryListed(businessId: string): Promise<boolean> {
   const { data, error } = await supabase

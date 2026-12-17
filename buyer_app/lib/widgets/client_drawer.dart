@@ -17,6 +17,7 @@ class ClientDrawer extends StatefulWidget {
   const ClientDrawer({
     super.key,
     required this.onOpenTracking,
+    required this.onOpenLink,
     required this.onOpenAccount,
     required this.onOpenPartner,
     required this.onNotifications,
@@ -27,6 +28,9 @@ class ClientDrawer extends StatefulWidget {
   });
 
   final VoidCallback onOpenTracking;
+
+  /// Coller un lien de boutique reçu (WhatsApp, SMS) — rare, donc ici et pas dans l'accueil
+  final VoidCallback onOpenLink;
   final VoidCallback onOpenAccount;
   final VoidCallback onOpenPartner;
   final VoidCallback onNotifications;
@@ -117,6 +121,12 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         label: 'Mon espace',
                         subtitle: 'Commandes, services, fidélité',
                         onTap: _closeThen(widget.onOpenTracking),
+                      ),
+                      DrawerItem(
+                        icon: Icons.link_rounded,
+                        label: 'Ouvrir un lien de boutique',
+                        subtitle: 'Reçu par WhatsApp ou SMS',
+                        onTap: _closeThen(widget.onOpenLink),
                       ),
                       DrawerItem(
                         icon: Icons.account_circle_outlined,

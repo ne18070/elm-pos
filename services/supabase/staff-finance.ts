@@ -68,22 +68,44 @@ export async function createFinancialRequest(input: {
   return data as unknown as StaffFinancialRequest;
 }
 
+/** La demande n'a plus le statut affiché (traitée sur un autre poste) : rien n'est enregistré. */
+export class FinancialRequestChangedError extends Error {}
+
+/**
+ * Change le statut d'une demande SEULEMENT si elle a encore le statut [seenStatus]
+ * montré à l'écran : un autre admin qui l'a refusée, approuvée ou décaissée
+ * entre-temps n'est pas écrasé. Approbation (date, auteur) : posée en passant à
+ * « approuvée », effacée en revenant à « en attente » / « rejetée », gardée sinon
+ * (« décaissée », « remboursée » suivent une approbation).
+ */
 export async function updateFinancialRequestStatus(
   id: string,
   status: FinancialRequestStatus,
+  seenStatus: FinancialRequestStatus,
   adminId?: string,
   adminNotes?: string | null,
 ): Promise<void> {
-  const { error } = await supabase
+  const patch: Record<string, unknown> = { status };
+  if (adminNotes !== undefined) patch.admin_notes = adminNotes;
+  if (status === 'approuvee') {
+    patch.approved_at = new Date().toISOString();
+    patch.approved_by = adminId ?? null;
+  } else if (status === 'en_attente' || status === 'rejetee') {
+    patch.approved_at = null;
+    patch.approved_by = null;
+  }
+  const { data, error } = await supabase
     .from('staff_financial_requests')
-    .update({
-      status,
-      admin_notes: adminNotes ?? null,
-      approved_at: status === 'approuvee' ? new Date().toISOString() : null,
-      approved_by: status === 'approuvee' ? (adminId ?? null) : null,
-    } as unknown as TablesUpdate<'staff_financial_requests'>)
-    .eq('id', id);
+    .update(patch as unknown as TablesUpdate<'staff_financial_requests'>)
+    .eq('id', id)
+    .eq('status', seenStatus)
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!data || data.length === 0) {
+    throw new FinancialRequestChangedError(
+      'Cette demande vient d’être traitée par quelqu’un d’autre (ou n’existe plus). La liste a été rechargée.',
+    );
+  }
 }
 
 export async function deleteFinancialRequest(id: string): Promise<void> {

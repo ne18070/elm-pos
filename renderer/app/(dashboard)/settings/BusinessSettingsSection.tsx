@@ -4,7 +4,7 @@ import type { EcheanceRule } from '@/lib/invoice-templates';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import {
-  updateBusiness, uploadBusinessLogo, deleteBusinessLogo,
+  updateBusiness, mergeBrandConfig, uploadBusinessLogo, deleteBusinessLogo,
   getBusinessDescription, setBusinessDescription, getDeliveryFees, setDeliveryFees, BUSINESS_DESCRIPTION_MAX,
   getDeliveryZones, setDeliveryZones,
 } from '@services/supabase/business';
@@ -233,17 +233,16 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
 
     setSaving(true);
     try {
-      const brand_config = {
-        ...(business.brand_config ?? {}),
-        echeance_enabled: echeanceEnabled,
-        echeance_rules:   echeanceEnabled ? echeanceRules : null,
-      };
-
       await updateBusiness(business.id, {
         ...form,
         public_slug: slug,
         tax_rate: tax,
-        brand_config,
+      });
+      // Seules les options de cette page : les autres clés de brand_config (réglées
+      // ailleurs, peut-être sur un autre poste) restent telles quelles dans la base
+      const brand_config = await mergeBrandConfig(business.id, {
+        echeance_enabled: echeanceEnabled,
+        echeance_rules:   echeanceEnabled ? echeanceRules : null,
       });
 
       if (description !== undefined && description.trim() !== (savedDescription ?? '').trim()) {

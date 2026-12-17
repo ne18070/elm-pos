@@ -772,6 +772,8 @@ export async function updateServiceOrder(
     assignedTo?:  string | null; assignedName?: string | null;
     notes?: string;
     items?: Array<{ service_id?: string | null; name: string; price: number; quantity: number }>;
+    /** Total montré à l'écran : les lignes ne remplacent pas celles changées ailleurs entre-temps */
+    seenTotal?: number;
   },
   actor?: ServiceOrderActor
 ): Promise<void> {
@@ -807,32 +809,33 @@ export async function updateServiceOrder(
   if (input.assignedName !== undefined) updates.assigned_name = input.assignedName       ?? null;
   if (input.notes       !== undefined) updates.notes        = input.notes?.trim()        || null;
 
+  // Lignes + total en une transaction (migration 248) : jamais un travail sans ses
+  // lignes, jamais un montant payé inventé. Payé / annulé : le montant ne change plus ;
+  // total sous les acomptes reçus ou travail modifié ailleurs : refusé.
   if (input.items !== undefined) {
-    const total = input.items.reduce((s, i) => s + i.price * i.quantity, 0);
-    updates.total = total;
-    if (before?.status === 'paye') updates.paid_amount = total;
-    await supabase.from('service_order_items').delete().eq('order_id', id);
-    if (input.items.length > 0) {
-      await supabase.from('service_order_items').insert(
-        input.items.map(i => ({
-          order_id:   id,
-          service_id: i.service_id ?? null,
-          name:       i.name,
-          price:      i.price,
-          quantity:   i.quantity,
-          total:      i.price * i.quantity,
-        }))
-      );
+    const { error: itemsError } = await supabase.rpc('update_service_order_items' as never, {
+      p_order_id:   id,
+      p_items:      input.items.map(i => ({
+        service_id: i.service_id ?? null,
+        name:       i.name,
+        price:      i.price,
+        quantity:   i.quantity,
+      })),
+      p_seen_total: input.seenTotal ?? null,
+    } as never);
+    if (itemsError) {
+      const { message, hint } = itemsError as { message?: string; hint?: string };
+      if (hint === 'service_order_changed') throw new ServiceOrderChangedError(message ?? 'Travail modifié entre-temps');
+      throw new Error(message ?? 'Modification impossible');
     }
   }
 
-  if (Object.keys(updates).length > 0) {
-    const { data: order, error } = await supabase
-      .from('service_orders')
-      .update(updates)
-      .eq('id', id)
-      .select('id, business_id, order_number, status, total, paid_amount, subject_ref, subject_type, subject_info, client_name, client_phone, notes')
-      .single();
+  if (Object.keys(updates).length > 0 || input.items !== undefined) {
+    const columns = 'id, business_id, order_number, status, total, paid_amount, subject_ref, subject_type, subject_info, client_name, client_phone, notes';
+    // Seules les lignes ont changé (déjà enregistrées) : relecture pour le journal
+    const { data: order, error } = Object.keys(updates).length > 0
+      ? await supabase.from('service_orders').update(updates).eq('id', id).select(columns).single()
+      : await supabase.from('service_orders').select(columns).eq('id', id).single();
     if (error) throw new Error(error.message);
 
     if (order) {

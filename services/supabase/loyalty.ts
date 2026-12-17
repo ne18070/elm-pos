@@ -99,38 +99,9 @@ export async function earnPoints(
 }
 
 // ── Redeem ────────────────────────────────────────────────────────────────────
-
-export async function redeemPoints(
-  businessId:      string,
-  clientName:      string,
-  clientPhone:     string | null,
-  points:          number,
-  config:          LoyaltyConfig,
-  serviceOrderId?: string,
-  orderId?:        string,
-): Promise<{ pointsUsed: number; cashValue: number }> {
-  const balance = await getClientBalance(businessId, clientName);
-  const toUse   = Math.min(points, balance);
-
-  if (toUse < config.min_redeem) {
-    throw new Error(`Minimum ${config.min_redeem} pts requis (solde : ${balance} pts)`);
-  }
-
-  const cashValue = toUse * config.point_value;
-
-  const { error } = await supabase.from('loyalty_transactions').insert({
-    business_id:      businessId,
-    client_name:      clientName.trim(),
-    client_phone:     clientPhone ?? null,
-    type:             'redeem',
-    points:           -toUse,
-    service_order_id: serviceOrderId ?? null,
-    order_id:         orderId ?? null,
-    note:             `Remise ${cashValue.toLocaleString('fr-FR')} CFA`,
-  });
-  if (error) throw new Error(error.message);
-  return { pointsUsed: toUse, cashValue };
-}
+// Pas de rachat isolé : des points retirés sans vente ne donnent aucune remise et
+// ne reviennent jamais. Les points s'utilisent au paiement, dans la même
+// transaction : pay_service_order_with_points (travaux), create_order (caisse).
 
 // ── Balance ───────────────────────────────────────────────────────────────────
 

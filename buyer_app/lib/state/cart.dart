@@ -114,6 +114,17 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ligne retirée remise à sa place (« Annuler » après le dernier « − »). Sans effet
+  /// si l'article est revenu entre-temps par un autre chemin.
+  void reinsert(CartLine line, int index) {
+    if (_lines.containsKey(line.key)) return;
+    final entries = _lines.entries.toList()..insert(index.clamp(0, _lines.length), MapEntry(line.key, line));
+    _lines
+      ..clear()
+      ..addEntries(entries);
+    notifyListeners();
+  }
+
   /// Prix et stock relus dans la boutique, quantités gardées. Un article retiré de la
   /// vente reste tel quel : le serveur le refuse, le client le retire du panier.
   void refresh(List<BoutiqueProduct> products) {

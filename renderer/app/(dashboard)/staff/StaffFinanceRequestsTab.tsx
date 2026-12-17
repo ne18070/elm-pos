@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
 import {
-  getFinancialRequests, updateFinancialRequestStatus, deleteFinancialRequest,
+  getFinancialRequests, updateFinancialRequestStatus, deleteFinancialRequest, FinancialRequestChangedError,
   FINANCIAL_REQUEST_KIND_LABELS, FINANCIAL_REQUEST_STATUS_LABELS,
   type StaffFinancialRequest, type FinancialRequestKind, type FinancialRequestStatus,
 } from '@services/supabase/staff-finance';
@@ -40,8 +40,13 @@ export function StaffFinanceRequestsTab({
   useEffect(() => { load(); }, [load]);
 
   async function handleStatusChange(req: StaffFinancialRequest, status: FinancialRequestStatus) {
-    try { await updateFinancialRequestStatus(req.id, status, user?.id); load(); }
-    catch (e) { notifError(String(e)); }
+    if (status === req.status) return;
+    try { await updateFinancialRequestStatus(req.id, status, req.status, user?.id); load(); }
+    catch (e) {
+      notifError(e instanceof Error ? e.message : String(e));
+      // Traitée ailleurs entre-temps : la liste montre le vrai statut
+      if (e instanceof FinancialRequestChangedError) load();
+    }
   }
 
   function handleDelete(req: StaffFinancialRequest) {

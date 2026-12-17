@@ -91,7 +91,21 @@ export async function createLeaveRequest(request: Omit<LeaveRequest, 'id' | 'cre
   return data as unknown as LeaveRequest;
 }
 
-export async function updateLeaveRequestStatus(id: string, status: LeaveStatus, notes?: string, adminId?: string): Promise<void> {
+/** La demande de congé n'a plus le statut affiché (traitée ailleurs) : rien n'est enregistré. */
+export class LeaveRequestChangedError extends Error {}
+
+/**
+ * Seulement si la demande a encore le statut [seenStatus] montré à l'écran (par
+ * défaut « en attente ») : un autre admin qui l'a approuvée ou refusée entre-temps
+ * n'est pas contredit sans le savoir.
+ */
+export async function updateLeaveRequestStatus(
+  id: string,
+  status: LeaveStatus,
+  notes?: string,
+  adminId?: string,
+  seenStatus: LeaveStatus = 'pending',
+): Promise<void> {
   const updates: any = { status, updated_at: new Date().toISOString() };
   if (notes) updates.admin_notes = notes;
   if (status === 'approved' && adminId) {
@@ -99,11 +113,18 @@ export async function updateLeaveRequestStatus(id: string, status: LeaveStatus, 
     updates.approved_by = adminId;
   }
   
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('leave_requests')
     .update(updates)
-    .eq('id', id);
+    .eq('id', id)
+    .eq('status', seenStatus)
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!data || data.length === 0) {
+    throw new LeaveRequestChangedError(
+      'Cette demande vient d’être traitée par quelqu’un d’autre (ou n’existe plus). La liste a été rechargée.',
+    );
+  }
 }
 
 // ─── Pressure Days ───────────────────────────────────────────────────────────

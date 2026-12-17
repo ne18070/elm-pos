@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Search, RefreshCw, Package2, Wrench, User, History,
   ChevronUp, ChevronDown, ChevronsUpDown, ChevronLeft, ChevronRight,
-  Trophy, Medal, Star, X, Gift, Check, AlertCircle,
+  Trophy, Medal, Star, X, Gift,
 } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import {
@@ -12,7 +12,7 @@ import {
   type ServiceOrder, type ServiceSubject,
 } from '@services/supabase/service-orders';
 import {
-  redeemPoints, getClientLoyaltyHistory,
+  getClientLoyaltyHistory,
   type LoyaltyTransaction, type ClientLoyalty, type LoyaltyConfig,
 } from '@services/supabase/loyalty';
 import { useServiceSubjects } from '../hooks/useServiceSubjects';
@@ -120,24 +120,22 @@ function SortTh({ label, sortKey, current, dir, onSort }: {
   );
 }
 
-// ── Loyalty redeem panel ──────────────────────────────────────────────────────
+// ── Loyalty panel ─────────────────────────────────────────────────────────────
+// Solde et historique seulement. Les points s'utilisent au PAIEMENT (travail :
+// PayModal → pay_service_order_with_points ; caisse : PaymentModal → create_order),
+// dans la même transaction que la vente. Un « Échanger » ici retirait les points
+// sans remise appliquée nulle part, ni rendus si rien n'était vendu.
 
 function LoyaltySection({
-  businessId, clientName, clientPhone, loyalty, config, onSuccess,
+  businessId, clientName, loyalty, config,
 }: {
   businessId: string;
   clientName: string;
-  clientPhone: string | null;
   loyalty: ClientLoyalty | null;
   config: LoyaltyConfig | null;
-  onSuccess: () => void;
 }) {
   const [loyaltyTx,   setLoyaltyTx]   = useState<LoyaltyTransaction[]>([]);
   const [txLoading,   setTxLoading]   = useState(false);
-  const [showRedeem,  setShowRedeem]  = useState(false);
-  const [redeemPts,   setRedeemPts]   = useState('');
-  const [redeeming,   setRedeeming]   = useState(false);
-  const [feedback,    setFeedback]    = useState<{ ok: boolean; msg: string } | null>(null);
 
   useEffect(() => {
     setTxLoading(true);
@@ -152,27 +150,6 @@ function LoyaltySection({
   const pointValue = config?.point_value ?? 5;
   const canRedeem  = balance >= minRedeem;
 
-  const maxPts   = balance;
-  const inputPts = Math.min(Math.max(0, parseInt(redeemPts) || 0), maxPts);
-  const cashVal  = inputPts * pointValue;
-
-  async function handleRedeem() {
-    if (!config || inputPts < minRedeem) return;
-    setRedeeming(true);
-    setFeedback(null);
-    try {
-      const { cashValue } = await redeemPoints(businessId, clientName, clientPhone, inputPts, config);
-      setFeedback({ ok: true, msg: `${inputPts} pts échangés → remise de ${cashValue.toLocaleString('fr-FR')} CFA` });
-      setShowRedeem(false);
-      setRedeemPts('');
-      onSuccess();
-    } catch (e: any) {
-      setFeedback({ ok: false, msg: e.message });
-    } finally {
-      setRedeeming(false);
-    }
-  }
-
   return (
     <div className="mt-4 border-t border-surface-border pt-3">
       {/* Header */}
@@ -180,14 +157,6 @@ function LoyaltySection({
         <p className="text-[10px] font-bold uppercase tracking-wider text-content-muted flex items-center gap-1.5">
           <Gift className="w-3.5 h-3.5" /> Fidélité
         </p>
-        {canRedeem && !showRedeem && (
-          <button
-            onClick={() => { setShowRedeem(true); setFeedback(null); }}
-            className="text-[10px] font-semibold px-2 py-0.5 rounded-lg bg-brand-500/10 text-content-brand hover:bg-brand-500/20 transition-colors"
-          >
-            Échanger
-          </button>
-        )}
       </div>
 
       {/* Balance pill */}
@@ -210,64 +179,16 @@ function LoyaltySection({
         </div>
         {!canRedeem && balance > 0 && (
           <p className="text-[10px] text-content-muted text-right flex-1">
-            Encore {minRedeem - balance} pts<br />pour échanger
+            Encore {minRedeem - balance} pts<br />pour les utiliser
           </p>
         )}
       </div>
 
-      {/* Feedback */}
-      {feedback && (
-        <div className={cn(
-          'flex items-start gap-2 text-xs px-3 py-2 rounded-xl mb-3',
-          feedback.ok ? 'bg-badge-success text-status-success' : 'bg-badge-error text-status-error'
-        )}>
-          {feedback.ok ? <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /> : <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />}
-          {feedback.msg}
-        </div>
-      )}
-
-      {/* Redeem form */}
-      {showRedeem && (
-        <div className="bg-surface-input border border-surface-border rounded-xl p-3 mb-3 space-y-2">
-          <p className="text-xs font-semibold text-content-primary">Nombre de points à échanger</p>
-          <div className="flex items-center gap-2">
-            <input
-              type="number"
-              min={minRedeem}
-              max={maxPts}
-              value={redeemPts}
-              onChange={e => setRedeemPts(e.target.value)}
-              placeholder={`${minRedeem} min`}
-              className="flex-1 px-3 py-1.5 rounded-lg bg-surface-card border border-surface-border text-sm text-content-primary"
-            />
-            <button
-              onClick={() => setRedeemPts(String(maxPts))}
-              className="text-[10px] px-2 py-1.5 rounded-lg bg-surface-hover text-content-secondary hover:text-content-primary border border-surface-border"
-            >
-              Max
-            </button>
-          </div>
-          {inputPts >= minRedeem && (
-            <p className="text-xs text-content-secondary">
-              {inputPts} pts → <span className="font-bold text-status-success">{cashVal.toLocaleString('fr-FR')} CFA</span> de remise
-            </p>
-          )}
-          <div className="flex gap-2 pt-1">
-            <button
-              onClick={() => { setShowRedeem(false); setRedeemPts(''); }}
-              className="flex-1 py-1.5 rounded-lg text-xs text-content-secondary hover:bg-surface-hover border border-surface-border"
-            >
-              Annuler
-            </button>
-            <button
-              onClick={handleRedeem}
-              disabled={redeeming || inputPts < minRedeem}
-              className="flex-1 py-1.5 rounded-lg text-xs font-semibold bg-brand-500 text-white hover:bg-brand-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-            >
-              {redeeming ? <RefreshCw className="w-3.5 h-3.5 animate-spin mx-auto" /> : 'Confirmer'}
-            </button>
-          </div>
-        </div>
+      {canRedeem && (
+        <p className="text-xs text-content-secondary bg-surface-hover border border-surface-border rounded-xl px-3 py-2 mb-3">
+          Utilisables au paiement : « Encaisser » sur un travail, ou à la caisse avec le nom du client.
+          La remise est appliquée et les points retirés en même temps.
+        </p>
       )}
 
       {/* Points transaction history */}
@@ -301,7 +222,7 @@ function LoyaltySection({
 
 function HistoryPanel({
   businessId, selected, history, histLoading, currency, onClose,
-  loyalty, config, onLoyaltyChange,
+  loyalty, config,
 }: {
   businessId: string;
   selected: SelectedEntry;
@@ -311,7 +232,6 @@ function HistoryPanel({
   onClose: () => void;
   loyalty: ClientLoyalty | null;
   config: LoyaltyConfig | null;
-  onLoyaltyChange: () => void;
 }) {
   return (
     <div className="w-80 shrink-0 flex flex-col min-h-0 border-l border-surface-border pl-5">
@@ -384,10 +304,8 @@ function HistoryPanel({
           <LoyaltySection
             businessId={businessId}
             clientName={selected.name}
-            clientPhone={selected.phone}
             loyalty={loyalty}
             config={config}
-            onSuccess={onLoyaltyChange}
           />
         )}
       </div>
@@ -399,7 +317,7 @@ function HistoryPanel({
 
 export function SubjectsTab({ businessId, currency }: { businessId: string; currency: string }) {
   const { subjects, summary, loading, refresh } = useServiceSubjects(businessId);
-  const { config: loyaltyConfig, balances: loyaltyBalances, refresh: refreshLoyalty } = useLoyalty(businessId);
+  const { config: loyaltyConfig, balances: loyaltyBalances } = useLoyalty(businessId);
 
   const [tab,           setTab]           = useState<'clients' | 'subjects'>('clients');
   const [search,        setSearch]        = useState('');
@@ -704,7 +622,6 @@ export function SubjectsTab({ businessId, currency }: { businessId: string; curr
           onClose={() => setSelected(null)}
           loyalty={selectedLoyalty}
           config={loyaltyConfig}
-          onLoyaltyChange={refreshLoyalty}
         />
       )}
 

@@ -310,6 +310,76 @@ class _ReportSheetState extends State<_ReportSheet> {
   }
 }
 
+/// Signaler (feuille des motifs) ou bloquer (avec confirmation) ; [onBlocked] une
+/// fois la boutique bloquée. Partagé par le menu ⋮ et l'appui long des cartes.
+Future<void> runModerationAction(
+  BuildContext context,
+  ReportOutcome action, {
+  required BoutiqueRepository repository,
+  required LocalStore store,
+  required ModerationSubject subject,
+  required VoidCallback onBlocked,
+}) async {
+  final blocked = action == ReportOutcome.blocked
+      ? await confirmAndBlock(context, repository: repository, store: store, subject: subject)
+      : await showReportSheet(context, repository: repository, store: store, subject: subject) ==
+          ReportOutcome.blocked;
+  if (blocked) onBlocked();
+}
+
+/// Appui long sur une carte de l'annuaire : signaler ou bloquer, sans encombrer
+/// chaque carte d'un bouton ⋮ (la fiche de la boutique garde le sien).
+Future<void> showModerationSheet(
+  BuildContext context, {
+  required BoutiqueRepository repository,
+  required LocalStore store,
+  required ModerationSubject subject,
+  required VoidCallback onBlocked,
+}) async {
+  final action = await showModalBottomSheet<ReportOutcome>(
+    context: context,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              subject.businessName,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(sheetContext).textTheme.titleMedium,
+            ),
+          ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: const Icon(Icons.flag_outlined),
+            title: const Text('Signaler'),
+            onTap: () => Navigator.of(sheetContext).pop(ReportOutcome.reported),
+          ),
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+            leading: const Icon(Icons.block),
+            title: const Text('Bloquer'),
+            onTap: () => Navigator.of(sheetContext).pop(ReportOutcome.blocked),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (action == null || !context.mounted) return;
+  await runModerationAction(
+    context,
+    action,
+    repository: repository,
+    store: store,
+    subject: subject,
+    onBlocked: onBlocked,
+  );
+}
+
 /// Menu ⋮ des fiches boutique / services : signaler ou bloquer.
 class ModerationMenuButton extends StatelessWidget {
   const ModerationMenuButton({
@@ -318,15 +388,11 @@ class ModerationMenuButton extends StatelessWidget {
     required this.store,
     required this.subject,
     required this.onBlocked,
-    this.iconColor,
   });
 
   final BoutiqueRepository repository;
   final LocalStore store;
   final ModerationSubject subject;
-
-  /// Couleur de l'icône ⋮ (blanc sur la photo d'une carte de l'annuaire)
-  final Color? iconColor;
 
   /// Appelé une fois la boutique bloquée (signalement avec blocage, ou blocage direct).
   final VoidCallback onBlocked;
@@ -335,15 +401,15 @@ class ModerationMenuButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return PopupMenuButton<ReportOutcome>(
       tooltip: 'Signaler ou bloquer',
-      iconColor: iconColor,
       icon: const Icon(Icons.more_vert),
-      onSelected: (action) async {
-        final blocked = action == ReportOutcome.blocked
-            ? await confirmAndBlock(context, repository: repository, store: store, subject: subject)
-            : await showReportSheet(context, repository: repository, store: store, subject: subject) ==
-                ReportOutcome.blocked;
-        if (blocked) onBlocked();
-      },
+      onSelected: (action) => runModerationAction(
+        context,
+        action,
+        repository: repository,
+        store: store,
+        subject: subject,
+        onBlocked: onBlocked,
+      ),
       itemBuilder: (_) => const [
         PopupMenuItem(
           value: ReportOutcome.reported,

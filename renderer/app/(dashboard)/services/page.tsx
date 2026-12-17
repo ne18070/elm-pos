@@ -20,7 +20,7 @@ import {
 
 import { generateServiceOrderReceipt, printHtml } from '@/lib/invoice-templates';
 import { buildPublicBusinessRef } from '@services/supabase/public-business-ref';
-import { updateBusiness } from '@services/supabase/business';
+import { mergeBrandConfig } from '@services/supabase/business';
 import { buildLoyaltyForReceipt } from '@/lib/loyalty-print';
 
 // Components
@@ -95,9 +95,15 @@ export default function ServicesPage() {
     const days = Math.max(1, Math.min(30, val || 1));
     setStaleDays(days);
     if (!business || !businessId) return;
-    const brand_config = { ...(business.brand_config ?? {}), stale_ot_days: days };
-    setBusiness({ ...business, brand_config });
-    await updateBusiness(businessId, { brand_config }).catch(() => {});
+    // Affiché tout de suite ; la base ne reçoit que cette option (migration 249)
+    setBusiness({ ...business, brand_config: { ...(business.brand_config ?? {}), stale_ot_days: days } });
+    try {
+      const brand_config = await mergeBrandConfig(businessId, { stale_ot_days: days });
+      const current = useAuthStore.getState().business;
+      if (current?.id === businessId) setBusiness({ ...current, brand_config });
+    } catch {
+      // Réglage d'affichage : la valeur reste à l'écran, réessayée au prochain changement
+    }
   }
 
   // We load catalog here because it's needed by multiple components (New OT, Order Detail)

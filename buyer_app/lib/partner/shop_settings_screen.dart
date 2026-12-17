@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../config.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import 'invite_clients_screen.dart';
@@ -634,7 +635,7 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey)) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -697,165 +698,163 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
         body: Form(
           key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-            children: [
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Nom affiché'),
-                validator: (v) => (v ?? '').trim().length < 2 ? 'Saisissez le nom de votre boutique.' : null,
-              ),
-              const SizedBox(height: 14),
-              PhoneField(
-                controller: _phone,
-                autofill: false,
-                decoration: const InputDecoration(
-                  labelText: 'Téléphone (optionnel)',
-                  hintText: 'Ex : 77 123 45 67',
-                  helperText: 'Bouton « Appeler » sur votre vitrine',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Nom affiché'),
+                  validator: (v) => (v ?? '').trim().length < 2 ? 'Saisissez le nom de votre boutique.' : null,
                 ),
-                validator: (v) {
-                  final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
-                  return digits.isNotEmpty && digits.length < 7 ? 'Numéro incomplet.' : null;
-                },
-              ),
-              if (widget.profile.phone2Supported) ...[
                 const SizedBox(height: 14),
                 PhoneField(
-                  controller: _phone2,
+                  controller: _phone,
                   autofill: false,
                   decoration: const InputDecoration(
-                    labelText: 'Second numéro (optionnel)',
-                    hintText: 'Ex : 33 812 34 56',
-                    helperText: 'Proposé aux clients avec le premier',
+                    labelText: 'Téléphone (optionnel)',
+                    hintText: 'Ex : 77 123 45 67',
+                    helperText: 'Bouton « Appeler » sur votre vitrine',
                   ),
-                  validator: (v) => validateSecondPhone(v, _phone.text),
+                  validator: (v) {
+                    final digits = (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+                    return digits.isNotEmpty && digits.length < 7 ? 'Numéro incomplet.' : null;
+                  },
                 ),
-              ],
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _address,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Adresse / quartier (optionnel)',
-                  hintText: 'Ex : Sacré-Cœur 3, Dakar',
-                  helperText: 'Vos clients vous trouvent aussi en cherchant le quartier',
-                ),
-              ),
-              if (widget.profile.locationSupported) ...[
-                const SizedBox(height: 14),
-                if (_location == null)
-                  OutlinedButton.icon(
-                    onPressed: _pickLocation,
-                    icon: const Icon(Icons.add_location_alt_outlined),
-                    label: const Text('Placer ma boutique sur la carte'),
-                  )
-                else ...[
-                  DeliveryMapPreview(point: _location!, onTap: _pickLocation),
-                  Row(
-                    children: [
-                      TextButton(onPressed: _pickLocation, child: const Text('Modifier le point')),
-                      TextButton(
-                        onPressed: () => setState(() => _location = null),
-                        style: TextButton.styleFrom(foregroundColor: scheme.error),
-                        child: const Text('Retirer'),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 4),
-                Text(
-                  'Visible par tous vos clients : ils vous trouvent dans « Près de moi » et peuvent venir avec '
-                  'l’itinéraire. Vous travaillez chez vous ? Ne l’indiquez que si cela vous convient.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-              if (_withDeliveryFee) ...[
-                if (_withDeliveryZones) ...[
+                if (widget.profile.phone2Supported) ...[
                   const SizedBox(height: 14),
-                  DeliveryZonesField(
-                    controller: _zones,
-                    currency: widget.business.currency,
-                    hasLocation: _location != null,
+                  PhoneField(
+                    controller: _phone2,
+                    autofill: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Second numéro (optionnel)',
+                      hintText: 'Ex : 33 812 34 56',
+                      helperText: 'Proposé aux clients avec le premier',
+                    ),
+                    validator: (v) => validateSecondPhone(v, _phone.text),
                   ),
                 ],
                 const SizedBox(height: 14),
-                ListenableBuilder(
-                  listenable: _zones,
-                  builder: (context, _) => TextFormField(
-                    controller: _deliveryFee,
+                TextFormField(
+                  controller: _address,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Adresse / quartier (optionnel)',
+                    hintText: 'Ex : Sacré-Cœur 3, Dakar',
+                    helperText: 'Vos clients vous trouvent aussi en cherchant le quartier',
+                  ),
+                ),
+                if (widget.profile.locationSupported) ...[
+                  const SizedBox(height: 14),
+                  if (_location == null)
+                    OutlinedButton.icon(
+                      onPressed: _pickLocation,
+                      icon: const Icon(Icons.add_location_alt_outlined),
+                      label: const Text('Placer ma boutique sur la carte'),
+                    )
+                  else ...[
+                    DeliveryMapPreview(point: _location!, onTap: _pickLocation),
+                    Row(
+                      children: [
+                        TextButton(onPressed: _pickLocation, child: const Text('Modifier le point')),
+                        TextButton(
+                          onPressed: () => setState(() => _location = null),
+                          style: TextButton.styleFrom(foregroundColor: scheme.error),
+                          child: const Text('Retirer'),
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    'Visible par tous vos clients : ils vous trouvent dans « Près de moi » et peuvent venir avec '
+                    'l’itinéraire. Vous travaillez chez vous ? Ne l’indiquez que si cela vous convient.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+                if (_withDeliveryFee) ...[
+                  if (_withDeliveryZones) ...[
+                    const SizedBox(height: 14),
+                    DeliveryZonesField(
+                      controller: _zones,
+                      currency: widget.business.currency,
+                      hasLocation: _location != null,
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  ListenableBuilder(
+                    listenable: _zones,
+                    builder: (context, _) => TextFormField(
+                      controller: _deliveryFee,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: _byDistance ? 'Plus loin, ou sans position' : 'Frais de livraison',
+                        hintText: 'Ex : 1500',
+                        suffixText: currencyLabel(widget.business.currency),
+                        helperText: _byDistance
+                            ? 'Appliqué au-delà de vos distances et aux clients qui ne donnent pas leur position. '
+                                'Obligatoire pour proposer la livraison.'
+                            : 'Ajoutés au total des commandes à livrer : le client voit le total exact. '
+                                '0 = livraison gratuite. Vide = pas de livraison, retrait en boutique seulement.',
+                        helperMaxLines: 4,
+                        errorMaxLines: 4,
+                      ),
+                      validator: (v) =>
+                          _validateAmount(v) ??
+                          _requireFeeForDelivery(v) ??
+                          (_byDistance ? _zones.validateFallback(parseAmount(v ?? ''), widget.business.currency) : null),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _freeFrom,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
-                      labelText: _byDistance ? 'Plus loin, ou sans position' : 'Frais de livraison',
-                      hintText: 'Ex : 1500',
+                      labelText: 'Livraison gratuite à partir de (optionnel)',
+                      hintText: 'Ex : 20000',
                       suffixText: currencyLabel(widget.business.currency),
-                      helperText: _byDistance
-                          ? 'Appliqué au-delà de vos distances et aux clients qui ne donnent pas leur position. '
-                              'Obligatoire pour proposer la livraison.'
-                          : 'Ajoutés au total des commandes à livrer : le client voit le total exact. '
-                              '0 = livraison gratuite. Vide = pas de livraison, retrait en boutique seulement.',
-                      helperMaxLines: 4,
-                      errorMaxLines: 4,
+                      helperText: _withDeliveryZones
+                          ? 'Montant d’articles. Seulement dans vos distances, si vous en avez réglé.'
+                          : null,
+                      helperMaxLines: 2,
                     ),
-                    validator: (v) =>
-                        _validateAmount(v) ??
-                        _requireFeeForDelivery(v) ??
-                        (_byDistance ? _zones.validateFallback(parseAmount(v ?? ''), widget.business.currency) : null),
+                    validator: (v) => _validateAmount(v, positive: true),
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _freeFrom,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  textInputAction: TextInputAction.next,
-                  decoration: InputDecoration(
-                    labelText: 'Livraison gratuite à partir de (optionnel)',
-                    hintText: 'Ex : 20000',
-                    suffixText: currencyLabel(widget.business.currency),
-                    helperText: _withDeliveryZones
-                        ? 'Montant d’articles. Seulement dans vos distances, si vous en avez réglé.'
-                        : null,
-                    helperMaxLines: 2,
+                ],
+                if (widget.profile.descriptionSupported) ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _description,
+                    minLines: 3,
+                    maxLines: 8,
+                    maxLength: ShopProfile.descriptionMaxLength,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (optionnel)',
+                      hintText: 'Ex : Pièces auto neuves et d\u2019occasion, livraison à Dakar. '
+                          'Ouvert du lundi au samedi, 9 h – 19 h.',
+                      helperText: 'Affichée en haut de votre vitrine dans l\u2019app',
+                      alignLabelWithHint: true,
+                    ),
                   ),
-                  validator: (v) => _validateAmount(v, positive: true),
-                ),
+                ],
               ],
-              if (widget.profile.descriptionSupported) ...[
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _description,
-                  minLines: 3,
-                  maxLines: 8,
-                  maxLength: ShopProfile.descriptionMaxLength,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (optionnel)',
-                    hintText: 'Ex : Pièces auto neuves et d\u2019occasion, livraison à Dakar. '
-                        'Ouvert du lundi au samedi, 9 h – 19 h.',
-                    helperText: 'Affichée en haut de votre vitrine dans l\u2019app',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: scheme.error)),
-              ],
-            ],
+            ),
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: _saving
-                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                  : const Text('Enregistrer'),
-            ),
+        // Refus au-dessus du bouton : en bas du formulaire, on ne le voyait pas
+        bottomNavigationBar: SubmitBar(
+          notice: _error,
+          button: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                : const Text('Enregistrer'),
           ),
         ),
       ),

@@ -296,11 +296,16 @@ export async function markPaymentPaid(
   paymentDate: string,
   method: PaymentMethod,
 ): Promise<void> {
-  const { error } = await supabase
+  // Seulement un paiement encore « à payer » : déjà payé (autre poste, double clic),
+  // sa date et son mode ne sont pas réécrits
+  const { data, error } = await supabase
     .from('staff_payments')
     .update({ status: 'paid', payment_date: paymentDate, payment_method: method })
-    .eq('id', id);
+    .eq('id', id)
+    .eq('status', 'pending')
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!data || data.length === 0) throw new Error('Ce paiement est déjà marqué payé (ou n’existe plus).');
 }
 
 export async function deletePayment(id: string): Promise<void> {

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../utils/format.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -170,7 +171,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey)) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -311,168 +312,166 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         body: Form(
           key: _formKey,
           autovalidateMode: AutovalidateMode.onUserInteraction,
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-            children: [
-              _PhotoField(
-                imageUrl: _imageUrl,
-                newImage: _newImage,
-                onTap: _saving ? null : _pickImage,
-              ),
-              const SizedBox(height: 20),
-              TextFormField(
-                controller: _name,
-                textCapitalization: TextCapitalization.sentences,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: 'Nom du produit', hintText: 'Ex : Thiouraye 250 g'),
-                validator: (v) => (v ?? '').trim().isEmpty ? 'Donnez un nom au produit.' : null,
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _price,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(labelText: 'Prix', suffixText: currencyLabel, hintText: 'Ex : 2500'),
-                validator: (v) {
-                  final price = _parsePrice(v ?? '');
-                  if (price == null) return 'Saisissez un prix en chiffres, ex. 2500.';
-                  if (price < 0) return 'Le prix ne peut pas être négatif.';
-                  return null;
-                },
-              ),
-              const SizedBox(height: 14),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String?>(
-                      // Clé liée à la liste : une catégorie créée ici devient sélectionnable
-                      key: ValueKey(_categories.length),
-                      initialValue: _categoryId,
-                      decoration: const InputDecoration(labelText: 'Catégorie'),
-                      items: [
-                        const DropdownMenuItem(value: null, child: Text('Sans catégorie')),
-                        for (final c in _categories) DropdownMenuItem(value: c.id, child: Text(c.name)),
-                      ],
-                      onChanged: (v) => setState(() => _categoryId = v),
-                    ),
-                  ),
-                  if (widget.business.canManageCategories) ...[
-                    const SizedBox(width: 8),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: IconButton.outlined(
-                        tooltip: 'Nouvelle catégorie',
-                        onPressed: _saving ? null : _createCategory,
-                        icon: const Icon(Icons.create_new_folder_outlined),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _description,
-                minLines: 2,
-                maxLines: 5,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optionnel)',
-                  hintText: 'Taille, matière, conseils d’utilisation…',
-                  alignLabelWithHint: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PhotoField(
+                  imageUrl: _imageUrl,
+                  newImage: _newImage,
+                  onTap: _saving ? null : _pickImage,
                 ),
-              ),
-              const SizedBox(height: 20),
-              Text('Stock', style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _trackStock,
-                onChanged: _saving ? null : (v) => setState(() => _trackStock = v),
-                title: const Text('Suivre la quantité en stock'),
-                subtitle: const Text('Le produit passe « Épuisé » dans la boutique quand il n’en reste plus.'),
-              ),
-              if (_trackStock) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 20),
+                TextFormField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(labelText: 'Nom du produit', hintText: 'Ex : Thiouraye 250 g'),
+                  validator: (v) => (v ?? '').trim().isEmpty ? 'Donnez un nom au produit.' : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _price,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(labelText: 'Prix', suffixText: currencyLabel, hintText: 'Ex : 2500'),
+                  validator: (v) {
+                    final price = _parsePrice(v ?? '');
+                    if (price == null) return 'Saisissez un prix en chiffres, ex. 2500.';
+                    if (price < 0) return 'Le prix ne peut pas être négatif.';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton.outlined(
-                      tooltip: 'Retirer un',
-                      onPressed: () => _stepStock(-1),
-                      icon: const Icon(Icons.remove_rounded),
-                    ),
-                    const SizedBox(width: 10),
                     Expanded(
-                      child: TextFormField(
-                        controller: _stock,
-                        textAlign: TextAlign.center,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: const InputDecoration(labelText: 'Quantité en stock'),
-                        validator: (v) =>
-                            int.tryParse((v ?? '').trim()) == null ? 'Saisissez une quantité, ex. 12.' : null,
+                      child: DropdownButtonFormField<String?>(
+                        // Clé liée à la liste : une catégorie créée ici devient sélectionnable
+                        key: ValueKey(_categories.length),
+                        initialValue: _categoryId,
+                        decoration: const InputDecoration(labelText: 'Catégorie'),
+                        items: [
+                          const DropdownMenuItem(value: null, child: Text('Sans catégorie')),
+                          for (final c in _categories) DropdownMenuItem(value: c.id, child: Text(c.name)),
+                        ],
+                        onChanged: (v) => setState(() => _categoryId = v),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    IconButton.outlined(
-                      tooltip: 'Ajouter un',
-                      onPressed: () => _stepStock(1),
-                      icon: const Icon(Icons.add_rounded),
-                    ),
-                  ],
-                ),
-              ],
-              if ((product?.variantCount ?? 0) > 0) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.info_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Ce produit a ${product!.variantCount} option(s) (taille, couleur…). '
-                          'Elles se modifient sur elm-app.click et restent inchangées ici.',
-                          style: theme.textTheme.bodySmall,
+                    if (widget.business.canManageCategories) ...[
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: IconButton.outlined(
+                          tooltip: 'Nouvelle catégorie',
+                          onPressed: _saving ? null : _createCategory,
+                          icon: const Icon(Icons.create_new_folder_outlined),
                         ),
                       ),
                     ],
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _description,
+                  minLines: 2,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Description (optionnel)',
+                    hintText: 'Taille, matière, conseils d’utilisation…',
+                    alignLabelWithHint: true,
                   ),
                 ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 16),
-                Text(_error!, style: TextStyle(color: scheme.error)),
-              ],
-              if (product != null) ...[
-                const SizedBox(height: 24),
-                Center(
-                  child: TextButton.icon(
-                    onPressed: _saving ? null : _toggleVisible,
-                    style: TextButton.styleFrom(foregroundColor: product.isActive ? scheme.error : scheme.primary),
-                    icon: Icon(product.isActive ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                    label: Text(product.isActive ? 'Masquer de la boutique' : 'Remettre en ligne'),
-                  ),
+                const SizedBox(height: 20),
+                Text('Stock', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _trackStock,
+                  onChanged: _saving ? null : (v) => setState(() => _trackStock = v),
+                  title: const Text('Suivre la quantité en stock'),
+                  subtitle: const Text('Le produit passe « Épuisé » dans la boutique quand il n’en reste plus.'),
                 ),
+                if (_trackStock) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      IconButton.outlined(
+                        tooltip: 'Retirer un',
+                        onPressed: () => _stepStock(-1),
+                        icon: const Icon(Icons.remove_rounded),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _stock,
+                          textAlign: TextAlign.center,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                          decoration: const InputDecoration(labelText: 'Quantité en stock'),
+                          validator: (v) =>
+                              int.tryParse((v ?? '').trim()) == null ? 'Saisissez une quantité, ex. 12.' : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      IconButton.outlined(
+                        tooltip: 'Ajouter un',
+                        onPressed: () => _stepStock(1),
+                        icon: const Icon(Icons.add_rounded),
+                      ),
+                    ],
+                  ),
+                ],
+                if ((product?.variantCount ?? 0) > 0) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Icons.info_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Ce produit a ${product!.variantCount} option(s) (taille, couleur…). '
+                            'Elles se modifient sur elm-app.click et restent inchangées ici.',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (product != null) ...[
+                  const SizedBox(height: 24),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: _saving ? null : _toggleVisible,
+                      style: TextButton.styleFrom(foregroundColor: product.isActive ? scheme.error : scheme.primary),
+                      icon: Icon(product.isActive ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                      label: Text(product.isActive ? 'Masquer de la boutique' : 'Remettre en ligne'),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton(
-              onPressed: _saving ? null : _save,
-              child: _saving
-                  ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                  : Text(_isNew ? 'Ajouter le produit' : 'Enregistrer'),
-            ),
+        // Refus au-dessus du bouton : en bas du formulaire, on ne le voyait pas
+        bottomNavigationBar: SubmitBar(
+          notice: _error,
+          button: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+                : Text(_isNew ? 'Ajouter le produit' : 'Enregistrer'),
           ),
         ),
       ),

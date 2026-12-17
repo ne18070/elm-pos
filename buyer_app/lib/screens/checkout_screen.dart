@@ -22,6 +22,7 @@ import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import '../widgets/delivery_map.dart';
+import '../widgets/form_feedback.dart';
 import 'client_account_screen.dart';
 import 'confirmation_screen.dart';
 import 'join_account_screen.dart';
@@ -307,7 +308,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   Future<void> _submit() async {
     // Double appui avant que le bouton ne soit désactivé : une seule commande
     if (_submitting) return;
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey)) return;
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -507,242 +508,221 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         listenable: widget.cart,
         builder: (context, _) {
           if (widget.cart.isEmpty && !_ordered) {
-            return ErrorView(
-              message: 'Votre panier est vide.',
-              secondary: FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Continuer mes achats'),
-              ),
-            );
+            return _EmptyCart(onContinue: () => Navigator.of(context).pop());
           }
           return Form(
             key: _formKey,
             autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: ListView(
+            // Pas de ListView : elle ne construit que les champs proches de l'écran, et
+            // validate() ignorait ceux plus bas (adresse, code livreur…)
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
-              children: [
-                const SectionTitle('Panier'),
-                _CartSummary(
-                  cart: widget.cart,
-                  currency: currency,
-                  isDelivery: _delivery == DeliveryType.delivery,
-                  deliveryFee: _deliveryFee,
-                  awaitingLocation: _info.deliveryPricing.byDistance && _point == null,
-                  ownLivreur: _withOwnLivreur,
-                ),
-                const SizedBox(height: 24),
-                const SectionTitle('Vos coordonnées'),
-                TextFormField(
-                  controller: _name,
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.name],
-                  decoration: const InputDecoration(labelText: 'Nom complet', hintText: 'Ex : Amadou Diallo'),
-                  validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom pour la commande.' : null,
-                ),
-                const SizedBox(height: 12),
-                PhoneField(
-                  controller: _phone,
-                  // Numéro du compte : il se change dans « Mon compte client »
-                  readOnly: _account.hasAccount,
-                  decoration: InputDecoration(
-                    labelText: 'Téléphone (WhatsApp)',
-                    hintText: 'Ex : 77 000 00 00',
-                    helperText: !_account.hasAccount
-                        ? 'Confirmé par un code SMS ou WhatsApp avant la commande'
-                        : _phoneVerified == true
-                            ? 'Numéro vérifié'
-                            : 'À confirmer par un code SMS ou WhatsApp avant la commande',
-                    helperMaxLines: 2,
-                    suffixIcon: _account.hasAccount
-                        ? TextButton(onPressed: _submitting ? null : _changePhone, child: const Text('Changer'))
-                        : null,
-                    prefixIcon: _phoneVerified == true
-                        ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary)
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SectionTitle('Panier'),
+                  _CartSummary(
+                    cart: widget.cart,
+                    currency: currency,
+                    isDelivery: _delivery == DeliveryType.delivery,
+                    deliveryFee: _deliveryFee,
+                    awaitingLocation: _info.deliveryPricing.byDistance && _point == null,
+                    ownLivreur: _withOwnLivreur,
+                  ),
+                  const SizedBox(height: 24),
+                  const SectionTitle('Vos coordonnées'),
+                  TextFormField(
+                    controller: _name,
+                    textCapitalization: TextCapitalization.words,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.name],
+                    decoration: const InputDecoration(labelText: 'Nom complet', hintText: 'Ex : Amadou Diallo'),
+                    validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom pour la commande.' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  PhoneField(
+                    controller: _phone,
+                    // Numéro du compte : il se change dans « Mon compte client »
+                    readOnly: _account.hasAccount,
+                    decoration: InputDecoration(
+                      labelText: 'Téléphone (WhatsApp)',
+                      hintText: 'Ex : 77 000 00 00',
+                      helperText: !_account.hasAccount
+                          ? 'Confirmé par un code SMS ou WhatsApp avant la commande'
+                          : _phoneVerified == true
+                              ? 'Numéro vérifié'
+                              : 'À confirmer par un code SMS ou WhatsApp avant la commande',
+                      helperMaxLines: 2,
+                      suffixIcon: _account.hasAccount
+                          ? TextButton(onPressed: _submitting ? null : _changePhone, child: const Text('Changer'))
+                          : null,
+                      prefixIcon: _phoneVerified == true
+                          ? Icon(Icons.verified_rounded, color: Theme.of(context).colorScheme.primary)
+                          : null,
+                    ),
+                    validator: (v) => digitsOnly(v ?? '').length < 9
+                        ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
                         : null,
                   ),
-                  validator: (v) => digitsOnly(v ?? '').length < 9
-                      ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                PhoneField(
-                  controller: _phone2,
-                  autofill: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Second numéro (optionnel)',
-                    hintText: 'Ex : 70 000 00 00',
-                    helperText: 'Appelé si le premier ne répond pas',
+                  const SizedBox(height: 12),
+                  PhoneField(
+                    controller: _phone2,
+                    autofill: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Second numéro (optionnel)',
+                      hintText: 'Ex : 70 000 00 00',
+                      helperText: 'Appelé si le premier ne répond pas',
+                    ),
+                    validator: (v) => validateSecondPhone(v, _phone.text),
                   ),
-                  validator: (v) => validateSecondPhone(v, _phone.text),
-                ),
-                const SizedBox(height: 24),
-                const SectionTitle('Réception'),
-                if (!_canDeliver)
-                  const ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.storefront_outlined),
-                    title: Text('Retrait en boutique'),
-                    subtitle: Text('Cette boutique ne propose pas la livraison pour le moment.'),
-                  )
-                else
-                  SegmentedButton<DeliveryType>(
-                    segments: const [
-                      ButtonSegment(
-                        value: DeliveryType.pickup,
-                        icon: Icon(Icons.storefront_outlined),
-                        label: Text('En boutique'),
+                  const SizedBox(height: 24),
+                  const SectionTitle('Réception'),
+                  if (!_canDeliver)
+                    const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.storefront_outlined),
+                      title: Text('Retrait en boutique'),
+                      subtitle: Text('Cette boutique ne propose pas la livraison pour le moment.'),
+                    )
+                  else
+                    SegmentedButton<DeliveryType>(
+                      segments: const [
+                        ButtonSegment(
+                          value: DeliveryType.pickup,
+                          icon: Icon(Icons.storefront_outlined),
+                          label: Text('En boutique'),
+                        ),
+                        ButtonSegment(
+                          value: DeliveryType.delivery,
+                          icon: Icon(Icons.local_shipping_outlined),
+                          label: Text('Livraison'),
+                        ),
+                      ],
+                      selected: {_delivery},
+                      onSelectionChanged: (s) => setState(() {
+                        _delivery = s.first;
+                        // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
+                        if (_withOwnLivreur && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
+                      }),
+                    ),
+                  if (_delivery == DeliveryType.delivery) ...[
+                    if (!_withOwnLivreur) ...[
+                      const SizedBox(height: 12),
+                      DeliveryFeeNotice(info: _info, subtotal: widget.cart.total, point: _point),
+                    ],
+                    const SizedBox(height: 4),
+                    // Cas rare : un lien discret, la section ne s'ouvre qu'à la demande
+                    _OwnLivreurToggle(
+                      on: _ownLivreur,
+                      onChanged: _submitting
+                          ? null
+                          : (on) => setState(() {
+                                _ownLivreur = on;
+                                // Payé d'avance : le livreur du client n'encaisse pas pour la boutique
+                                if (on && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
+                              }),
+                    ),
+                    if (_ownLivreur) ...[
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('Il a un code')),
+                          ButtonSegment(value: true, label: Text('Pas encore l’appli')),
+                        ],
+                        selected: {_livreurWithoutApp},
+                        onSelectionChanged: (s) => setState(() => _livreurWithoutApp = s.first),
                       ),
-                      ButtonSegment(
-                        value: DeliveryType.delivery,
-                        icon: Icon(Icons.local_shipping_outlined),
-                        label: Text('Livraison'),
+                      const SizedBox(height: 12),
+                    ],
+                    if (_ownLivreur && _livreurWithoutApp) ...[
+                      TextFormField(
+                        controller: _livreurName,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(labelText: 'Nom de votre livreur', hintText: 'Ex : Moussa'),
+                        validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez le nom de votre livreur.' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      PhoneField(
+                        controller: _livreurPhone,
+                        autofill: false,
+                        decoration: const InputDecoration(
+                          labelText: 'Son numéro',
+                          hintText: 'Ex : 77 000 00 00',
+                          helperText: 'Après la commande, WhatsApp s’ouvre pour l’inviter. Il installe l’appli '
+                              'et se connecte avec ce numéro : votre commande l’attend.',
+                          helperMaxLines: 3,
+                        ),
+                        validator: (v) => digitsOnly(v ?? '').length < 9
+                            ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
+                            : null,
                       ),
                     ],
-                    selected: {_delivery},
-                    onSelectionChanged: (s) => setState(() {
-                      _delivery = s.first;
-                      // Espèces cachées avec son propre livreur : jamais gardées sélectionnées
-                      if (_withOwnLivreur && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
-                    }),
-                  ),
-                if (_delivery == DeliveryType.delivery) ...[
-                  if (!_withOwnLivreur) ...[
-                    const SizedBox(height: 12),
-                    DeliveryFeeNotice(info: _info, subtotal: widget.cart.total, point: _point),
-                  ],
-                  const SizedBox(height: 4),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _ownLivreur,
-                    onChanged: _submitting
-                        ? null
-                        : (on) => setState(() {
-                              _ownLivreur = on;
-                              // Payé d'avance : le livreur du client n'encaisse pas pour la boutique
-                              if (on && _payment == PaymentMethod.cash) _payment = PaymentMethod.mobileMoney;
-                            }),
-                    title: const Text('J’ai mon propre livreur'),
-                    subtitle: const Text('Vous réglez la livraison directement avec lui'),
-                  ),
-                  if (_ownLivreur) ...[
-                    SegmentedButton<bool>(
-                      segments: const [
-                        ButtonSegment(value: false, label: Text('Il a un code')),
-                        ButtonSegment(value: true, label: Text('Pas encore l’appli')),
-                      ],
-                      selected: {_livreurWithoutApp},
-                      onSelectionChanged: (s) => setState(() => _livreurWithoutApp = s.first),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_ownLivreur && _livreurWithoutApp) ...[
-                    TextFormField(
-                      controller: _livreurName,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(labelText: 'Nom de votre livreur', hintText: 'Ex : Moussa'),
-                      validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez le nom de votre livreur.' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    PhoneField(
-                      controller: _livreurPhone,
-                      autofill: false,
-                      decoration: const InputDecoration(
-                        labelText: 'Son numéro',
-                        hintText: 'Ex : 77 000 00 00',
-                        helperText: 'Après la commande, WhatsApp s’ouvre pour l’inviter. Il installe l’appli '
-                            'et se connecte avec ce numéro : votre commande l’attend.',
-                        helperMaxLines: 3,
+                    if (_ownLivreur && !_livreurWithoutApp) ...[
+                      TextFormField(
+                        controller: _livreurCode,
+                        textCapitalization: TextCapitalization.characters,
+                        autocorrect: false,
+                        decoration: const InputDecoration(
+                          labelText: 'Code livreur ELM',
+                          hintText: 'Ex : LV-7K3Q9P',
+                          helperText: 'Demandez-le à votre livreur (« Mon code livreur » dans son appli). '
+                              'La boutique lui confie la commande une fois payée.',
+                          helperMaxLines: 3,
+                        ),
+                        validator: (v) => normalizeLivreurCode(v ?? '') == null
+                            ? 'Code incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.'
+                            : null,
                       ),
-                      validator: (v) => digitsOnly(v ?? '').length < 9
-                          ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
-                          : null,
-                    ),
-                  ],
-                  if (_ownLivreur && !_livreurWithoutApp) ...[
+                    ],
+                    const SizedBox(height: 12),
                     TextFormField(
-                      controller: _livreurCode,
-                      textCapitalization: TextCapitalization.characters,
-                      autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: 'Code livreur ELM',
-                        hintText: 'Ex : LV-7K3Q9P',
-                        helperText: 'Demandez-le à votre livreur (« Mon code livreur » dans son appli). '
-                            'La boutique lui confie la commande une fois payée.',
-                        helperMaxLines: 3,
+                      controller: _address,
+                      textCapitalization: TextCapitalization.sentences,
+                      autofillHints: const [AutofillHints.fullStreetAddress],
+                      decoration: InputDecoration(
+                        labelText: 'Adresse de livraison',
+                        hintText: 'Ex : Rue 10, Médina — près de la pharmacie',
+                        helperText: _lookingUpAddress ? 'Recherche de l’adresse du point…' : null,
                       ),
-                      validator: (v) => normalizeLivreurCode(v ?? '') == null
-                          ? 'Code incomplet : « LV- » suivi de 6 lettres ou chiffres, ex. LV-7K3Q9P.'
-                          : null,
+                      validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez l’adresse où livrer la commande.' : null,
+                    ),
+                    const SizedBox(height: 12),
+                    _LocationField(
+                      point: _point,
+                      fromLastOrder: _savedPointAddress != null,
+                      setsFee: _info.deliveryPricing.byDistance,
+                      onPick: _submitting ? null : _pickLocation,
+                      onRemove: _submitting
+                          ? null
+                          : () => setState(() {
+                                _point = null;
+                                _savedPointAddress = null;
+                              }),
                     ),
                   ],
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 24),
+                  const SectionTitle('Paiement'),
+                  for (final option in _paymentOptions(_delivery))
+                    if (!(_withOwnLivreur && option.method == PaymentMethod.cash))
+                      _ChoiceTile(
+                        selected: _payment == option.method,
+                        icon: option.icon,
+                        title: option.title,
+                        subtitle: option.subtitle,
+                        onTap: () => setState(() => _payment = option.method),
+                      ),
+                  const SizedBox(height: 16),
                   TextFormField(
-                    controller: _address,
+                    controller: _notes,
+                    maxLines: 2,
                     textCapitalization: TextCapitalization.sentences,
-                    autofillHints: const [AutofillHints.fullStreetAddress],
-                    decoration: InputDecoration(
-                      labelText: 'Adresse de livraison',
-                      hintText: 'Ex : Rue 10, Médina — près de la pharmacie',
-                      helperText: _lookingUpAddress ? 'Recherche de l’adresse du point…' : null,
+                    decoration: const InputDecoration(
+                      labelText: 'Notes (optionnel)',
+                      hintText: 'Instructions spéciales, horaires…',
                     ),
-                    validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez l’adresse où livrer la commande.' : null,
                   ),
-                  const SizedBox(height: 12),
-                  _LocationField(
-                    point: _point,
-                    fromLastOrder: _savedPointAddress != null,
-                    setsFee: _info.deliveryPricing.byDistance,
-                    onPick: _submitting ? null : _pickLocation,
-                    onRemove: _submitting
-                        ? null
-                        : () => setState(() {
-                              _point = null;
-                              _savedPointAddress = null;
-                            }),
-                  ),
-                ],
-                const SizedBox(height: 24),
-                const SectionTitle('Paiement'),
-                for (final option in _paymentOptions(_delivery))
-                  if (!(_withOwnLivreur && option.method == PaymentMethod.cash))
-                    _ChoiceTile(
-                      selected: _payment == option.method,
-                      icon: option.icon,
-                      title: option.title,
-                      subtitle: option.subtitle,
-                      onTap: () => setState(() => _payment = option.method),
-                    ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _notes,
-                  maxLines: 2,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes (optionnel)',
-                    hintText: 'Instructions spéciales, horaires…',
-                  ),
-                ),
-                if (_ownShop || _partnerConnected) ...[
                   const SizedBox(height: 16),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Text(
-                        _ownShop ? ownShopMessage : _partnerMessage,
-                        style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
-                      ),
-                    ),
-                  ),
                 ],
-                if (_submitError != null) ...[
-                  const SizedBox(height: 16),
-                  Text(_submitError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                ],
-                const SizedBox(height: 16),
-              ],
+              ),
             ),
           );
         },
@@ -751,27 +731,112 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         listenable: widget.cart,
         builder: (context, _) {
           if (widget.cart.isEmpty && !_ordered) return const SizedBox.shrink();
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: FilledButton(
-                onPressed: _submitting || _partnerConnected || _ownShop ? null : _submit,
-                child: _submitting
-                    ? const SizedBox.square(
-                        dimension: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.5),
-                      )
-                    : Row(
-                        children: [
-                          Text(_phoneVerified == true ? 'Commander' : 'Vérifier et commander'),
-                          const Spacer(),
-                          Text(formatCurrency(_total, currency)),
-                        ],
-                      ),
-              ),
+          // Au-dessus du bouton, toujours visible : pourquoi il est grisé, ou pourquoi
+          // la commande n'est pas partie (en bas du formulaire, on ne le voyait pas)
+          final notice = _ownShop
+              ? ownShopMessage
+              : _partnerConnected
+                  ? _partnerMessage
+                  : _submitError;
+          return SubmitBar(
+            notice: notice,
+            button: FilledButton(
+              onPressed: _submitting || _partnerConnected || _ownShop ? null : _submit,
+              child: _submitting
+                  ? const SizedBox.square(
+                      dimension: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : Row(
+                      children: [
+                        Text(_phoneVerified == true ? 'Commander' : 'Vérifier et commander'),
+                        const Spacer(),
+                        Text(formatCurrency(_total, currency)),
+                      ],
+                    ),
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// « J'ai mon propre livreur » : lien tant que c'est fermé, puis en-tête de la
+/// section avec « Retirer » pour revenir à la livraison par la boutique.
+class _OwnLivreurToggle extends StatelessWidget {
+  const _OwnLivreurToggle({required this.on, required this.onChanged});
+
+  final bool on;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (!on) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+          onPressed: onChanged == null ? null : () => onChanged!(true),
+          icon: const Icon(Icons.delivery_dining_outlined),
+          label: const Text('J’ai mon propre livreur'),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 8),
+      child: Row(
+        children: [
+          Icon(Icons.delivery_dining_outlined, color: theme.colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Avec mon propre livreur', style: theme.textTheme.titleSmall),
+                Text('Vous réglez la livraison directement avec lui', style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onChanged == null ? null : () => onChanged!(false),
+            child: const Text('Retirer'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Panier vidé (dernier article retiré ici) : un état normal, pas une erreur.
+class _EmptyCart extends StatelessWidget {
+  const _EmptyCart({required this.onContinue});
+
+  final VoidCallback onContinue;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.shopping_bag_outlined, size: 48, color: theme.colorScheme.outline),
+            const SizedBox(height: 16),
+            Text('Votre panier est vide', textAlign: TextAlign.center, style: theme.textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              'Ajoutez des articles depuis la boutique pour commander.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(onPressed: onContinue, child: const Text('Continuer mes achats')),
+          ],
+        ),
       ),
     );
   }
@@ -1075,6 +1140,24 @@ class _CartSummary extends StatelessWidget {
   /// Frais selon la distance, position pas encore indiquée
   final bool awaitingLocation;
 
+  /// Le dernier « − » retire l'article : « Annuler » le remet à sa place
+  void _decrement(BuildContext context, CartLine line) {
+    if (line.quantity > 1) {
+      cart.decrement(line.key);
+      return;
+    }
+    final index = cart.lines.indexWhere((l) => l.key == line.key);
+    cart.decrement(line.key);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('« ${line.name} » retiré du panier'),
+          action: SnackBarAction(label: 'Annuler', onPressed: () => cart.reinsert(line, index)),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1102,9 +1185,9 @@ class _CartSummary extends StatelessWidget {
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Retirer un',
-                      onPressed: () => cart.decrement(line.key),
-                      icon: const Icon(Icons.remove_circle_outline),
+                      tooltip: line.quantity <= 1 ? 'Retirer du panier' : 'Retirer un',
+                      onPressed: () => _decrement(context, line),
+                      icon: Icon(line.quantity <= 1 ? Icons.delete_outline_rounded : Icons.remove_circle_outline),
                     ),
                     Text('${line.quantity}', style: theme.textTheme.titleMedium),
                     IconButton(

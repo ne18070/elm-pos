@@ -2,7 +2,7 @@
 import { confirmAsync } from '@/components/shared/ConfirmDialog';
 import { toUserError } from '@/lib/user-error';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
 import { Plus, BedDouble, Users, ClipboardList, Calendar, LogOut, LogIn, Share2, Copy, Check, ExternalLink, BarChart3 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
@@ -378,9 +378,9 @@ export default function HotelPage() {
       logAction({ business_id: business.id, action: 'hotel.reservation.created', entity_type: 'reservation', entity_id: created.id, metadata: { room_id: created.room_id, guest_id: created.guest_id, check_in: created.check_in, check_out: created.check_out, total: created.total } });
       const depositAmt = Number(resForm.deposit);
       if (depositAmt > 0) {
-        await addHotelPayment(business.id, created.id, depositAmt, resForm.depositMethod, sessionId);
+        const paid = await addHotelPayment(business.id, created.id, depositAmt, resForm.depositMethod, sessionId);
         logAction({ business_id: business.id, action: 'hotel.payment', entity_type: 'reservation', entity_id: created.id, metadata: { amount: depositAmt, method: resForm.depositMethod, type: 'deposit' } });
-        setReservations((p) => p.map((r) => r.id === created.id ? { ...r, paid_amount: depositAmt } : r));
+        setReservations((p) => p.map((r) => r.id === created.id ? { ...r, paid_amount: paid } : r));
       }
 
       // Chambres additionnelles
@@ -502,7 +502,13 @@ export default function HotelPage() {
     } catch (e) { notifError(toUserError(e)); }
   }
 
+  // Check-out en cours : un second clic ne relance rien (la base refuse de toute
+  // façon une réservation déjà close, migration 247)
+  const checkingOut = useRef(false);
+
   async function handleCheckOut(res: HotelReservation) {
+    if (checkingOut.current) return;
+    checkingOut.current = true;
     const additional = Number(checkoutPaid) || 0;
     try {
       const updated = await checkOut(res.id, res.room_id, additional, sessionId, checkoutMethod);
@@ -515,6 +521,7 @@ export default function HotelPage() {
       }
       success('Check-out effectué — chambre en nettoyage');
     } catch (e) { notifError(toUserError(e)); }
+    finally { checkingOut.current = false; }
   }
 
   async function handleAddPayment(res: HotelReservation) {
@@ -523,9 +530,9 @@ export default function HotelPage() {
     if (!amount || amount <= 0) return;
     setSavingPay(true);
     try {
-      await addHotelPayment(business.id, res.id, amount, payForm.method, sessionId);
+      // Montant payé relu de la base : un paiement fait entre-temps sur un autre poste y est compté
+      const newPaid = await addHotelPayment(business.id, res.id, amount, payForm.method, sessionId);
       logAction({ business_id: business.id, action: 'hotel.payment', entity_type: 'reservation', entity_id: res.id, metadata: { amount, method: payForm.method } });
-      const newPaid = res.paid_amount + amount;
       const newRes = { ...res, paid_amount: newPaid };
       setReservations((p) => p.map((r) => r.id === res.id ? newRes : r));
       if (panel?.type === 'detail') setPanel({ type: 'detail', reservation: newRes });

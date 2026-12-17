@@ -13,6 +13,7 @@ import '../models/service.dart';
 import '../partner/partner_session.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
 import '../utils/format.dart';
 import '../widgets/phone_field.dart';
@@ -143,7 +144,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
   Future<void> _submit() async {
     // Double appui : verrouillé AVANT toute attente, sinon deux demandes partent
     if (_sending) return;
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey)) return;
     // Formulaire resté ouvert : le moment choisi a pu passer entre-temps
     if (!_choiceOpen) {
       _selectDay(_date.isBefore(_firstDay) ? _firstDay : _date);
@@ -241,147 +242,145 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       body: Form(
         key: _formKey,
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-          children: [
-            Row(
-              children: [
-                BoutiqueLogo(url: widget.info.logoUrl, size: 44),
-                const SizedBox(width: 12),
-                Expanded(child: Text(widget.info.name, style: theme.textTheme.titleMedium)),
-              ],
-            ),
-            const SizedBox(height: 20),
-            if (widget.catalog.isNotEmpty) ...[
-              DropdownButtonFormField<String?>(
-                initialValue: _serviceId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Prestation'),
-                items: [
-                  const DropdownMenuItem(value: null, child: Text('Je ne sais pas encore')),
-                  for (final s in widget.catalog)
-                    DropdownMenuItem(value: s.id, child: Text(s.name, overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() => _serviceId = v),
-              ),
-              const SizedBox(height: 16),
-            ],
-            Text('Jour souhaité', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 72,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  for (var i = 0; i < 14; i++)
-                    Builder(builder: (context) {
-                      final day = _firstDay.add(Duration(days: i));
-                      final selected = DateUtils.isSameDay(day, _date);
-                      const short = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          showCheckmark: false,
-                          selected: selected,
-                          onSelected: (_) => _selectDay(day),
-                          label: SizedBox(
-                            width: 40,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  DateUtils.isSameDay(day, _today) ? 'auj.' : short[day.weekday - 1],
-                                  style: theme.textTheme.labelSmall,
-                                ),
-                                Text('${day.day}', style: theme.textTheme.titleMedium),
-                              ],
+                  BoutiqueLogo(url: widget.info.logoUrl, size: 44),
+                  const SizedBox(width: 12),
+                  Expanded(child: Text(widget.info.name, style: theme.textTheme.titleMedium)),
+                ],
+              ),
+              const SizedBox(height: 20),
+              if (widget.catalog.isNotEmpty) ...[
+                DropdownButtonFormField<String?>(
+                  initialValue: _serviceId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Prestation'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Je ne sais pas encore')),
+                    for (final s in widget.catalog)
+                      DropdownMenuItem(value: s.id, child: Text(s.name, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => _serviceId = v),
+                ),
+                const SizedBox(height: 16),
+              ],
+              Text('Jour souhaité', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 72,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (var i = 0; i < 14; i++)
+                      Builder(builder: (context) {
+                        final day = _firstDay.add(Duration(days: i));
+                        final selected = DateUtils.isSameDay(day, _date);
+                        const short = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            selected: selected,
+                            onSelected: (_) => _selectDay(day),
+                            label: SizedBox(
+                              width: 40,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    DateUtils.isSameDay(day, _today) ? 'auj.' : short[day.weekday - 1],
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                  Text('${day.day}', style: theme.textTheme.titleMedium),
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }),
-                  ActionChip(
-                    avatar: const Icon(Icons.calendar_month_outlined, size: 18),
-                    label: const Text('Autre date'),
-                    onPressed: _pickDate,
+                        );
+                      }),
+                    ActionChip(
+                      avatar: const Icon(Icons.calendar_month_outlined, size: 18),
+                      label: const Text('Autre date'),
+                      onPressed: _pickDate,
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                formatDayLong(_date),
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              Text('Moment souhaité', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final slot in _daySlots)
+                    ChoiceChip(
+                      selected: _slot == slot,
+                      // Aujourd'hui, un créneau (presque) terminé ne se choisit plus
+                      onSelected: _slotOpen(slot) ? (_) => setState(() => _slot = slot) : null,
+                      label: Text('${slot.label} · ${slot.hint}${_slotOpen(slot) ? '' : ' (passé)'}'),
+                    ),
+                  ChoiceChip(
+                    selected: _slot == AppointmentSlot.exact,
+                    onSelected: (_) => _pickTime(),
+                    avatar: const Icon(Icons.schedule_rounded, size: 18),
+                    label: Text(_slot == AppointmentSlot.exact ? 'À ${_time.format(context)}' : 'Heure précise'),
                   ),
                 ],
               ),
-            ),
-            Text(
-              formatDayLong(_date),
-              style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 16),
-            Text('Moment souhaité', style: theme.textTheme.titleSmall),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final slot in _daySlots)
-                  ChoiceChip(
-                    selected: _slot == slot,
-                    // Aujourd'hui, un créneau (presque) terminé ne se choisit plus
-                    onSelected: _slotOpen(slot) ? (_) => setState(() => _slot = slot) : null,
-                    label: Text('${slot.label} · ${slot.hint}${_slotOpen(slot) ? '' : ' (passé)'}'),
-                  ),
-                ChoiceChip(
-                  selected: _slot == AppointmentSlot.exact,
-                  onSelected: (_) => _pickTime(),
-                  avatar: const Icon(Icons.schedule_rounded, size: 18),
-                  label: Text(_slot == AppointmentSlot.exact ? 'À ${_time.format(context)}' : 'Heure précise'),
+              const SizedBox(height: 20),
+              TextFormField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'Votre nom'),
+                validator: (v) => (v ?? '').trim().length < 2 ? 'Indiquez votre nom.' : null,
+              ),
+              const SizedBox(height: 14),
+              PhoneField(
+                controller: _phone,
+                decoration: const InputDecoration(
+                  labelText: 'Votre téléphone',
+                  helperText: 'Pour que l’établissement puisse vous joindre',
                 ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            TextFormField(
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'Votre nom'),
-              validator: (v) => (v ?? '').trim().length < 2 ? 'Indiquez votre nom.' : null,
-            ),
-            const SizedBox(height: 14),
-            PhoneField(
-              controller: _phone,
-              decoration: const InputDecoration(
-                labelText: 'Votre téléphone',
-                helperText: 'Pour que l’établissement puisse vous joindre',
+                validator: (v) => (v ?? '').replaceAll(RegExp(r'[^0-9]'), '').length < 8
+                    ? 'Numéro incomplet, ex. 77 123 45 67.'
+                    : null,
               ),
-              validator: (v) => (v ?? '').replaceAll(RegExp(r'[^0-9]'), '').length < 8
-                  ? 'Numéro incomplet, ex. 77 123 45 67.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _note,
-              minLines: 2,
-              maxLines: 4,
-              maxLength: 500,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Précisions (optionnel)',
-                hintText: 'Ex : véhicule, type de coupe, problème rencontré…',
-                alignLabelWithHint: true,
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _note,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Précisions (optionnel)',
+                  hintText: 'Ex : véhicule, type de coupe, problème rencontré…',
+                  alignLabelWithHint: true,
+                ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(_error!, style: TextStyle(color: scheme.error)),
             ],
-          ],
+          ),
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: FilledButton(
-            onPressed: _sending ? null : _submit,
-            child: _sending
-                ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : const Text('Envoyer la demande'),
-          ),
+      // Refus au-dessus du bouton : en bas du formulaire, on ne le voyait pas
+      bottomNavigationBar: SubmitBar(
+        notice: _error,
+        button: FilledButton(
+          onPressed: _sending ? null : _submit,
+          child: _sending
+              ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.5))
+              : const Text('Envoyer la demande'),
         ),
       ),
     );

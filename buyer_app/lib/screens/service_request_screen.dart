@@ -15,6 +15,7 @@ import '../state/service_cart.dart';
 import '../utils/format.dart';
 import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/phone_field.dart';
 import 'tracking_screen.dart';
 
@@ -83,7 +84,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
   Future<void> _submit() async {
     // Double appui : verrouillé AVANT toute attente, sinon deux demandes partent
     if (_submitting) return;
-    if (!_formKey.currentState!.validate()) return;
+    if (!validateAndReveal(_formKey)) return;
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -184,18 +185,17 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       body: result == null ? _buildForm(context) : _buildSuccess(context, result),
       bottomNavigationBar: result != null
           ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: FilledButton(
-                  onPressed: _submitting || widget.cart.isEmpty ? null : _submit,
-                  child: _submitting
-                      ? const SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        )
-                      : const Text('Envoyer la demande'),
-                ),
+          // Refus au-dessus du bouton : en bas du formulaire, on ne le voyait pas
+          : SubmitBar(
+              notice: _submitError,
+              button: FilledButton(
+                onPressed: _submitting || widget.cart.isEmpty ? null : _submit,
+                child: _submitting
+                    ? const SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : const Text('Envoyer la demande'),
               ),
             ),
     );
@@ -207,112 +207,111 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
     return Form(
       key: _formKey,
       autovalidateMode: AutovalidateMode.onUserInteraction,
-      child: ListView(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        children: [
-          const SectionTitle('Prestations'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: ListenableBuilder(
-                listenable: widget.cart,
-                builder: (context, _) => Column(
-                  children: [
-                    for (final line in widget.cart.lines)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                line.quantity > 1 ? '${line.item.name} × ${line.quantity}' : line.item.name,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SectionTitle('Prestations'),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: ListenableBuilder(
+                  listenable: widget.cart,
+                  builder: (context, _) => Column(
+                    children: [
+                      for (final line in widget.cart.lines)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  line.quantity > 1 ? '${line.item.name} × ${line.quantity}' : line.item.name,
+                                ),
                               ),
-                            ),
-                            Text(serviceLineLabel(line.item, line.total, currency)),
-                          ],
+                              Text(serviceLineLabel(line.item, line.total, currency)),
+                            ],
+                          ),
                         ),
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          Text('Total estimé', style: theme.textTheme.titleMedium),
+                          const Spacer(),
+                          Text(
+                            serviceTotalLabel(widget.cart.total, currency, hasQuote: widget.cart.hasQuoteItems),
+                            style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ],
                       ),
-                    const Divider(height: 24),
-                    Row(
-                      children: [
-                        Text('Total estimé', style: theme.textTheme.titleMedium),
-                        const Spacer(),
-                        Text(
-                          serviceTotalLabel(widget.cart.total, currency, hasQuote: widget.cart.hasQuoteItems),
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      if (widget.cart.hasQuoteItems) ...[
+                        const SizedBox(height: 4),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '${widget.info.name} vous indiquera le prix des prestations sur devis après votre demande.',
+                            style: theme.textTheme.bodySmall,
+                          ),
                         ),
                       ],
-                    ),
-                    if (widget.cart.hasQuoteItems) ...[
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${widget.info.name} vous indiquera le prix des prestations sur devis après votre demande.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 24),
-          const SectionTitle('Vos coordonnées'),
-          TextFormField(
-            controller: _name,
-            textCapitalization: TextCapitalization.words,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.name],
-            decoration: const InputDecoration(labelText: 'Nom complet', hintText: 'Votre prénom et nom'),
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom.' : null,
-          ),
-          const SizedBox(height: 12),
-          PhoneField(
-            controller: _phone,
-            decoration: const InputDecoration(labelText: 'Téléphone (WhatsApp)', hintText: 'Ex : 77 123 45 67'),
-            validator: (v) => digitsOnly(v ?? '').length < 9
-                ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 123 45 67.'
-                : null,
-          ),
-          const SizedBox(height: 24),
-          const SectionTitle('Objet du service (optionnel)'),
-          TextFormField(
-            controller: _subjectRef,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Référence',
-              hintText: 'Ex : AK-247-DK (immatriculation…)',
+            const SizedBox(height: 24),
+            const SectionTitle('Vos coordonnées'),
+            TextFormField(
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.name],
+              decoration: const InputDecoration(labelText: 'Nom complet', hintText: 'Votre prénom et nom'),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'Indiquez votre nom.' : null,
             ),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _subjectInfo,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: 'Description',
-              hintText: 'Ex : Toyota Corolla blanche 2018',
+            const SizedBox(height: 12),
+            PhoneField(
+              controller: _phone,
+              decoration: const InputDecoration(labelText: 'Téléphone (WhatsApp)', hintText: 'Ex : 77 123 45 67'),
+              validator: (v) => digitsOnly(v ?? '').length < 9
+                  ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 123 45 67.'
+                  : null,
             ),
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _notes,
-            maxLines: 3,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Instructions',
-              hintText: 'Précisez votre demande, le problème constaté, une préférence d’horaire…',
+            const SizedBox(height: 24),
+            const SectionTitle('Objet du service (optionnel)'),
+            TextFormField(
+              controller: _subjectRef,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Référence',
+                hintText: 'Ex : AK-247-DK (immatriculation…)',
+              ),
             ),
-          ),
-          if (_submitError != null) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _subjectInfo,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'Ex : Toyota Corolla blanche 2018',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _notes,
+              maxLines: 3,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Instructions',
+                hintText: 'Précisez votre demande, le problème constaté, une préférence d’horaire…',
+              ),
+            ),
             const SizedBox(height: 16),
-            Text(_submitError!, style: TextStyle(color: theme.colorScheme.error)),
           ],
-          const SizedBox(height: 16),
-        ],
+        ),
       ),
     );
   }

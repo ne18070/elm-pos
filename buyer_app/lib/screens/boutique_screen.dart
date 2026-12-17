@@ -631,9 +631,11 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               sliver: SliverGrid(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                // Le texte grandit avec la taille de texte choisie : la photo garde sa hauteur
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 220,
-                  mainAxisExtent: 268,
+                  mainAxisExtent:
+                      _ProductCard.photoHeight + MediaQuery.textScalerOf(context).scale(_ProductCard.textHeight),
                   mainAxisSpacing: 20,
                   crossAxisSpacing: 14,
                 ),
@@ -748,95 +750,117 @@ class _ProductCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onAdd;
 
+  /// Photo, puis texte (nom sur 2 lignes, prix sur 1 à 2) à la taille de texte 1
+  static const photoHeight = 176.0;
+  static const textHeight = 92.0;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final radius = BorderRadius.circular(10);
-    return GestureDetector(
+    final price = formatCurrency(product.fromPrice, currency);
+    // Lecteur d'écran : la carte est annoncée comme un bouton « nom, prix » ; les
+    // boutons + / − posés sur la photo restent accessibles séparément
+    return Semantics(
+      container: true,
+      button: true,
+      label: [
+        product.name,
+        product.priceVaries ? 'à partir de $price' : price,
+        if (product.outOfStock) 'épuisé',
+      ].join(', '),
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                DecoratedBox(
-                  position: DecorationPosition.foreground,
-                  decoration: BoxDecoration(
-                    borderRadius: radius,
-                    border: Border.all(color: scheme.outlineVariant),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: radius,
-                    child: Opacity(
-                      opacity: product.outOfStock ? 0.45 : 1,
-                      child: ProductImage(url: product.imageUrl),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: radius,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(color: scheme.outlineVariant),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: radius,
+                      child: Opacity(
+                        opacity: product.outOfStock ? 0.45 : 1,
+                        child: ProductImage(url: product.imageUrl),
+                      ),
                     ),
                   ),
-                ),
-                if (product.outOfStock)
-                  Positioned(
-                    left: 8,
-                    top: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: scheme.inverseSurface,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'Épuisé',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          color: scheme.onInverseSurface,
-                          fontWeight: FontWeight.w700,
+                  if (product.outOfStock)
+                    Positioned(
+                      left: 8,
+                      top: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: scheme.inverseSurface,
+                          borderRadius: BorderRadius.circular(6),
                         ),
+                        // Déjà dans l'annonce de la carte
+                        child: ExcludeSemantics(child: Text(
+                          'Épuisé',
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.onInverseSurface,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        )),
+                      ),
+                    )
+                  else
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: ListenableBuilder(
+                        listenable: cart,
+                        builder: (context, _) => _QuantityControl(product: product, cart: cart, onAdd: onAdd),
                       ),
                     ),
-                  )
-                else
-                  Positioned(
-                    right: 6,
-                    bottom: 6,
-                    child: ListenableBuilder(
-                      listenable: cart,
-                      builder: (context, _) => _QuantityControl(product: product, cart: cart, onAdd: onAdd),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            product.name,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyMedium?.copyWith(height: 1.25),
-          ),
-          const SizedBox(height: 2),
-          Text.rich(
-            TextSpan(
-              children: [
-                // Options à prix différents : le prix le plus bas, annoncé comme tel
-                if (product.priceVaries)
-                  TextSpan(
-                    text: 'À partir de ',
-                    style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w400),
-                  ),
-                TextSpan(text: formatCurrency(product.fromPrice, currency)),
-              ],
+            const SizedBox(height: 8),
+            ExcludeSemantics(
+              child: Text(
+                product.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.25),
+              ),
             ),
-            // Carte étroite : « À partir de » passe à la ligne, le montant n'est jamais coupé
-            maxLines: 2,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: product.outOfStock ? scheme.onSurfaceVariant : scheme.onSurface,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            const SizedBox(height: 2),
+            ExcludeSemantics(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    // Options à prix différents : le prix le plus bas, annoncé comme tel
+                    if (product.priceVaries)
+                      TextSpan(
+                        text: 'À partir de ',
+                        style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w400),
+                      ),
+                    TextSpan(text: price),
+                  ],
+                ),
+                // Carte étroite : « À partir de » passe à la ligne, le montant n'est jamais coupé
+                maxLines: 2,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: product.outOfStock ? scheme.onSurfaceVariant : scheme.onSurface,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

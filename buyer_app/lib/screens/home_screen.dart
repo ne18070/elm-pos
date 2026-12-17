@@ -291,6 +291,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   Widget _buildDrawer() => ClientDrawer(
         onOpenTracking: _openMyTracking,
+        onOpenLink: _openLinkSheet,
         onOpenAccount: _openClientAccount,
         onOpenPartner: () => PartnerSession.livreurOnly.value ? _backToDeliveries() : _push(const PartnerScreen()),
         onNotifications: () => _push(const NotificationsScreen()),
@@ -539,7 +540,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         searchController: _searchController,
                         onSearchChanged: _onSearchChanged,
                         onOpenTracking: _openMyTracking,
-                        onOpenLink: _openLinkSheet,
                       ),
                     ),
                     // Onglets épinglés : l'absorbeur indique aux pages la hauteur masquée
@@ -646,6 +646,10 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
+
+  /// Page suivante en échec : « Réessayer » en bas de liste (en bas, plus aucun
+  /// défilement ne relançait le chargement)
+  bool _loadMoreFailed = false;
   String? _error;
   // Ignore les réponses d'une recherche dépassée (frappe rapide)
   int _requestId = 0;
@@ -694,6 +698,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
     setState(() {
       _loading = true;
       _error = null;
+      _loadMoreFailed = false;
       _offlineSince = null;
       _cachedAt = null;
     });
@@ -735,7 +740,10 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
 
   Future<void> _loadMore() async {
     final id = _requestId;
-    setState(() => _loadingMore = true);
+    setState(() {
+      _loadingMore = true;
+      _loadMoreFailed = false;
+    });
     try {
       final page = await widget.repository.directory(
         search: widget.query,
@@ -749,7 +757,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
         _hasMore = page.length == BoutiqueRepository.directoryPageSize;
       });
     } catch (_) {
-      // Silencieux : un nouveau défilement relancera le chargement
+      if (id == _requestId && mounted) setState(() => _loadMoreFailed = true);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
@@ -758,7 +766,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
   /// Pagination : près du bas de la liste de cet onglet
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) return false;
-    if (_loading || _loadingMore || !_hasMore || _error != null) return false;
+    if (_loading || _loadingMore || _loadMoreFailed || !_hasMore || _error != null) return false;
     if (notification.metrics.extentAfter < 400) _loadMore();
     return false;
   }
@@ -849,7 +857,7 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
         maxCrossAxisExtent: 240,
         mainAxisSpacing: 14,
         crossAxisSpacing: 12,
-        mainAxisExtent: _DirectoryTile.coverHeight + MediaQuery.textScalerOf(context).scale(112),
+        mainAxisExtent: _DirectoryTile.coverHeight + MediaQuery.textScalerOf(context).scale(_DirectoryTile.textHeight),
       );
 
   List<Widget> _buildDirectory() {
@@ -923,7 +931,9 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
           itemBuilder: (context, index) => _DirectoryTile(
             entry: entries[index],
             onTap: () => widget.onOpenEntry(entries[index]),
-            menu: ModerationMenuButton(
+            // Signaler / bloquer : appui long (la fiche de la boutique a aussi son menu ⋮)
+            onLongPress: () => showModerationSheet(
+              context,
               repository: widget.repository,
               store: widget.store,
               subject: ModerationSubject(
@@ -932,7 +942,6 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
                 logoUrl: entries[index].logoUrl,
               ),
               onBlocked: widget.onBlocked,
-              iconColor: Colors.white,
             ),
           ),
         ),
@@ -943,7 +952,23 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
           child: Center(
             child: _loadingMore
                 ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2.5))
-                : const SizedBox.shrink(),
+                : _loadMoreFailed
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'La suite de la liste n’a pas pu être chargée.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          TextButton.icon(
+                            onPressed: _loadMore,
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('Réessayer'),
+                          ),
+                        ],
+                      )
+                    : const SizedBox.shrink(),
           ),
         ),
       ),
@@ -960,13 +985,11 @@ class _HomeHeader extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.onOpenTracking,
-    required this.onOpenLink,
   });
 
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onOpenTracking;
-  final VoidCallback onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -994,22 +1017,24 @@ class _HomeHeader extends StatelessWidget {
                 child: Image.asset('assets/logo.png', width: 28, height: 28),
               ),
               const SizedBox(width: 10),
-              Text(
-                'ELM Boutique',
-                style: theme.textTheme.titleMedium?.copyWith(color: onBand, fontWeight: FontWeight.w800),
+              Flexible(
+                child: Text(
+                  'ELM Boutique',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(color: onBand, fontWeight: FontWeight.w800),
+                ),
               ),
               const Spacer(),
-              IconButton(
-                tooltip: 'Mon espace : commandes et services',
-                color: onBand,
-                icon: const Icon(Icons.receipt_long_outlined),
+              // Commandes et services du client : le libellé dit ce que l'icône seule ne disait pas
+              TextButton.icon(
                 onPressed: onOpenTracking,
-              ),
-              IconButton(
-                tooltip: 'Ouvrir un lien de boutique',
-                color: onBand,
-                icon: const Icon(Icons.link_rounded),
-                onPressed: onOpenLink,
+                style: TextButton.styleFrom(
+                  foregroundColor: onBand,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Mon espace'),
               ),
             ],
           ),
@@ -1103,15 +1128,19 @@ class _KindTabsDelegate extends SliverPersistentHeaderDelegate {
 }
 
 class _DirectoryTile extends StatelessWidget {
-  const _DirectoryTile({required this.entry, required this.onTap, required this.menu});
+  const _DirectoryTile({required this.entry, required this.onTap, required this.onLongPress});
 
   static const coverHeight = 112.0;
+
+  /// Hauteur du texte sous la photo à la taille de texte 1 (nom sur 2 lignes compris),
+  /// mise à l'échelle par la grille selon la taille choisie par l'utilisateur
+  static const textHeight = 132.0;
 
   final DirectoryEntry entry;
   final VoidCallback onTap;
 
   /// Signaler / bloquer
-  final Widget menu;
+  final VoidCallback onLongPress;
 
   String get _offer => switch ((entry.hasProducts, entry.hasServices)) {
         (true, true) => 'Produits et services',
@@ -1132,130 +1161,134 @@ class _DirectoryTile extends StatelessWidget {
     // Sans catégorie connue (migration 180 pas encore appliquée), on dit au moins
     // s'il s'agit de produits ou de services
     final what = entry.highlights.isNotEmpty ? entry.highlights.join(' · ') : _offer;
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      elevation: 0,
-      color: scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: scheme.outlineVariant),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: coverHeight,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (hasCover)
-                    ProductImage(url: cover)
-                  else
-                    ColoredBox(
-                      color: scheme.secondaryContainer.withValues(alpha: 0.55),
-                      child: Center(child: BoutiqueLogo(url: entry.logoUrl, size: 64)),
-                    ),
-                  if (hasCover)
-                    Positioned(
-                      left: 8,
-                      bottom: 8,
-                      child: BoutiqueLogo(url: entry.logoUrl, size: 36),
-                    ),
-                  // Note des avis vérifiés : pastille sur la photo (hauteur de carte inchangée)
-                  if (entry.ratingCount > 0 && entry.ratingAverage != null)
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade400),
-                            const SizedBox(width: 3),
-                            Text(
-                              '${formatRating(entry.ratingAverage!)} (${entry.ratingCount})',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  // Signaler / bloquer, lisible sur n'importe quelle photo
-                  Positioned(
-                    top: 2,
-                    right: 2,
-                    child: Material(
-                      color: Colors.black.withValues(alpha: 0.35),
-                      shape: const CircleBorder(),
-                      child: menu,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final place = [
+      if (entry.distanceMeters != null) distanceLabel(entry.distanceMeters!),
+      if ((entry.address ?? '').isNotEmpty)
+        entry.address!
+      else if (entry.distanceMeters == null)
+        _offer,
+    ].join(' · ');
+    final rating = entry.ratingCount > 0 && entry.ratingAverage != null
+        ? 'noté ${formatRating(entry.ratingAverage!)} sur 5, ${entry.ratingCount} avis'
+        : null;
+    // Lecteur d'écran : une seule annonce pour la carte, au lieu de morceaux de texte
+    return Semantics(
+      button: true,
+      label: [entry.name, what, place, if (rating != null) rating].where((t) => t.isNotEmpty).join(', '),
+      onLongPressHint: 'Signaler ou bloquer',
+      excludeSemantics: true,
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        elevation: 0,
+        color: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: scheme.outlineVariant),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: coverHeight,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Text(
-                      entry.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      what,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurface,
-                        height: 1.3,
+                    if (hasCover)
+                      ProductImage(url: cover)
+                    else
+                      ColoredBox(
+                        color: scheme.secondaryContainer.withValues(alpha: 0.55),
+                        child: Center(child: BoutiqueLogo(url: entry.logoUrl, size: 64)),
                       ),
-                    ),
-                    const Spacer(),
-                    Row(
-                      children: [
-                        Icon(
-                          entry.distanceMeters == null ? _offerIcon : Icons.near_me_outlined,
-                          size: 14,
-                          color: scheme.primary,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            [
-                              if (entry.distanceMeters != null) distanceLabel(entry.distanceMeters!),
-                              if ((entry.address ?? '').isNotEmpty)
-                                entry.address!
-                              else if (entry.distanceMeters == null)
-                                _offer,
-                            ].join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                    if (hasCover)
+                      Positioned(
+                        left: 8,
+                        bottom: 8,
+                        child: BoutiqueLogo(url: entry.logoUrl, size: 36),
+                      ),
+                    // Note des avis vérifiés : pastille sur la photo (hauteur de carte inchangée)
+                    if (entry.ratingCount > 0 && entry.ratingAverage != null)
+                      Positioned(
+                        right: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.star_rounded, size: 14, color: Colors.amber.shade400),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${formatRating(entry.ratingAverage!)} (${entry.ratingCount})',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
                   ],
                 ),
               ),
-            ),
-          ],
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        entry.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        what,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurface,
+                          height: 1.3,
+                        ),
+                      ),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          Icon(
+                            entry.distanceMeters == null ? _offerIcon : Icons.near_me_outlined,
+                            size: 14,
+                            color: scheme.primary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              place,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

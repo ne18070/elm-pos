@@ -372,6 +372,11 @@ export async function checkIn(reservationId: string, roomId: string): Promise<Ho
   return data as unknown as HotelReservation;
 }
 
+/**
+ * Check-out : prestations recomptées, total, statut et paiement final en une seule
+ * transaction côté base (hotel_check_out, migration 247). Refusé si la réservation
+ * est déjà close (double clic, autre poste) : le paiement n'est jamais pris deux fois.
+ */
 export async function checkOut(
   reservationId: string,
   roomId: string,
@@ -379,51 +384,21 @@ export async function checkOut(
   sessionId: string | null = null,
   method: 'cash' | 'card' | 'mobile_money' = 'cash',
 ): Promise<HotelReservation> {
-  const now = new Date().toISOString();
-
-  const { data: svcs } = await supabase
-    .from('hotel_services')
-    .select('amount')
-    .eq('reservation_id', reservationId);
-  const total_services = (svcs ?? []).reduce(
-    (sum: number, s: { amount: number }) => sum + Number(s.amount),
-    0
-  );
-
-  const { data: current } = await supabase
-    .from('hotel_reservations')
-    .select('total_room, paid_amount, business_id')
-    .eq('id', reservationId)
-    .single();
-  const total       = Number(current?.total_room ?? 0) + total_services;
-  const existingPaid = Number(current?.paid_amount ?? 0);
-  const newPaid      = existingPaid + additionalPayment;
+  const { error: rpcError } = await supabase.rpc('hotel_check_out' as never, {
+    p_reservation_id: reservationId,
+    p_payment:        additionalPayment > 0 ? additionalPayment : 0,
+    p_method:         method,
+    p_session_id:     sessionId,
+  } as never);
+  if (rpcError) throw new Error((rpcError as { message?: string }).message ?? 'Check-out impossible');
 
   const { data, error } = await supabase
     .from('hotel_reservations')
-    .update({
-      status: 'checked_out',
-      actual_check_out: now,
-      total_services,
-      total,
-      paid_amount: newPaid,
-      updated_at: now,
-    })
-    .eq('id', reservationId)
     .select('*, room:hotel_rooms(*), guest:hotel_guests(*)')
+    .eq('id', reservationId)
     .single();
   if (error) throw new Error(error.message);
   await supabase.from('hotel_rooms').update({ status: 'cleaning' }).eq('id', roomId);
-
-  if (additionalPayment > 0 && current?.business_id) {
-    await addHotelPayment(
-      current.business_id,
-      reservationId,
-      additionalPayment,
-      method,
-      sessionId,
-    );
-  }
   return data as unknown as HotelReservation;
 }
 
@@ -485,28 +460,28 @@ export async function deleteService(id: string, reservationId: string): Promise<
 
 // --- Paiements hôtel ----------------------------------------------------------
 
+/**
+ * Paiement d'une réservation (acompte, paiement en cours de séjour) : la ligne
+ * hotel_payments et le montant payé de la réservation sont écrits ensemble par la
+ * base (add_hotel_payment, migration 247), jamais un total calculé ici — deux
+ * paiements simultanés s'additionnent. Renvoie le nouveau montant payé.
+ * [businessId] : gardé pour les appelants, la base le lit sur la réservation.
+ */
 export async function addHotelPayment(
-  businessId: string,
+  _businessId: string,
   reservationId: string,
   amount: number,
   method: 'cash' | 'card' | 'mobile_money',
   sessionId: string | null,
-): Promise<void> {
-  const { error: pe } = await supabase
-    .from('hotel_payments')
-    .insert({ business_id: businessId, reservation_id: reservationId, session_id: sessionId, amount, method });
-  if (pe) throw new Error(pe.message);
-
-  const { data: res } = await supabase
-    .from('hotel_reservations')
-    .select('paid_amount')
-    .eq('id', reservationId)
-    .single();
-  const newPaid = Number(res?.paid_amount ?? 0) + amount;
-  await supabase
-    .from('hotel_reservations')
-    .update({ paid_amount: newPaid, updated_at: new Date().toISOString() })
-    .eq('id', reservationId);
+): Promise<number> {
+  const { data, error } = await supabase.rpc('add_hotel_payment' as never, {
+    p_reservation_id: reservationId,
+    p_amount:         amount,
+    p_method:         method,
+    p_session_id:     sessionId,
+  } as never);
+  if (error) throw new Error((error as { message?: string }).message ?? 'Paiement impossible');
+  return Number(data);
 }
 
 export async function getRevenueToday(businessId: string): Promise<number> {

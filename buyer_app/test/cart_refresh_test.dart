@@ -29,4 +29,22 @@ void main() {
     expect(cart.total, 2 * 9500 + 10500 + 2000);
     expect(cart.count, 4);
   });
+
+  test('ligne retirée remise à sa place par « Annuler »', () {
+    final cart = Cart();
+    cart
+      ..add(_product('a', 1000))
+      ..add(_product('b', 2000))
+      ..add(_product('c', 3000));
+    final removed = cart.lines[1];
+    cart.decrement(removed.key);
+    expect(cart.lines.map((l) => l.productId), ['a', 'c']);
+
+    cart.reinsert(removed, 1);
+    expect(cart.lines.map((l) => l.productId), ['a', 'b', 'c']);
+
+    // Déjà revenue : pas de doublon
+    cart.reinsert(removed, 0);
+    expect(cart.count, 3);
+  });
 }

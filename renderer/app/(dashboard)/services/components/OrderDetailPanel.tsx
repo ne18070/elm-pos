@@ -193,10 +193,15 @@ export function OrderDetailPanel({ order, currency, catalog, businessId, onClose
           price:      parseFloat(l.price),
           quantity:   l.quantity,
         })),
+        seenTotal: order.total,
       }, { userId: user?.id, userName: user?.full_name, role: user?.role });
       setEditing(false);
       onRefresh(); onClose();
-    } catch (e: any) { notifError(toUserError(e)); }
+    } catch (e: any) {
+      notifError(toUserError(e));
+      // Modifié sur un autre poste : la liste est relue, l'écran redevient juste
+      if (e instanceof ServiceOrderChangedError) onRefresh();
+    }
     finally { setBusy(false); }
   }
 

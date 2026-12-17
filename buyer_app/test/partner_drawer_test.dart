@@ -128,10 +128,15 @@ void main() {
     expect(find.text('Propriétaire'), findsOneWidget);
     expect(find.text('Se déconnecter'), findsOneWidget);
     final list = find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first;
-    for (final label in ['COMPTE', 'Abonnement', 'PARAMÈTRES', 'Avis clients', 'AIDE']) {
+    for (final label in ['COMPTE', 'Abonnement', 'PARAMÈTRES', 'Avis clients', 'AIDE', 'Supprimer mon compte']) {
       await tester.scrollUntilVisible(find.text(label), 120, scrollable: list);
+      // ensureVisible saute sans mise en page : sans ce pump, la recherche suivante
+      // lit des positions périmées et fait défiler au-delà de l'élément
+      await tester.pump();
       expect(find.text(label), findsOneWidget);
     }
+    // Pas de doublons : l'en-tête change de boutique, l'onglet « Ma boutique » est en bas
+    expect(find.text('Changer de boutique'), findsNothing);
     // La déconnexion reste à l'écran, même en bas de la liste
     expect(find.text('Se déconnecter').hitTestable(), findsOneWidget);
   });
