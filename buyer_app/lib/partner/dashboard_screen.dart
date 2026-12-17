@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../utils/format.dart';
+import '../theme.dart';
 import 'expenses_screen.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -238,7 +239,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: _Figure(
                       label: 'Reste à encaisser',
                       value: money(data.toCollect),
-                      color: data.toCollect > 0 ? Colors.orange.shade800 : null,
+                      color: data.toCollect > 0 ? theme.colorScheme.warning : null,
                     ),
                   ),
                   if (data.expensesTotal != null) ...[
@@ -259,7 +260,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _Figure(
                   label: 'Ventes − dépenses',
                   value: money(data.result!),
-                  color: data.result! < 0 ? theme.colorScheme.error : Colors.green.shade700,
+                  color: data.result! < 0 ? theme.colorScheme.error : theme.colorScheme.success,
                   caption: 'Sans le coût d’achat des produits vendus',
                 ),
               ],

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../config.dart';
 import '../utils/format.dart';
+import '../widgets/common.dart';
 import 'delivery_code_sheet.dart';
 import 'delivery_failure.dart';
 import 'order_delivery_fee.dart';
@@ -144,7 +145,7 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const ListSkeleton();
     if (_error != null) {
       return Center(
         child: Padding(
@@ -867,6 +868,26 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                     )
                   : null,
             ),
+            // Consignes du client (« appeler avant », « sans piment ») : à lire en préparant,
+            // donc près du contact, pas sous les totaux
+            if ((order.notes ?? '').trim().isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Note du client',
+                          style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 4),
+                      Text(order.notes!.trim()),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Card(
               margin: EdgeInsets.zero,
@@ -952,24 +973,6 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                     child: const Text('Voir'),
                   ),
                 ],
-              ),
-            ],
-            if ((order.notes ?? '').trim().isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Note du client',
-                          style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
-                      const SizedBox(height: 4),
-                      Text(order.notes!.trim()),
-                    ],
-                  ),
-                ),
               ),
             ],
             if (deliveryFlow &&

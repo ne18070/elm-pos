@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../models/tracking.dart';
+import '../theme.dart';
 import '../utils/format.dart';
 
 /// Logo d'une boutique avec repli sur une icône si absent ou introuvable.
@@ -323,6 +325,152 @@ class OfflineBanner extends StatelessWidget {
               TextButton(onPressed: onRetry, child: const Text('Réessayer')),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Statut d'une réparation / demande de service (attente, en cours, terminé, payé,
+/// annulé), mêmes couleurs dans « Mon espace » et sur l'écran de suivi.
+class ServiceStatusBadge extends StatelessWidget {
+  const ServiceStatusBadge({super.key, required this.status, required this.label});
+
+  final ServiceStatus status;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (background, foreground) = switch (status) {
+      ServiceStatus.termine || ServiceStatus.paye => (scheme.successContainer, scheme.onSuccessContainer),
+      ServiceStatus.annule => (scheme.errorContainer, scheme.onErrorContainer),
+      ServiceStatus.enCours => (scheme.primaryContainer, scheme.onPrimaryContainer),
+      _ => (scheme.warningContainer, scheme.onWarningContainer),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: foreground, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+/// Frise d'étapes (réparation : attente → payé ; livraison : reçue → livrée).
+/// [current] : index de l'étape atteinte, -1 si aucune.
+class StepProgress extends StatelessWidget {
+  const StepProgress({super.key, required this.steps, required this.current});
+
+  final List<String> steps;
+  final int current;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: current < 0 ? null : 'Étape ${current + 1} sur ${steps.length} : ${steps[current]}',
+      excludeSemantics: current >= 0,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (index, step) in steps.indexed)
+            Expanded(
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: 14,
+                    backgroundColor: index <= current ? scheme.primary : scheme.surfaceContainerHighest,
+                    child: Icon(
+                      index < current ? Icons.check : Icons.circle,
+                      size: index < current ? 16 : 8,
+                      color: index <= current ? scheme.onPrimary : scheme.outline,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    step,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontWeight: index == current ? FontWeight.w700 : FontWeight.w400,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chargement d'une liste : des lignes grises à la place des éléments, comme
+/// l'annuaire, plutôt qu'une roue au milieu d'un écran vide. [inline] : dans une
+/// liste qui défile déjà (sous un en-tête), sans défilement propre.
+class ListSkeleton extends StatelessWidget {
+  const ListSkeleton({super.key, this.count = 5, this.padding = const EdgeInsets.all(16), this.inline = false});
+
+  final int count;
+  final EdgeInsetsGeometry padding;
+  final bool inline;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = scheme.surfaceContainerHighest;
+    Widget bar(double widthFactor, double height) => FractionallySizedBox(
+          widthFactor: widthFactor,
+          alignment: Alignment.centerLeft,
+          child: Container(
+            height: height,
+            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
+          ),
+        );
+    final rows = Padding(
+      padding: padding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < count; i++)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(10)),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Longueurs variées : ressemble à une vraie liste
+                        bar(i.isEven ? 0.6 : 0.45, 13),
+                        const SizedBox(height: 8),
+                        bar(i.isEven ? 0.35 : 0.5, 10),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      label: 'Chargement',
+      child: ExcludeSemantics(
+        child: inline
+            ? rows
+            : SingleChildScrollView(physics: const NeverScrollableScrollPhysics(), child: rows),
       ),
     );
   }

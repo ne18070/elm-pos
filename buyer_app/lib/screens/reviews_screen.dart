@@ -132,10 +132,7 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
             ),
             const SizedBox(height: 8),
             if (_loading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 32),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const ListSkeleton(count: 3, inline: true, padding: EdgeInsets.only(top: 8))
             else if (_reviews.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 32),

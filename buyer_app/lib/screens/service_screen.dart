@@ -388,7 +388,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
   }
 
   Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const ListSkeleton();
     if (_blocked != null) return BlockedBusinessView(name: _blocked!.name, onUnblock: _unblock);
     if (_error != null || _info == null) {
       return ErrorView(

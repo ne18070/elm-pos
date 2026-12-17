@@ -227,6 +227,33 @@ enum PaymentMethod {
 
   const PaymentMethod(this.apiValue);
   final String apiValue;
+
+  static PaymentMethod? parse(String? value) => values.where((m) => m.apiValue == value).firstOrNull;
+
+  /// Comment régler, dit au client après la commande (confirmation, puis détail
+  /// de la commande). [feePending] : frais de livraison encore à fixer.
+  String hint({required bool isDelivery, bool feePending = false}) {
+    switch (this) {
+      case PaymentMethod.paymentLink:
+        return 'Vous recevrez un lien de paiement sur votre WhatsApp très prochainement.';
+      case PaymentMethod.mobileMoney:
+        if (isDelivery && feePending) {
+          return 'Vous réglerez par Mobile Money (Wave, Orange Money…) à la livraison. '
+              'La boutique vous communiquera le montant exact avec les frais de livraison.';
+        }
+        return isDelivery
+            ? 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler à la livraison.'
+            : 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler en boutique.';
+      case PaymentMethod.cash:
+        if (isDelivery && feePending) {
+          return 'Vous réglerez en espèces à la livraison. '
+              'La boutique vous communiquera le montant exact avec les frais de livraison.';
+        }
+        return isDelivery
+            ? 'Préparez le montant exact en espèces pour régler à la remise de votre commande.'
+            : 'Rendez-vous en boutique et réglez en espèces lors du retrait.';
+    }
+  }
 }
 
 class BoutiqueOrderItem {

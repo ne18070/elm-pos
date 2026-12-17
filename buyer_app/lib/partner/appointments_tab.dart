@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/appointment.dart';
+import '../widgets/common.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -206,7 +207,7 @@ class _PartnerAppointmentsTabState extends State<PartnerAppointmentsTab> with Au
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const ListSkeleton();
     if (_error != null) {
       return Center(
         child: Padding(

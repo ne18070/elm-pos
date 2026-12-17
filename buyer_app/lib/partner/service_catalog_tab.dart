@@ -118,7 +118,7 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
   }
 
   Widget _buildBody() {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const ListSkeleton();
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
 
     final theme = Theme.of(context);

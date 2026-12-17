@@ -16,6 +16,7 @@ import '../services/push_service.dart';
 import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
 import '../utils/format.dart';
+import '../utils/server_message.dart';
 import '../widgets/phone_field.dart';
 
 /// Demande de rendez-vous : prestation (facultative), jour, créneau souhaité, coordonnées.
@@ -456,7 +457,11 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
         SnackBar(content: Text(action == 'accept' ? 'Rendez-vous confirmé' : 'Rendez-vous annulé')),
       );
     } on PostgrestException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(clientServerMessage(e, fallback: 'Action refusée. Actualisez le rendez-vous et réessayez.')),
+        ));
+      }
       // Ex. proposition changée entre-temps : afficher l'état réel
       unawaited(_refresh());
     } catch (_) {

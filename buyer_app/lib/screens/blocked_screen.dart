@@ -41,7 +41,7 @@ class _BlockedScreenState extends State<BlockedScreen> {
       appBar: AppBar(title: const Text('Boutiques bloquées')),
       body: SafeArea(
         child: blocked == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const ListSkeleton(count: 3)
             : blocked.isEmpty
                 ? const Center(
                     child: Padding(

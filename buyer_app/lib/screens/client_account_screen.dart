@@ -10,6 +10,7 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../services/push_service.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/busy_dialog.dart';
 import '../widgets/common.dart';
 import '../utils/format.dart';
@@ -777,6 +778,25 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
             ),
             const SizedBox(height: 16),
           ],
+          // Le risque le plus grave (perdre le téléphone = perdre le compte) : en tête,
+          // pas sous la liste des boutiques
+          if (_hasRecoveryCode == false && (_passkeys?.isEmpty ?? true)) ...[
+            Card(
+              color: scheme.tertiaryContainer,
+              child: ListTile(
+                leading: Icon(Icons.key_rounded, color: scheme.onTertiaryContainer),
+                title: Text('Créez un code de secours',
+                    style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  'Sans lui, perdre ce téléphone, c’est perdre votre compte.',
+                  style: TextStyle(color: scheme.onTertiaryContainer),
+                ),
+                trailing: Icon(Icons.chevron_right_rounded, color: scheme.onTertiaryContainer),
+                onTap: _showRecoveryCode,
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
           Text(
             'Vos boutiques sont liées automatiquement dès votre première commande avec votre numéro vérifié : '
             'vos achats, commandes, réparations et services chez elles arrivent dans « Mon espace ».',
@@ -849,20 +869,6 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
           if (_hasRecoveryCode != null) ...[
             const SizedBox(height: 20),
             const SectionTitle('Mon compte'),
-            if (_hasRecoveryCode == false && (_passkeys?.isEmpty ?? true))
-              Card(
-                color: scheme.tertiaryContainer,
-                child: ListTile(
-                  leading: Icon(Icons.key_rounded, color: scheme.onTertiaryContainer),
-                  title: Text('Créez un code de secours',
-                      style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w700)),
-                  subtitle: Text(
-                    'Sans lui, perdre ce téléphone, c’est perdre votre compte.',
-                    style: TextStyle(color: scheme.onTertiaryContainer),
-                  ),
-                  onTap: _showRecoveryCode,
-                ),
-              ),
             Card(
               child: Column(
                 children: [
@@ -1136,7 +1142,7 @@ class _ProfileFormState extends State<_ProfileForm> {
           ),
           if (widget.error != null) ...[
             const SizedBox(height: 14),
-            Text(widget.error!, style: TextStyle(color: theme.colorScheme.error)),
+            FormNotice(widget.error!),
           ],
           const SizedBox(height: 24),
           FilledButton(

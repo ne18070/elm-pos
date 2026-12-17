@@ -110,6 +110,10 @@ class _TrackingScreenState extends State<TrackingScreen> {
         ),
         knownDate: data.createdAt != null,
       );
+      // « Mon espace » montre ce statut dans la liste, sans rouvrir chaque suivi
+      unawaited(widget.store.saveTrackedStatuses({
+        widget.token: TrackedStatus(status: data.status, label: data.statusLabel),
+      }));
       if (mounted) {
         setState(() {
           _data = data;
@@ -216,7 +220,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
                         if (data.subject != null)
                           Text(data.subject!, style: theme.textTheme.bodySmall),
                         const SizedBox(height: 6),
-                        _StatusChip(data: data),
+                        ServiceStatusBadge(status: data.status, label: data.statusLabel),
                       ],
                     ),
                   ),
@@ -311,31 +315,6 @@ class _TrackingScreenState extends State<TrackingScreen> {
   }
 }
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.data});
-
-  final TrackingData data;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final (background, foreground) = switch (data.status) {
-      ServiceStatus.termine || ServiceStatus.paye => (Colors.green.shade100, Colors.green.shade900),
-      ServiceStatus.annule => (scheme.errorContainer, scheme.onErrorContainer),
-      ServiceStatus.enCours => (scheme.primaryContainer, scheme.onPrimaryContainer),
-      _ => (Colors.amber.shade100, Colors.brown.shade900),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(999)),
-      child: Text(
-        data.statusLabel,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(color: foreground, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
 /// Frise attente → en cours → terminé → payé (comme la page web).
 class _Progress extends StatelessWidget {
   const _Progress({required this.status});
@@ -352,35 +331,9 @@ class _Progress extends StatelessWidget {
         child: const ListTile(leading: Icon(Icons.cancel_outlined), title: Text('Demande annulée')),
       );
     }
-    final current = ServiceStatus.steps.indexOf(status);
-    return Row(
-      children: [
-        for (final (index, step) in ServiceStatus.steps.indexed) ...[
-          Expanded(
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: index <= current ? scheme.primary : scheme.surfaceContainerHighest,
-                  child: Icon(
-                    index < current ? Icons.check : Icons.circle,
-                    size: index < current ? 16 : 8,
-                    color: index <= current ? scheme.onPrimary : scheme.outline,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  step.label,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontWeight: index == current ? FontWeight.w700 : FontWeight.w400,
-                      ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
+    return StepProgress(
+      steps: [for (final step in ServiceStatus.steps) step.label],
+      current: ServiceStatus.steps.indexOf(status),
     );
   }
 }

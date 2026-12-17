@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../utils/format.dart';
+import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -87,7 +88,7 @@ class _PartnerServiceOrdersTabState extends State<PartnerServiceOrdersTab> with 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const ListSkeleton();
     if (_error != null) {
       return Center(
         child: Padding(

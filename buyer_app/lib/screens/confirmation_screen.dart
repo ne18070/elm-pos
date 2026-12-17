@@ -66,30 +66,6 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     }
   }
 
-  /// [feePending] : frais de livraison encore à fixer par la boutique, le total va changer
-  String _paymentHint(bool isDelivery, {bool feePending = false}) {
-    switch (widget.paymentMethod) {
-      case PaymentMethod.paymentLink:
-        return 'Vous recevrez un lien de paiement sur votre WhatsApp très prochainement.';
-      case PaymentMethod.mobileMoney:
-        if (isDelivery && feePending) {
-          return 'Vous réglerez par Mobile Money (Wave, Orange Money…) à la livraison. '
-              'La boutique vous communiquera le montant exact avec les frais de livraison.';
-        }
-        return isDelivery
-            ? 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler à la livraison.'
-            : 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler en boutique.';
-      case PaymentMethod.cash:
-        if (isDelivery && feePending) {
-          return 'Vous réglerez en espèces à la livraison. '
-              'La boutique vous communiquera le montant exact avec les frais de livraison.';
-        }
-        return isDelivery
-            ? 'Préparez le montant exact en espèces pour régler à la remise de votre commande.'
-            : 'Rendez-vous en boutique et réglez en espèces lors du retrait.';
-    }
-  }
-
   /// La commande telle que « Mon espace » la montre (même statut, mêmes mots)
   MyOrder _asMyOrder(BoutiqueOrderDetail order) => MyOrder(
         id: order.id,
@@ -263,7 +239,7 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                _paymentHint(order.isDelivery, feePending: order.deliveryFeePending),
+                widget.paymentMethod.hint(isDelivery: order.isDelivery, feePending: order.deliveryFeePending),
               ),
             ),
           ),

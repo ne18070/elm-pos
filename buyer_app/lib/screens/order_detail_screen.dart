@@ -169,7 +169,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final order = _order;
     return Scaffold(
       appBar: AppBar(title: Text(order.isOnline ? 'Ma commande' : 'Mon achat')),
-      bottomNavigationBar: order.canReorder
+      // Commande en cours : le suivi passe avant. « Commander à nouveau » ne devient
+      // l'action principale qu'une fois la commande terminée (sinon lien en bas de page)
+      bottomNavigationBar: order.canReorder && !order.isOpen
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -206,7 +208,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
               ],
             ),
             const SizedBox(height: 20),
-            OrderStageCard(order: order, refreshing: _spinner),
+            OrderStageCard(
+              order: order,
+              refreshing: _spinner,
+              payment: PaymentMethod.parse(order.paymentMethod),
+              feePending: _detail?.deliveryFeePending ?? false,
+            ),
+            if (order.progressSteps case final steps?) ...[
+              const SizedBox(height: 16),
+              StepProgress(steps: steps, current: order.progressIndex),
+            ],
             if (_detail?.deliveryFailedText case final failed?) ...[
               const SizedBox(height: 12),
               _DeliveryNotice(
@@ -292,6 +303,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 'Les frais de livraison s’ajouteront à ce total. Vous serez prévenu dès que la boutique les aura fixés.',
                 style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
+            if (order.canReorder && order.isOpen) ...[
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _reorder,
+                  icon: const Icon(Icons.replay_rounded),
+                  label: const Text('Commander à nouveau'),
+                ),
+              ),
+            ],
             // Avis vérifié : commande payée et remise, une seule fois
             if (_detail?.canReview ?? false) ...[
               const SizedBox(height: 24),
@@ -330,10 +351,23 @@ class _DeliveryNotice extends StatelessWidget {
 
 /// Étape de la commande, lisible d'un coup d'œil.
 class OrderStageCard extends StatelessWidget {
-  const OrderStageCard({super.key, required this.order, this.refreshing = false});
+  const OrderStageCard({
+    super.key,
+    required this.order,
+    this.refreshing = false,
+    this.payment,
+    this.feePending = false,
+  });
 
   final MyOrder order;
   final bool refreshing;
+
+  /// Moyen de paiement choisi à la commande : la consigne dit comment régler
+  /// (Mobile Money, espèces, lien) au lieu d'une phrase générale
+  final PaymentMethod? payment;
+
+  /// Frais de livraison encore à fixer : le montant exact viendra de la boutique
+  final bool feePending;
 
   @override
   Widget build(BuildContext context) {
@@ -347,7 +381,8 @@ class OrderStageCard extends StatelessWidget {
           order.isOutForDelivery
               ? 'Votre commande est en route : vous réglez le livreur à la remise.'
               : order.isOnline
-                  ? 'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
+                  ? payment?.hint(isDelivery: order.isDelivery, feePending: feePending) ??
+                      'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
                   : 'Montant restant à régler en boutique.',
         ),
       MyOrderStage.toHandOver => (

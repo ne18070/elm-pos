@@ -62,6 +62,7 @@ class MyOrder {
     this.itemCount = 0,
     this.placedInApp = false,
     this.deliveryCode,
+    this.paymentMethod,
   });
 
   /// Ligne de client_app_purchases
@@ -106,6 +107,7 @@ class MyOrder {
         itemCount: _toInt(json['item_count']),
         placedInApp: true,
         deliveryCode: json['delivery_code'] as String?,
+        paymentMethod: json['payment_method'] as String?,
       );
 
   final String? id;
@@ -132,6 +134,11 @@ class MyOrder {
   /// Code à donner au livreur (migration 213), gardé sur le téléphone : il doit
   /// rester lisible sans réseau quand le livreur est à la porte
   final String? deliveryCode;
+
+  /// Moyen de paiement choisi à la commande (PaymentMethod.apiValue), gardé sur le
+  /// téléphone : la consigne de paiement reste juste après l'écran de confirmation.
+  /// null pour un achat en caisse ou une commande d'une ancienne version.
+  final String? paymentMethod;
 
   /// Code à afficher : une livraison encore attendue
   String? get codeToShow => isDelivery && isOpen && deliveryStatus != 'delivered' ? deliveryCode : null;
@@ -164,6 +171,20 @@ class MyOrder {
   }
 
   bool get isOpen => stage == MyOrderStage.toPay || stage == MyOrderStage.toHandOver;
+
+  /// Étapes d'une livraison en ligne, pour la frise du détail (null : retrait,
+  /// achat en caisse ou commande annulée — une seule étape à montrer)
+  static const deliverySteps = ['Reçue', 'En préparation', 'En route', 'Livrée'];
+  List<String>? get progressSteps =>
+      isOnline && isDelivery && stage != MyOrderStage.cancelled ? deliverySteps : null;
+
+  /// Étape atteinte dans [progressSteps] (le paiement est dit par [stageLabel])
+  int get progressIndex {
+    if (deliveryStatus == 'delivered' || stage == MyOrderStage.done) return 3;
+    if (isOutForDelivery) return 2;
+    if (deliveryStatus == 'picking' || deliveryStatus == 'assigned') return 1;
+    return 0;
+  }
 
   /// Le livreur est parti avec la commande (delivery_status out_for_delivery, migration 204)
   bool get isOutForDelivery => isDelivery && deliveryStatus == 'out_for_delivery';
@@ -231,6 +252,7 @@ class MyOrder {
         itemCount: other.itemCount > 0 ? other.itemCount : itemCount,
         placedInApp: placedInApp || other.placedInApp,
         deliveryCode: other.deliveryCode ?? deliveryCode,
+        paymentMethod: other.paymentMethod ?? paymentMethod,
       );
 
   Map<String, Object?> toJson() => {
@@ -249,6 +271,7 @@ class MyOrder {
         'items': items.map((i) => i.toJson()).toList(),
         'item_count': itemCount,
         'delivery_code': deliveryCode,
+        if (paymentMethod != null) 'payment_method': paymentMethod,
       };
 }
 

@@ -441,6 +441,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               ),
           ],
           placedInApp: true,
+          // Consigne de paiement du détail de la commande (« Mon espace »)
+          paymentMethod: _payment.apiValue,
         ),
       );
       // Passée sur ce téléphone : sa livraison sera une réussite « vue ici » (AppRating)

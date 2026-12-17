@@ -237,3 +237,18 @@ ThemeData buildElmTheme(Brightness brightness) {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: scheme.primary),
   );
 }
+
+/// Couleurs « réussi » et « en attente », absentes du ColorScheme : une version
+/// claire et une sombre (des teintes fixes comme Colors.green.shade100 restaient
+/// pâles et criardes en mode sombre). Contraste ≥ 4,5:1 sur la surface du thème.
+extension ElmStatusColors on ColorScheme {
+  bool get _dark => brightness == Brightness.dark;
+
+  Color get success => _dark ? const Color(0xFF81C784) : const Color(0xFF2E7D32);
+  Color get successContainer => _dark ? const Color(0xFF1E3A24) : const Color(0xFFDCEFDD);
+  Color get onSuccessContainer => _dark ? const Color(0xFFC8E6C9) : const Color(0xFF1B5E20);
+
+  Color get warning => _dark ? const Color(0xFFFFB74D) : const Color(0xFFB45309);
+  Color get warningContainer => _dark ? const Color(0xFF3D2E12) : const Color(0xFFFDF0D2);
+  Color get onWarningContainer => _dark ? const Color(0xFFFFE0B2) : const Color(0xFF5C3B00);
+}

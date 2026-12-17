@@ -8,6 +8,7 @@ import '../models/boutique.dart';
 import '../models/delivery_point.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
+import '../models/tracking.dart';
 import '../utils/format.dart';
 
 class RecentBoutique {
@@ -145,6 +146,27 @@ class TrackedRequest {
       };
 }
 
+/// Dernier statut connu d'un suivi (réparation, demande de service), gardé sur le
+/// téléphone : « Mon espace » l'affiche tout de suite, même hors ligne, puis le relit.
+class TrackedStatus {
+  const TrackedStatus({required this.status, required this.label});
+
+  factory TrackedStatus.fromJson(Map<String, dynamic> json) => TrackedStatus(
+        status: ServiceStatus.values.asNameMap()[json['s']] ?? ServiceStatus.inconnu,
+        label: '${json['l'] ?? ''}',
+      );
+
+  final ServiceStatus status;
+
+  /// Libellé du serveur (dossiers : leur propre statut, sans [ServiceStatus])
+  final String label;
+
+  /// Payé ou annulé : ne changera plus, inutile de le relire
+  bool get isFinal => status == ServiceStatus.paye || status == ServiceStatus.annule;
+
+  Map<String, Object?> toJson() => {'s': status.name, 'l': label};
+}
+
 /// Boutique bloquée par l'acheteur : masquée de l'annuaire et des visites récentes.
 class BlockedBusiness {
   const BlockedBusiness({
@@ -226,6 +248,7 @@ class LocalStore {
   static const _trackedKey = 'tracked_requests';
   static const _trackedMax = 50;
   static const _dismissedKey = 'dismissed_trackings';
+  static const _trackedStatusKey = 'tracked_statuses';
   static const _blockedKey = 'blocked_businesses';
   static const _termsKey = 'terms_accepted_version';
   static const _deviceIdKey = 'device_id';
@@ -735,6 +758,35 @@ class LocalStore {
     final next = (await trackedRequests()).where((r) => !(r.fromAccount && tokens.contains(r.token))).toList();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_trackedKey, jsonEncode(next.map((r) => r.toJson()).toList()));
+  }
+
+  /// Derniers statuts connus des suivis, par jeton
+  Future<Map<String, TrackedStatus>> trackedStatuses() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_trackedStatusKey);
+    if (raw == null) return {};
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map) return {};
+      return {
+        for (final e in map.entries)
+          if (e.value is Map) '${e.key}': TrackedStatus.fromJson(Map<String, dynamic>.from(e.value as Map)),
+      };
+    } on FormatException {
+      return {};
+    }
+  }
+
+  /// Enregistre des statuts relus ; ceux des suivis qui ne sont plus dans la liste partent.
+  Future<Map<String, TrackedStatus>> saveTrackedStatuses(Map<String, TrackedStatus> updates) async {
+    final known = {for (final r in await trackedRequests()) r.token};
+    final next = {
+      for (final e in {...await trackedStatuses(), ...updates}.entries)
+        if (known.contains(e.key)) e.key: e.value,
+    };
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_trackedStatusKey, jsonEncode({for (final e in next.entries) e.key: e.value.toJson()}));
+    return next;
   }
 
   Future<List<TrackedRequest>> forgetTracking(String token) async {

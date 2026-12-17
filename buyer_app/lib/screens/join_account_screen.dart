@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/client_account.dart';
 import '../services/push_service.dart';
+import '../utils/server_message.dart';
 import 'sms_code_screen.dart';
 
 /// Issue de la vérification du numéro par SMS (« Vérifier mon numéro »)
@@ -246,7 +247,9 @@ class _JoinAccountScreenState extends State<JoinAccountScreen> {
     } on ClientCodeException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } on PostgrestException catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) {
+        setState(() => _error = clientServerMessage(e, fallback: 'Ce code n’a pas pu être vérifié. Réessayez.'));
+      }
     } catch (_) {
       if (mounted) setState(() => _error = 'Connexion impossible. Vérifiez le réseau et réessayez.');
     } finally {

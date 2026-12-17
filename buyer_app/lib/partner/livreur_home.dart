@@ -13,6 +13,7 @@ import 'delivery_code_sheet.dart';
 import 'delivery_failure.dart';
 import 'handover_location.dart';
 import '../widgets/contact_sheet.dart';
+import '../widgets/common.dart';
 import 'livreur_cash.dart';
 import 'livreur_search.dart';
 import 'partner_alert_cleanup.dart';
@@ -613,7 +614,38 @@ class _LivreurHomeState extends State<LivreurHome> {
   }
 
   /// Un client l'a choisi (migration 232) : ✋ d'accord, ou refus
+  /// Refus = définitif (la demande disparaît, sans retour possible) :
+  /// confirmé d'abord, un tap de travers ne doit pas lâcher une livraison
+  Future<bool> _confirmRefusal({required String title, required String message, required String action}) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Retour')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _answerClient(ClientLivreurRequest request, bool accept) async {
+    if (!accept &&
+        !await _confirmRefusal(
+          title: request.raised ? 'Ne plus livrer cette commande ?' : 'Refuser cette livraison ?',
+          message: 'La commande de ${request.customerName.isEmpty ? 'ce client' : request.customerName} '
+              'chez ${request.businessName} ne vous sera pas confiée. Vous ne pourrez pas revenir sur ce choix.',
+          action: request.raised ? 'Je ne peux plus' : 'Refuser',
+        )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() => _busyId = request.id);
     try {
       await widget.repository.respondClientLivreur(request.id, accept);
@@ -631,6 +663,15 @@ class _LivreurHomeState extends State<LivreurHome> {
 
   /// La boutique demande à le rattacher (migration 231) : accepter ou refuser
   Future<void> _answerLink(LivreurLinkRequest request, bool accept) async {
+    if (!accept &&
+        !await _confirmRefusal(
+          title: 'Refuser la demande de ${request.businessName} ?',
+          message: 'Vous ne livrerez pas pour cette boutique et ne verrez pas ses commandes.',
+          action: 'Refuser',
+        )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() => _busyId = request.id);
     try {
       await widget.repository.answerLinkRequest(request.id, accept);
@@ -721,7 +762,7 @@ class _LivreurHomeState extends State<LivreurHome> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const ListSkeleton()
           : _error != null
               ? Center(
                   child: Padding(

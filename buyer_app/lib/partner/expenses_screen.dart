@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../utils/format.dart';
+import '../widgets/common.dart';
 import 'dashboard_screen.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -215,10 +216,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 ]),
               )
             else if (data == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 80),
-                child: Center(child: CircularProgressIndicator()),
-              )
+              const ListSkeleton(inline: true, padding: EdgeInsets.only(top: 8))
             else ...[
               Card(
                 margin: EdgeInsets.zero,

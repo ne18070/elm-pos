@@ -52,6 +52,14 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   List<LoyaltyCard>? _cards;
   List<Appointment> _appointments = const [];
 
+  /// Dernier statut connu de chaque suivi (jeton) : affiché dans la liste, sans
+  /// avoir à ouvrir chaque réparation pour savoir où elle en est
+  Map<String, TrackedStatus> _statuses = const {};
+
+  /// Cartes de fidélité pas chargées (réseau) : on le dit, plutôt qu'un faux
+  /// « aucune carte » qui ferait croire les points perdus
+  bool _loyaltyFailed = false;
+
   /// Éléments retirés à l'écran, en attente de la fin du message « Annuler »
   /// (clés `order:…`, `request:…`, `appointment:…`) : masqués même si une
   /// relecture les ramène entre-temps
@@ -81,17 +89,21 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
     final hidden = await widget.store.hiddenOrders();
     final requests = await widget.store.trackedRequests();
     final appointments = await widget.store.myAppointments();
+    final statuses = await widget.store.trackedStatuses();
     if (!mounted) return;
     setState(() {
       _orders = mergeMyOrders(local, const [], hidden: hidden);
       _requests = requests;
       _appointments = appointments;
+      _statuses = statuses;
     });
     _openPendingOrder();
     _openPendingAppointment();
     unawaited(_refreshAppointments(appointments));
     await Future.wait([_syncAccount(local, hidden), _refreshLocalStatuses(local)]);
     _openPendingOrder();
+    // Après la synchro du compte : elle a pu ajouter des suivis
+    await _refreshRequestStatuses();
     unawaited(_noteSuccesses());
   }
 
@@ -225,12 +237,33 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
   }
 
   Future<void> _loadLoyalty() async {
+    if (_loyaltyFailed && mounted) setState(() => _loyaltyFailed = false);
     try {
       final cards = await ClientAccount.instance.loyalty();
       if (mounted) setState(() => _cards = cards);
     } catch (_) {
-      if (mounted) setState(() => _cards ??= const []);
+      // Cartes déjà affichées : on les garde ; sinon, message et « Réessayer »
+      if (mounted && _cards == null) setState(() => _loyaltyFailed = true);
     }
+  }
+
+  /// Statut à jour des suivis pas encore terminés (payé / annulé ne bougent plus)
+  Future<void> _refreshRequestStatuses() async {
+    final requests = _requests ?? const <TrackedRequest>[];
+    final updates = <String, TrackedStatus>{};
+    for (final request in requests.where((r) => !(_statuses[r.token]?.isFinal ?? false)).take(15)) {
+      try {
+        final data = await widget.repository.tracking(request.token);
+        updates[request.token] = TrackedStatus(status: data.status, label: data.statusLabel);
+      } on TrackingException {
+        continue; // lien expiré ou retiré par la boutique : les autres peuvent répondre
+      } catch (_) {
+        break; // hors ligne : inutile d'insister sur les suivants
+      }
+    }
+    if (updates.isEmpty) return;
+    final next = await widget.store.saveTrackedStatuses(updates);
+    if (mounted) setState(() => _statuses = next);
   }
 
   /// Statut à jour des commandes en ligne encore ouvertes, relu par leur jeton.
@@ -371,7 +404,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
 
   Widget _buildOrders(bool hasAccount) {
     final orders = _orders?.where((o) => !_removing.contains('order:${o.key}')).toList();
-    if (orders == null) return const Center(child: CircularProgressIndicator());
+    if (orders == null) return const ListSkeleton();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -401,7 +434,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
 
   Widget _buildRequests(bool hasAccount) {
     final requests = _requests?.where((r) => !_removing.contains('request:${r.token}')).toList();
-    if (requests == null) return const Center(child: CircularProgressIndicator());
+    if (requests == null) return const ListSkeleton();
     final appointments = _appointments.where((a) => !_removing.contains('appointment:${a.token}')).toList();
     return RefreshIndicator(
       onRefresh: _load,
@@ -461,7 +494,17 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
                   contentPadding: const EdgeInsets.only(left: 16, right: 4),
                   leading: const Icon(Icons.assignment_outlined),
                   title: Text(request.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: Text('${request.businessName} · ${formatDateTime(request.createdAt)}'),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${request.businessName} · ${formatDateTime(request.createdAt)}'),
+                      // Où en est la demande, sans l'ouvrir (« le client n'a jamais à appeler »)
+                      if (_statuses[request.token] case final known? when known.label.trim().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        ServiceStatusBadge(status: known.status, label: known.label),
+                      ],
+                    ],
+                  ),
                   onTap: () => _openRequest(request),
                   trailing: IconButton(
                     tooltip: 'Retirer de mes suivis',
@@ -479,7 +522,14 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> {
 extension on _MyTrackingScreenState {
   Widget _buildLoyalty(bool hasAccount) {
     final cards = _cards;
-    if (hasAccount && cards == null) return const Center(child: CircularProgressIndicator());
+    if (hasAccount && cards == null && _loyaltyFailed) {
+      return ErrorView(
+        message: 'Vos cartes de fidélité n’ont pas pu être chargées. Vos points ne sont pas perdus : '
+            'vérifiez votre connexion.',
+        onRetry: _loadLoyalty,
+      );
+    }
+    if (hasAccount && cards == null) return const ListSkeleton(count: 2);
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(

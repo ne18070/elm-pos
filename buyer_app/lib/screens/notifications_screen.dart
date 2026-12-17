@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../data/client_account.dart';
 import '../services/push_service.dart';
+import '../theme.dart';
 
 /// Réglages et diagnostic des notifications (menu ⋮ › Notifications).
 ///
@@ -243,7 +244,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               },
               size: 20,
               color: switch (_test) {
-                _TestState.received => Colors.green.shade600,
+                _TestState.received => Theme.of(context).colorScheme.success,
                 _TestState.failed => colors.error,
                 _ => colors.onSurfaceVariant,
               },
@@ -303,7 +304,7 @@ class _StatusCard extends StatelessWidget {
               'Vérifiez votre connexion internet puis tirez vers le bas pour réessayer.',
         ),
     };
-    final tone = ok ? Colors.green.shade600 : colors.error;
+    final tone = ok ? colors.success : colors.error;
     return Card(
       elevation: 0,
       color: tone.withValues(alpha: 0.10),
@@ -360,7 +361,7 @@ class _Checklist extends StatelessWidget {
                   null => Icons.remove_circle_outline,
                 },
                 color: switch (state) {
-                  true => Colors.green.shade600,
+                  true => Theme.of(context).colorScheme.success,
                   false => colors.error,
                   null => colors.onSurfaceVariant,
                 },
