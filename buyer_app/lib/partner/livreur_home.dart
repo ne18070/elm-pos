@@ -10,6 +10,7 @@ import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import 'delivery_code_sheet.dart';
+import 'delivery_departure.dart';
 import 'delivery_failure.dart';
 import 'handover_location.dart';
 import '../widgets/contact_sheet.dart';
@@ -88,7 +89,7 @@ typedef _Delivery = ({PartnerBusiness shop, PartnerOrder order});
 typedef _Claim = ({PartnerBusiness shop, ClaimableOrder order});
 
 /// Onglets de « Mes livraisons »
-enum LivreurTab { deliver, claim, done }
+enum LivreurTab { claim, deliver, done }
 
 /// Onglet à montrer à la place de [current] quand il est vide et qu'un autre ne
 /// l'est pas : au chargement (rien choisi encore) ou pendant une recherche. Un onglet
@@ -108,9 +109,13 @@ LivreurTab? livreurAutoTab({
 }
 
 class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStateMixin {
-  /// À livrer / À prendre / Livrées : une liste courte par onglet, avec son compteur
-  late final TabController _tabs = TabController(length: LivreurTab.values.length, vsync: this)
-    ..addListener(_onTabChanged);
+  /// À prendre / À livrer / Livrées : une liste courte par onglet, avec son compteur.
+  /// S'ouvre sur « À livrer » : le travail en cours d'abord.
+  late final TabController _tabs = TabController(
+    length: LivreurTab.values.length,
+    initialIndex: LivreurTab.deliver.index,
+    vsync: this,
+  )..addListener(_onTabChanged);
 
   /// Le livreur a touché un onglet lui-même (pas un changement automatique)
   bool _userPickedTab = false;
@@ -601,6 +606,18 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
     );
   }
 
+  /// « Démarrer la livraison », puis rappel du code au client proposé
+  Future<void> _start(PartnerBusiness shop, PartnerOrder order) async {
+    var started = false;
+    await _run(order, () async {
+      await widget.repository.startDelivery(order.id);
+      started = true;
+      return true;
+    }, 'Bonne route ! Commande en cours de livraison');
+    if (!started || !mounted) return;
+    await offerDeliveryCodeReminder(context, order, shopName: shop.name, currency: shop.currency);
+  }
+
   /// « J'arrive » : notification au client, ou WhatsApp prêt à envoyer s'il n'a pas l'appli
   Future<void> _announce(PartnerBusiness shop, PartnerOrder order) async {
     bool? notified;
@@ -870,8 +887,9 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
             : TabBar(
                 controller: _tabs,
                 tabs: [
-                  Tab(text: label('À livrer', counts[LivreurTab.deliver]!)),
+                  // Même ordre que LivreurTab
                   Tab(text: label('À prendre', counts[LivreurTab.claim]!)),
+                  Tab(text: label('À livrer', counts[LivreurTab.deliver]!)),
                   Tab(text: label('Livrées', counts[LivreurTab.done]!)),
                 ],
               ),
@@ -957,11 +975,7 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
                                   currency: shop.currency,
                                   shopName: _multi ? shop.name : null,
                                   busy: _busyId == order.id,
-                                  onStart: () => _run(
-                                    order,
-                                    () => widget.repository.startDelivery(order.id),
-                                    'Bonne route ! Commande en cours de livraison',
-                                  ),
+                                  onStart: () => _start(shop, order),
                                   onCollect: () => _collect(shop, order),
                                   onArriving: () => _announce(shop, order),
                                   onFailed: () => _reportFailed(order),

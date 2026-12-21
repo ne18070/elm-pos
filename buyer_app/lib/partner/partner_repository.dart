@@ -655,6 +655,17 @@ class PartnerRepository {
 
   /// Ventes, reste à encaisser, dépenses et meilleures ventes de la période
   Future<PartnerDashboard> dashboard(String businessId, StatsPeriod period) async {
+    final compare = period.compareWith;
+    if (compare == null) return _dashboard(businessId, period);
+    final (data, previous) = await (
+      _dashboard(businessId, period),
+      // Comparaison illisible : les chiffres s'affichent sans elle
+      _dashboard(businessId, compare).then((d) => d.salesTotal).catchError((Object _) => 0.0),
+    ).wait;
+    return data.comparedTo(compare.label, previous);
+  }
+
+  Future<PartnerDashboard> _dashboard(String businessId, StatsPeriod period) async {
     final row = await _db.rpc('partner_dashboard', params: {
       'p_business_id': businessId,
       'p_start': StatsPeriod.iso(period.start),

@@ -292,6 +292,7 @@ class PartnerOrder {
     this.canReportDelivery = false,
     this.clientLivreurLabel,
     this.clientLivreurStatus,
+    this.source,
   });
 
   factory PartnerOrder.fromJson(Map<String, dynamic> json) => PartnerOrder(
@@ -338,9 +339,14 @@ class PartnerOrder {
         canReportDelivery: json.containsKey('delivery_failed_at'),
         clientLivreurLabel: json['client_livreur_label'] as String?,
         clientLivreurStatus: json['client_livreur_status'] as String?,
+        source: json['source'] as String?,
       );
 
   final String id;
+
+  /// null : pas demandé (lectures déjà limitées à la boutique en ligne)
+  final String? source;
+  bool get isOnline => source == null || source == 'boutique';
   final DateTime createdAt;
 
   /// Preuve de remise (migration 213) : code · no_code (motif dans [handoverNote]) ·

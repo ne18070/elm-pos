@@ -10,6 +10,7 @@ import { useNotificationStore } from '@/store/notifications';
 import { startOrderPicking } from '@services/supabase/orders';
 import { useDeliveryCode } from './useDeliveryCode';
 import { useDeliveryFailure } from './useDeliveryFailure';
+import { canRemindDeliveryCode, DeliveryCodeReminder } from './DeliveryCodeReminder';
 import {
   assignClientLivreur, assignLivreur, dismissClientLivreur, getLivreurs, getLivreursAppStatus, relaunchOrderDelivery,
   reportDeliveryFailed, startOrderDelivery,
@@ -93,6 +94,8 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
   const { deliver, codeDialog } = useDeliveryCode();
   const { askFailure, failureDialog } = useDeliveryFailure();
   const failed = isDeliveryFailed(order);
+  // Livraison démarrée : rappel du code proposé pour cette commande
+  const [remindFor, setRemindFor] = useState<string | null>(null);
 
   // Dite par la boutique, pour un livreur sans compte dans l'app
   async function reportFailed() {
@@ -128,6 +131,10 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
     <div className="rounded-xl border border-surface-border bg-surface-input p-3 space-y-3">
       {codeDialog}
       {failureDialog}
+      {remindFor === order.id && (
+        <DeliveryCodeReminder order={order} shopName={business?.name ?? ''} currency={business?.currency}
+          onClose={() => setRemindFor(null)} />
+      )}
       <div className="flex items-start gap-2">
         <Truck className="w-4 h-4 text-content-brand shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
@@ -327,7 +334,10 @@ export function OrderDeliverySteps({ order, remaining, onChanged }: Props) {
           className="w-full h-11"
           loading={busy === 'out'}
           disabled={busy !== null}
-          onClick={() => run('out', () => startOrderDelivery(order.id),
+          onClick={() => run('out', async () => {
+            await startOrderDelivery(order.id);
+            if (canRemindDeliveryCode(order)) setRemindFor(order.id);
+          },
             { delivery_status: 'out_for_delivery', out_for_delivery_at: new Date().toISOString() },
             'Livraison démarrée : le client est prévenu')}
         >

@@ -17,6 +17,7 @@ import { LivreurCashDrawer } from '@/components/livreurs/LivreurCashDrawer';
 import { getLivreurCash } from '@services/supabase/livreur-cash';
 import { useDeliveryCode } from '@/components/orders/useDeliveryCode';
 import { useDeliveryFailure } from '@/components/orders/useDeliveryFailure';
+import { canRemindDeliveryCode, DeliveryCodeReminder } from '@/components/orders/DeliveryCodeReminder';
 import { readCurrentPosition } from '@/lib/current-position';
 import { handoverLocationChoice, setHandoverLocationChoice } from '@/lib/handover-location';
 import { completeOrderPayment, getMyDeliveries, recordHandoverLocation } from '@services/supabase/orders';
@@ -142,6 +143,9 @@ export default function MesLivraisonsPage() {
   // « J'arrive » à un client sans l'appli : le bouton devient « Prévenir par WhatsApp »
   const [toTell, setToTell] = useState<string[]>([]);
 
+  // Livraison démarrée : rappel du code proposé pour cette commande
+  const [toRemind, setToRemind] = useState<Delivery | null>(null);
+
   async function announce(order: Order) {
     await act(order.id, async () => {
       if (await announceDeliveryArrival(order.id)) return;
@@ -219,6 +223,10 @@ export default function MesLivraisonsPage() {
     <div className="h-full flex flex-col">
       {codeDialog}
       {failureDialog}
+      {toRemind && (
+        <DeliveryCodeReminder order={toRemind} shopName={toRemind.business_name} currency={toRemind.currency}
+          onClose={() => setToRemind(null)} />
+      )}
       <div className="px-4 sm:px-6 py-4 border-b border-surface-border flex items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-content-primary">Mes livraisons</h1>
@@ -361,7 +369,10 @@ export default function MesLivraisonsPage() {
                   ? () => triggerWhatsAppShare(o.customer_phone, arrivingMessage(o, o.business_name,
                     isDeliveryFeeToSet(o) ? 0 : getRemainingAmount(o), o.currency))
                   : undefined}
-                onOut={() => act(o.id, () => startOrderDelivery(o.id), 'Livraison démarrée : le client est prévenu')}
+                onOut={() => act(o.id, async () => {
+                  await startOrderDelivery(o.id);
+                  if (canRemindDeliveryCode(o)) setToRemind(o);
+                }, 'Livraison démarrée : le client est prévenu')}
                 onCollect={(method) => act(o.id, () => completeOrderPayment({ orderId: o.id, method, amount: getRemainingAmount(o) }), 'Paiement encaissé')}
                 onDelivered={() => user && act(o.id, () => deliverHere(o.id, user.id), 'Commande livrée ✓')}
               />

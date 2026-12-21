@@ -258,7 +258,7 @@ export function GeneralTab({
               <div className="h-[240px] w-full bg-surface-hover animate-pulse rounded-xl" />
           ) : !series ? (
               <div className="h-[120px] flex items-center justify-center border border-dashed border-surface-border rounded-xl text-content-muted text-xs text-center px-4">
-                  Choisissez 7 jours ou plus pour voir l&apos;évolution jour par jour
+                  Un seul jour pour l&apos;instant : choisissez une période plus longue pour voir l&apos;évolution jour par jour
               </div>
           ) : series.billed.some((v) => v > 0) || series.trend.some((p) => (p.prev ?? 0) > 0) ? (
               <TrendChart points={series.trend} fmt={fmt} prevLabel={compareLabel.replace(/^./, (c) => c.toUpperCase())} />

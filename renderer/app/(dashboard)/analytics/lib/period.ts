@@ -1,13 +1,13 @@
 import { createContext, useContext } from 'react';
 import { fr } from 'date-fns/locale';
-import { addDays, differenceInCalendarDays, format, startOfMonth, subMonths } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, startOfMonth, startOfWeek, subMonths } from 'date-fns';
 import { prevPeriodBounds, type StatsPeriod } from '@services/supabase/analytics';
 
-export type PeriodKey = 'today' | '7d' | 'month' | 'lastMonth' | '30d' | '90d';
+export type PeriodKey = 'today' | 'week' | 'month' | 'lastMonth' | '30d' | '90d';
 
 export const PERIOD_OPTIONS: Array<{ key: PeriodKey; label: string }> = [
   { key: 'today', label: "Aujourd'hui" },
-  { key: '7d',    label: '7 jours' },
+  { key: 'week',  label: 'Cette semaine' },
   { key: 'month', label: 'Ce mois' },
   { key: 'lastMonth', label: 'Mois dernier' },
   { key: '30d',   label: '30 jours' },
@@ -44,6 +44,16 @@ export function resolvePeriod(key: PeriodKey, now = new Date()): ResolvedPeriod 
   if (key === 'today') {
     return { key, ...rolling(0), noun: "aujourd'hui", compareLabel: 'hier', prev: prevPeriodBounds(0, now) };
   }
+  if (key === 'week') {
+    // Du lundi à aujourd'hui, comparé aux mêmes jours de la semaine dernière
+    const thisStart = startOfWeek(now, { weekStartsOn: 1 });
+    const span = differenceInCalendarDays(now, thisStart) + 1;
+    const prevStart = addDays(thisStart, -7);
+    return {
+      key, ...rolling(span - 1), noun: 'cette semaine', compareLabel: 'semaine dernière',
+      prev: { start: ymd(prevStart), end: ymd(addDays(prevStart, span)) },
+    };
+  }
   if (key === 'month') {
     const span = now.getDate();
     // Mois à date vs les mêmes jours du mois précédent (1er → même quantième),
@@ -72,7 +82,7 @@ export function resolvePeriod(key: PeriodKey, now = new Date()): ResolvedPeriod 
       prev: { start: ymd(before), end: ymd(start) },
     };
   }
-  const span = key === '7d' ? 7 : key === '30d' ? 30 : 90;
+  const span = key === '30d' ? 30 : 90;
   return {
     key, ...rolling(span - 1), noun: `les ${span} derniers jours`,
     compareLabel: `${span} j. précédents`, prev: prevPeriodBounds(span - 1, now),

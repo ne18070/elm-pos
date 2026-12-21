@@ -91,6 +91,21 @@ export function arrivingMessage(
     + (toPay > 0.01 ? ` Merci de préparer ${formatCurrency(toPay, currency)}.` : '');
 }
 
+/**
+ * Livraison démarrée : rappelle au client son code de livraison, sans le code lui-même
+ * (ni la boutique ni le livreur ne le connaissent, migration 213). Même texte que l'app
+ * (`departureWhatsAppMessage`, buyer_app/lib/partner/delivery_departure.dart).
+ * `toPay` 0 : déjà payée, ou montant pas encore connu (frais à fixer).
+ */
+export function departureMessage(
+  order: Pick<Order, 'id' | 'customer_name'>, shopName: string, toPay: number, currency?: string,
+): string {
+  const name = order.customer_name?.trim();
+  return `Bonjour${name ? ` ${name}` : ''}, votre commande #${order.id.slice(0, 8).toUpperCase()} de ${shopName.trim()} est en route.`
+    + (toPay > 0.01 ? ` Merci de préparer ${formatCurrency(toPay, currency)}.` : '')
+    + `\n\n${DELIVERY_CODE_REMINDER}`;
+}
+
 /** Ouvre WhatsApp sur le numéro du livreur, message prêt : la boutique n'a plus qu'à envoyer. */
 export function notifyLivreurOnWhatsApp(livreurPhone: string, input: LivreurAppMessageInput): void {
   triggerWhatsAppShare(livreurPhone, livreurAppMessage(input));

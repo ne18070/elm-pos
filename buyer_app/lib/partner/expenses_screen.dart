@@ -103,7 +103,7 @@ class ExpensesScreen extends StatefulWidget {
 }
 
 class _ExpensesScreenState extends State<ExpensesScreen> {
-  static final _choices = [StatsPeriod.thisMonth(), StatsPeriod.lastMonth(), StatsPeriod.last7Days()];
+  static final _choices = [StatsPeriod.thisWeek(), StatsPeriod.thisMonth(), StatsPeriod.lastMonth()];
 
   StatsPeriod _period = StatsPeriod.thisMonth();
   ExpenseList? _data;

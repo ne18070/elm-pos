@@ -6,6 +6,7 @@ import '../config.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'delivery_code_sheet.dart';
+import 'delivery_departure.dart';
 import 'delivery_failure.dart';
 import 'order_delivery_fee.dart';
 import 'partner_alert_cleanup.dart';
@@ -654,10 +655,16 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
         'Commande en préparation : attribuez-la au livreur dès qu’elle est prête',
       );
 
-  Future<void> _startDelivery() => _run(
-        () => widget.repository.startDelivery(_order.id),
-        'Livraison démarrée : le client est prévenu',
-      );
+  Future<void> _startDelivery() async {
+    var started = false;
+    await _run(() async {
+      await widget.repository.startDelivery(_order.id);
+      started = true;
+      return true;
+    }, 'Livraison démarrée : le client est prévenu');
+    if (!started || !mounted) return;
+    await offerDeliveryCodeReminder(context, _order, shopName: widget.business.name, currency: _currency);
+  }
 
   /// Non livrée, dite par la boutique pour un livreur sans compte dans l'app
   Future<void> _reportFailed() async {

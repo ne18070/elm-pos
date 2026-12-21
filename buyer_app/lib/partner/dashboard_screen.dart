@@ -11,11 +11,14 @@ import 'partner_widgets.dart';
 
 /// Période des chiffres : du [start] (inclus) au [end] (exclu), en jours
 class StatsPeriod {
-  const StatsPeriod(this.label, this.start, this.end);
+  const StatsPeriod(this.label, this.start, this.end, {this.compareWith});
 
   final String label;
   final DateTime start;
   final DateTime end;
+
+  /// Période de comparaison ; null : même durée, juste avant (choix du serveur)
+  final StatsPeriod? compareWith;
 
   static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
 
@@ -24,9 +27,20 @@ class StatsPeriod {
     return StatsPeriod('Aujourd’hui', d, d.add(const Duration(days: 1)));
   }
 
-  static StatsPeriod last7Days([DateTime? now]) {
-    final d = _day(now ?? DateTime.now()).add(const Duration(days: 1));
-    return StatsPeriod('7 jours', d.subtract(const Duration(days: 7)), d);
+  /// Du lundi à aujourd'hui, comparé aux mêmes jours de la semaine dernière (comme le web)
+  static StatsPeriod thisWeek([DateTime? now]) {
+    final n = now ?? DateTime.now();
+    final monday = n.day - (n.weekday - 1);
+    return StatsPeriod(
+      'Cette semaine',
+      DateTime(n.year, n.month, monday),
+      DateTime(n.year, n.month, n.day + 1),
+      compareWith: StatsPeriod(
+        'semaine dernière',
+        DateTime(n.year, n.month, monday - 7),
+        DateTime(n.year, n.month, n.day - 6),
+      ),
+    );
   }
 
   static StatsPeriod thisMonth([DateTime? now]) {
@@ -39,7 +53,7 @@ class StatsPeriod {
     return StatsPeriod('Mois dernier', DateTime(n.year, n.month - 1), DateTime(n.year, n.month));
   }
 
-  static List<StatsPeriod> get choices => [today(), last7Days(), thisMonth(), lastMonth()];
+  static List<StatsPeriod> get choices => [today(), thisWeek(), thisMonth(), lastMonth()];
 
   /// « 2026-12-16 », comme les paramètres date des RPC
   static String iso(DateTime d) =>
@@ -86,7 +100,21 @@ class PartnerDashboard {
     required this.topItems,
     this.expensesTotal,
     this.result,
+    this.compareLabel = 'période précédente',
   });
+
+  /// Autre période de comparaison que celle du serveur
+  PartnerDashboard comparedTo(String label, double sales) => PartnerDashboard(
+        salesTotal: salesTotal,
+        salesCount: salesCount,
+        previousSales: sales,
+        toCollect: toCollect,
+        daily: daily,
+        topItems: topItems,
+        expensesTotal: expensesTotal,
+        result: result,
+        compareLabel: label,
+      );
 
   factory PartnerDashboard.fromJson(Map<String, dynamic> json) {
     double num(Object? v) => double.tryParse('${v ?? 0}') ?? 0;
@@ -113,8 +141,9 @@ class PartnerDashboard {
   final double salesTotal;
   final int salesCount;
 
-  /// Même durée, juste avant
+  /// Ventes de la période de comparaison ([compareLabel])
   final double previousSales;
+  final String compareLabel;
 
   /// Reste à encaisser sur les ventes de la période
   final double toCollect;
@@ -134,7 +163,7 @@ class PartnerDashboard {
   String? get trendLabel {
     if (previousSales <= 0) return null;
     final pct = ((salesTotal - previousSales) / previousSales * 100).round();
-    return '${pct >= 0 ? '+' : '−'}${pct.abs()} % vs période précédente';
+    return '${pct >= 0 ? '+' : '−'}${pct.abs()} % vs $compareLabel';
   }
 }
 
