@@ -14,7 +14,9 @@ import {
   deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, offersDelivery, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
-import { clearOrderRequest, orderRequestId, rememberAlreadySent } from '@/lib/order-request';
+import { clearOrderRequest, orderRequestId, rememberAlreadySent, rememberSentOrder } from '@/lib/order-request';
+import { availableFor, effectivePrice, fromPrice, isSoldOut, priceVaries } from '@/lib/boutique-product';
+import { ProductSheet } from '@/components/boutique/ProductSheet';
 import { shopDirectionsUrl } from '@/lib/shop-location';
 import { readCurrentPosition } from '@/lib/current-position';
 import { distanceLabel } from '@/lib/order-delivery';
@@ -42,17 +44,13 @@ function cartKey(productId: string, variantId?: string) {
   return variantId ? `${productId}:${variantId}` : productId;
 }
 
-function getEffectivePrice(product: BoutiqueProduct, variant?: BoutiqueVariant) {
-  return product.price + (variant?.price_modifier ?? 0);
-}
-
 /** Panier aux prix actuels de la boutique ; un article retiré de la vente quitte le panier */
 function repriceCart(cart: CartEntry[], products: BoutiqueProduct[]): CartEntry[] {
   return cart.flatMap((item) => {
     const product = products.find((p) => p.id === item.product_id);
     const variant = product?.variants?.find((v) => v.id === item.variant_id);
     if (!product || (item.variant_id && !variant)) return [];
-    return [{ ...item, price: getEffectivePrice(product, variant) }];
+    return [{ ...item, price: effectivePrice(product, variant) }];
   });
 }
 
@@ -72,20 +70,36 @@ interface ProductCardProps {
   product:  BoutiqueProduct;
   currency: string;
   cartQty:  number;
+  /** « + » s'arrête à ce qui reste, panier compris */
+  cart:     BoutiqueCartItem[];
   onAdd:    (product: BoutiqueProduct, variant?: BoutiqueVariant) => void;
   onRemove: (product: BoutiqueProduct, variant?: BoutiqueVariant) => void;
+  /** Fiche : description, option et quantité */
+  onOpen:   (product: BoutiqueProduct) => void;
 }
 
-function ProductCard({ product, currency, cartQty, onAdd, onRemove }: ProductCardProps) {
+/** « À partir de » quand les options n'ont pas toutes le même prix, comme sur la fiche */
+function ProductPrice({ product, currency, atMax }: { product: BoutiqueProduct; currency: string; atMax: boolean }) {
+  return (
+    <span className="font-bold text-brand-500 text-sm">
+      {priceVaries(product) && <span className="block text-[11px] font-medium text-content-secondary">À partir de</span>}
+      {formatCurrency(fromPrice(product), currency)}
+      {atMax && <span role="status" className="block text-[11px] font-medium text-content-secondary">Stock atteint</span>}
+    </span>
+  );
+}
+
+function ProductCard({ product, currency, cartQty, cart, onAdd, onRemove, onOpen }: ProductCardProps) {
   const [showVariants, setShowVariants] = useState(false);
   const hasVariants = product.variants?.length > 0;
   const outOfStock  = product.track_stock && (product.stock ?? 0) <= 0;
+  const atMax       = !hasVariants && cartQty > 0 && availableFor(product, undefined, cart) === 0;
 
   return (
     <>
       <div
-        className={`bg-surface-card rounded-2xl shadow-sm border border-surface-border overflow-hidden flex flex-col transition-all hover:shadow-md hover:border-brand-500/20 ${outOfStock ? 'opacity-60' : ''}`}
-        onClick={() => hasVariants && !outOfStock ? setShowVariants(true) : undefined}
+        className={`bg-surface-card rounded-2xl shadow-sm border border-surface-border overflow-hidden flex flex-col transition-all hover:shadow-md hover:border-brand-500/20 cursor-pointer ${outOfStock ? 'opacity-60' : ''}`}
+        onClick={() => onOpen(product)}
       >
         {/* Image */}
         <div className="relative aspect-square bg-surface-input flex items-center justify-center overflow-hidden">
@@ -108,13 +122,14 @@ function ProductCard({ product, currency, cartQty, onAdd, onRemove }: ProductCar
 
         {/* Infos */}
         <div className="p-3 flex flex-col gap-2 flex-1">
-          <p className="font-semibold text-content-primary text-sm leading-snug line-clamp-2">{product.name}</p>
+          {/* Bouton pour le clavier ; le clic remonte à la carte */}
+          <button type="button" className="text-left font-semibold text-content-primary text-sm leading-snug line-clamp-2">{product.name}</button>
           {product.description && (
             <p className="text-xs text-content-muted line-clamp-2">{product.description}</p>
           )}
 
-          <div className="flex items-center justify-between mt-auto pt-1">
-            <span className="font-bold text-brand-500 text-sm">{formatCurrency(product.price, currency)}</span>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 mt-auto pt-1">
+            <ProductPrice product={product} currency={currency} atMax={atMax} />
 
             {!outOfStock && !hasVariants && (
               cartQty > 0 ? (
@@ -128,7 +143,9 @@ function ProductCard({ product, currency, cartQty, onAdd, onRemove }: ProductCar
                   <span className="text-sm font-bold text-content-primary min-w-[16px] text-center">{cartQty}</span>
                   <button
                     onClick={(e) => { e.stopPropagation(); onAdd(product); }}
-                    className="w-7 h-7 rounded-full bg-brand-600 hover:bg-brand-700 flex items-center justify-center transition-colors"
+                    disabled={atMax}
+                    aria-label="Ajouter un article"
+                    className="w-7 h-7 rounded-full bg-brand-600 hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
                   >
                     <Plus className="w-3 h-3 text-white" />
                   </button>
@@ -156,7 +173,7 @@ function ProductCard({ product, currency, cartQty, onAdd, onRemove }: ProductCar
       </div>
 
       {showVariants && (
-        <VariantModal product={product} currency={currency} onAdd={onAdd} onClose={() => setShowVariants(false)} />
+        <VariantModal product={product} currency={currency} cart={cart} onAdd={onAdd} onClose={() => setShowVariants(false)} />
       )}
     </>
   );
@@ -164,14 +181,15 @@ function ProductCard({ product, currency, cartQty, onAdd, onRemove }: ProductCar
 
 // ------ ProductListItem (list) -------------------------------------------------------
 
-function ProductListItem({ product, currency, cartQty, onAdd, onRemove }: ProductCardProps) {
+function ProductListItem({ product, currency, cartQty, cart, onAdd, onRemove, onOpen }: ProductCardProps) {
   const [showVariants, setShowVariants] = useState(false);
   const hasVariants = product.variants?.length > 0;
   const outOfStock  = product.track_stock && (product.stock ?? 0) <= 0;
+  const atMax       = !hasVariants && cartQty > 0 && availableFor(product, undefined, cart) === 0;
 
   return (
     <>
-      <div className={`bg-surface-card rounded-2xl border border-surface-border flex items-center gap-3 p-3 transition-all hover:border-brand-500/20 hover:shadow-sm ${outOfStock ? 'opacity-60' : ''}`}>
+      <div className={`bg-surface-card rounded-2xl border border-surface-border flex items-center gap-3 p-3 transition-all hover:border-brand-500/20 hover:shadow-sm cursor-pointer ${outOfStock ? 'opacity-60' : ''}`} onClick={() => onOpen(product)}>
         {/* Image */}
         <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-surface-input flex items-center justify-center overflow-hidden shrink-0">
           {product.image_url ? (
@@ -188,15 +206,15 @@ function ProductListItem({ product, currency, cartQty, onAdd, onRemove }: Produc
 
         {/* Infos */}
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-content-primary text-sm leading-snug line-clamp-1">{product.name}</p>
+          <button type="button" className="block text-left font-semibold text-content-primary text-sm leading-snug line-clamp-1">{product.name}</button>
           {product.description && (
             <p className="text-xs text-content-muted line-clamp-1 mt-0.5">{product.description}</p>
           )}
-          <p className="font-bold text-brand-500 text-sm mt-1">{formatCurrency(product.price, currency)}</p>
+          <div className="mt-1"><ProductPrice product={product} currency={currency} atMax={atMax} /></div>
         </div>
 
-        {/* Action */}
-        <div className="shrink-0">
+        {/* Action : ne pas ouvrir la fiche en même temps */}
+        <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
           {outOfStock ? (
             <span className="text-[10px] text-status-error font-bold bg-badge-error px-2 py-1 rounded-lg">Épuisé</span>
           ) : hasVariants ? (
@@ -217,7 +235,9 @@ function ProductListItem({ product, currency, cartQty, onAdd, onRemove }: Produc
               <span className="text-sm font-bold text-content-primary w-5 text-center">{cartQty}</span>
               <button
                 onClick={() => onAdd(product)}
-                className="w-8 h-8 rounded-full bg-brand-600 hover:bg-brand-700 flex items-center justify-center transition-colors"
+                disabled={atMax}
+                aria-label="Ajouter un article"
+                className="w-8 h-8 rounded-full bg-brand-600 hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition-colors"
               >
                 <Plus className="w-3.5 h-3.5 text-white" />
               </button>
@@ -234,7 +254,7 @@ function ProductListItem({ product, currency, cartQty, onAdd, onRemove }: Produc
       </div>
 
       {showVariants && (
-        <VariantModal product={product} currency={currency} onAdd={onAdd} onClose={() => setShowVariants(false)} />
+        <VariantModal product={product} currency={currency} cart={cart} onAdd={onAdd} onClose={() => setShowVariants(false)} />
       )}
     </>
   );
@@ -243,8 +263,8 @@ function ProductListItem({ product, currency, cartQty, onAdd, onRemove }: Produc
 // ------ Modal variantes (partagée) --------------------------------------------------
 
 function VariantModal({
-  product, currency, onAdd, onClose,
-}: { product: BoutiqueProduct; currency: string; onAdd: (p: BoutiqueProduct, v: BoutiqueVariant) => void; onClose: () => void }) {
+  product, currency, cart, onAdd, onClose,
+}: { product: BoutiqueProduct; currency: string; cart: BoutiqueCartItem[]; onAdd: (p: BoutiqueProduct, v: BoutiqueVariant) => void; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div
@@ -262,8 +282,8 @@ function VariantModal({
         </div>
         <div className="p-4 space-y-2 max-h-[60vh] overflow-y-auto">
           {product.variants.map((variant) => {
-            const vPrice    = getEffectivePrice(product, variant);
-            const vOutStock = product.track_stock && (variant.stock ?? (product.stock ?? 0)) <= 0;
+            const vPrice    = effectivePrice(product, variant);
+            const vOutStock = availableFor(product, variant, cart) === 0;
             return (
               <button
                 key={variant.id}
@@ -277,82 +297,13 @@ function VariantModal({
               >
                 <span className="font-medium text-content-primary">{variant.name}</span>
                 <div className="flex items-center gap-3">
-                  {vOutStock && <span className="text-xs text-status-error">Épuisé</span>}
+                  {vOutStock && <span className="text-xs text-status-error">{isSoldOut(product, variant) ? 'Épuisé' : 'Stock atteint'}</span>}
                   <span className="font-bold text-brand-500">{formatCurrency(vPrice, currency)}</span>
                   {!vOutStock && <Plus className="w-4 h-4 text-brand-500" />}
                 </div>
               </button>
             );
           })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ------ Fiche produit (lien partagé …/boutique/<ref>?produit=<id>) ---------------------
-
-function ProductDetailModal({
-  product, currency, cartQty, onAdd, onChooseVariant, onClose,
-}: {
-  product: BoutiqueProduct;
-  currency: string;
-  cartQty: number;
-  onAdd: (p: BoutiqueProduct) => void;
-  onChooseVariant: (p: BoutiqueProduct) => void;
-  onClose: () => void;
-}) {
-  const hasVariants = product.variants?.length > 0;
-  const outOfStock  = product.track_stock && (product.stock ?? 0) <= 0;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 sm:p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={product.name}
-        className="bg-surface-card w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl shadow-2xl border border-surface-border"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="relative aspect-square bg-surface-input flex items-center justify-center">
-          {product.image_url ? (
-            <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
-          ) : (
-            <Package className="w-16 h-16 text-content-muted" />
-          )}
-          <button
-            onClick={onClose}
-            aria-label="Fermer"
-            className="absolute top-3 right-3 w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center"
-          >
-            <X className="w-5 h-5 text-white" />
-          </button>
-        </div>
-        <div className="p-5 space-y-3">
-          <h2 className="text-lg font-bold text-content-primary leading-snug">{product.name}</h2>
-          <p className="text-xl font-black text-brand-500">{formatCurrency(product.price, currency)}</p>
-          {product.description && (
-            <p className="text-sm text-content-secondary whitespace-pre-line">{product.description}</p>
-          )}
-          <button
-            disabled={outOfStock}
-            onClick={() => (hasVariants ? onChooseVariant(product) : onAdd(product))}
-            className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {outOfStock ? (
-              'Épuisé'
-            ) : (
-              <>
-                <ShoppingCart className="w-4 h-4" />
-                {hasVariants ? 'Choisir une option' : cartQty > 0 ? `Ajouter encore (${cartQty} au panier)` : 'Ajouter au panier'}
-              </>
-            )}
-          </button>
-          <button
-            onClick={onClose}
-            className="w-full min-h-[44px] text-sm font-semibold text-content-secondary hover:text-content-primary"
-          >
-            Voir toute la boutique
-          </button>
         </div>
       </div>
     </div>
@@ -382,9 +333,8 @@ export default function BoutiquePage() {
   const [showCart,       setShowCart]       = useState(false);
   const [showCheckout,   setShowCheckout]   = useState(false);
 
-  // ---- Lien produit (?produit=<id>) : fiche ouverte à l'arrivée
+  // ---- Fiche produit : carte touchée, ou lien ?produit=<id> (ouverte à l'arrivée)
   const [detailProduct,  setDetailProduct]  = useState<BoutiqueProduct | null>(null);
-  const [variantProduct, setVariantProduct] = useState<BoutiqueProduct | null>(null);
   const [productMissing, setProductMissing] = useState(false);
   /** Boutique qui ne prend plus de commandes en ligne (migration 253) */
   const [closed, setClosed] = useState(false);
@@ -478,8 +428,8 @@ export default function BoutiquePage() {
       }
       return true;
     });
-    if (sortBy === 'price_asc')  return [...result].sort((a, b) => a.price - b.price);
-    if (sortBy === 'price_desc') return [...result].sort((a, b) => b.price - a.price);
+    if (sortBy === 'price_asc')  return [...result].sort((a, b) => fromPrice(a) - fromPrice(b));
+    if (sortBy === 'price_desc') return [...result].sort((a, b) => fromPrice(b) - fromPrice(a));
     if (sortBy === 'name')       return [...result].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     return result;
   }, [products, activeCategory, search, sortBy, showOutOfStock]);
@@ -508,14 +458,17 @@ export default function BoutiquePage() {
   const inZone      = !!info && byDistance && !!deliveryZoneFor(info, location);
   const orderTotal  = cartTotal + (deliveryFee ?? 0);
 
-  const addToCart = useCallback((product: BoutiqueProduct, variant?: BoutiqueVariant) => {
+  const addToCart = useCallback((product: BoutiqueProduct, variant?: BoutiqueVariant, quantity = 1) => {
     const key   = cartKey(product.id, variant?.id);
-    const price = getEffectivePrice(product, variant);
+    const price = effectivePrice(product, variant);
     const name  = variant ? `${product.name} — ${variant.name}` : product.name;
     setCart((prev) => {
+      // Touches rapprochées : le panier ne dépasse jamais ce que la boutique peut fournir
+      const added = Math.min(quantity, availableFor(product, variant, prev) ?? quantity);
+      if (added <= 0) return prev;
       const existing = prev.find((i) => i.key === key);
-      if (existing) return prev.map((i) => i.key === key ? { ...i, quantity: i.quantity + 1 } : i);
-      return [...prev, { key, product_id: product.id, variant_id: variant?.id, name, price, quantity: 1 }];
+      if (existing) return prev.map((i) => i.key === key ? { ...i, quantity: i.quantity + added } : i);
+      return [...prev, { key, product_id: product.id, variant_id: variant?.id, name, price, quantity: added }];
     });
   }, []);
 
@@ -531,8 +484,9 @@ export default function BoutiquePage() {
 
   const clearCart = useCallback(() => setCart([]), []);
 
-  function getCartQty(productId: string, variantId?: string) {
-    return cart.find((i) => i.key === cartKey(productId, variantId))?.quantity ?? 0;
+  /** Articles de ce produit au panier, toutes options confondues */
+  function getCartQty(productId: string) {
+    return cart.filter((i) => i.product_id === productId).reduce((n, i) => n + i.quantity, 0);
   }
 
   /** Position de l'appareil = lieu de livraison ; trop vague, elle fausserait les frais */
@@ -584,6 +538,11 @@ export default function BoutiquePage() {
       });
       clearOrderRequest(info.id);
       if (result.changed) rememberAlreadySent(result.payment_token);
+      // Déjà reçue puis modifiée : ce formulaire n'est pas la commande de la boutique
+      else rememberSentOrder(result.payment_token, {
+        shop_name: info.name, currency: info.currency, total: orderTotal,
+        delivery_type: deliveryType, payment_method: paymentMethod, own_livreur: withOwnLivreur,
+      });
       // Invitation proposée sur la confirmation (bouton : un clic n'est jamais bloqué)
       if (invitesLivreur && !result.changed) {
         rememberLivreurInvite(result.payment_token, {
@@ -962,7 +921,9 @@ export default function BoutiquePage() {
                 product={product}
                 currency={info.currency}
                 cartQty={getCartQty(product.id)}
-                onAdd={addToCart}
+                cart={cart}
+                onAdd={(p, v) => addToCart(p, v)}
+                onOpen={setDetailProduct}
                 onRemove={removeFromCart}
               />
             ))}
@@ -975,7 +936,9 @@ export default function BoutiquePage() {
                 product={product}
                 currency={info.currency}
                 cartQty={getCartQty(product.id)}
-                onAdd={addToCart}
+                cart={cart}
+                onAdd={(p, v) => addToCart(p, v)}
+                onOpen={setDetailProduct}
                 onRemove={removeFromCart}
               />
             ))}
@@ -1031,23 +994,17 @@ export default function BoutiquePage() {
         )}
       </main>
 
-      {/* ---- Fiche produit ouverte par un lien partagé --------------------------- */}
+      {/* ---- Fiche produit --------------------------------------------------------- */}
       {detailProduct && (
-        <ProductDetailModal
+        <ProductSheet
+          key={detailProduct.id}
           product={detailProduct}
           currency={info.currency}
-          cartQty={getCartQty(detailProduct.id)}
-          onAdd={(p) => { addToCart(p); closeDetail(); }}
-          onChooseVariant={(p) => { closeDetail(); setVariantProduct(p); }}
+          cart={cart}
+          closed={closed}
+          fromLink={detailProduct.id.toLowerCase() === productId?.toLowerCase()}
+          onAdd={(variant, quantity) => { addToCart(detailProduct, variant, quantity); closeDetail(); }}
           onClose={closeDetail}
-        />
-      )}
-      {variantProduct && (
-        <VariantModal
-          product={variantProduct}
-          currency={info.currency}
-          onAdd={addToCart}
-          onClose={() => setVariantProduct(null)}
         />
       )}
 
@@ -1094,29 +1051,30 @@ export default function BoutiquePage() {
                   <p className="text-sm">Votre panier est vide</p>
                 </div>
               ) : (
-                cart.map((item) => (
+                cart.map((item) => {
+                  const product = products.find((p) => p.id === item.product_id);
+                  const variant = product?.variants?.find((v) => v.id === item.variant_id);
+                  const atMax   = !!product && availableFor(product, variant, cart) === 0;
+                  return (
                   <div key={item.key} className="flex items-center gap-3 bg-surface-input rounded-xl p-3">
                     <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-content-primary text-sm leading-snug line-clamp-1">{item.name}</p>
+                      <p className="font-semibold text-content-primary text-sm leading-snug break-words">{item.name}</p>
                       <p className="text-xs text-content-muted mt-0.5">{formatCurrency(item.price, info.currency)}</p>
+                      {atMax && <p role="status" className="text-xs text-content-secondary mt-0.5">Stock atteint</p>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
-                        onClick={() => {
-                          const prod = products.find((p) => p.id === item.product_id);
-                          if (prod) removeFromCart(prod, prod.variants?.find((v) => v.id === item.variant_id));
-                        }}
+                        onClick={() => { if (product) removeFromCart(product, variant); }}
                         className="w-7 h-7 rounded-full bg-surface-card border border-surface-border flex items-center justify-center hover:bg-surface-hover"
                       >
                         <Minus className="w-3 h-3 text-content-primary" />
                       </button>
                       <span className="text-sm font-bold text-content-primary w-5 text-center">{item.quantity}</span>
                       <button
-                        onClick={() => {
-                          const prod = products.find((p) => p.id === item.product_id);
-                          if (prod) addToCart(prod, prod.variants?.find((v) => v.id === item.variant_id));
-                        }}
-                        className="w-7 h-7 rounded-full bg-brand-600 flex items-center justify-center hover:bg-brand-700"
+                        onClick={() => { if (product) addToCart(product, variant); }}
+                        disabled={atMax}
+                        aria-label="Ajouter un article"
+                        className="w-7 h-7 rounded-full bg-brand-600 flex items-center justify-center hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Plus className="w-3 h-3 text-white" />
                       </button>
@@ -1125,7 +1083,8 @@ export default function BoutiquePage() {
                       {formatCurrency(item.price * item.quantity, info.currency)}
                     </span>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -1397,7 +1356,7 @@ export default function BoutiquePage() {
                 <h3 className="font-semibold text-content-secondary text-sm">Récapitulatif</h3>
                 {cart.map((item) => (
                   <div key={item.key} className="flex items-center justify-between text-sm">
-                    <span className="text-content-muted truncate flex-1 mr-2">{item.name} × {item.quantity}</span>
+                    <span className="text-content-muted min-w-0 break-words flex-1 mr-2">{item.name} × {item.quantity}</span>
                     <span className="font-medium text-content-primary shrink-0">{formatCurrency(item.price * item.quantity, info.currency)}</span>
                   </div>
                 ))}

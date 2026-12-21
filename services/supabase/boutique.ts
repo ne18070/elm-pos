@@ -89,6 +89,8 @@ export interface BoutiqueVariant {
   name: string;
   price_modifier: number;
   stock?: number;
+  /** Unités du stock du produit prises par article vendu (pack de 6 → 6) ; 1 par défaut */
+  stock_consumption?: number | null;
 }
 
 export interface BoutiqueProduct {
@@ -252,12 +254,15 @@ export async function createBoutiqueOrder(
   return data as unknown as BoutiqueOrderResult;
 }
 
+/** null : aucune commande avec ce jeton. Réseau ou serveur en panne : une erreur est levée. */
 export async function getBoutiqueOrder(
   token: string,
 ): Promise<BoutiqueOrderDetail | null> {
   const { data, error } = await supabase.rpc('get_boutique_order', {
     p_token: token,
   });
-  if (error || !data) return null;
-  return data as unknown as BoutiqueOrderDetail;
+  // 22P02 : jeton mal formé (lien tronqué), réessayer n'y changerait rien
+  if (error?.code === '22P02') return null;
+  if (error) throw new Error(error.message);
+  return (data ?? null) as unknown as BoutiqueOrderDetail | null;
 }

@@ -47,3 +47,40 @@ export function wasAlreadySent(orderToken: string): boolean {
     return false;
   }
 }
+
+/** Ce que le client vient d'envoyer : la confirmation s'affiche sans attendre le réseau */
+export interface SentOrder {
+  shop_name: string;
+  currency: string;
+  total: number;
+  delivery_type: 'pickup' | 'delivery';
+  payment_method: 'cash' | 'mobile_money' | 'lien_paiement';
+  own_livreur: boolean;
+}
+
+const SENT_KEY = 'elm-order-sent:';
+
+export function rememberSentOrder(orderToken: string, order: SentOrder): void {
+  try {
+    sessionStorage.setItem(SENT_KEY + orderToken, JSON.stringify(order));
+  } catch {
+    // Stockage refusé : la confirmation attend le détail
+  }
+}
+
+export function readSentOrder(orderToken: string): SentOrder | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(SENT_KEY + orderToken) ?? 'null') as SentOrder | null;
+  } catch {
+    return null;
+  }
+}
+
+/** Détail lu : c'est lui qui fait foi désormais */
+export function forgetSentOrder(orderToken: string): void {
+  try {
+    sessionStorage.removeItem(SENT_KEY + orderToken);
+  } catch {
+    // Stockage refusé : rien n'était gardé
+  }
+}
