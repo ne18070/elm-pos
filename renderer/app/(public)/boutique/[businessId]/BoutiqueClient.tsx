@@ -589,7 +589,7 @@ export default function BoutiquePage() {
       router.push(boutiqueConfirmationPath(businessId ?? info.id, result.payment_token));
     } catch (err) {
       let message = err instanceof Error ? err.message : "Une erreur est survenue. Réessayez.";
-      if (message.startsWith('LIVRAISON_INDISPONIBLE')) {
+      if ((err as { hint?: string }).hint === 'delivery_unavailable') {
         // Frais retirés entre-temps : la boutique relue repasse la commande en retrait
         const fresh = await getBoutiqueInfo(info.id).catch(() => null);
         if (fresh) setInfo(fresh);
@@ -612,7 +612,7 @@ export default function BoutiquePage() {
           }
         }
       }
-      setSubmitError(message.replace(/^(FRAIS_LIVRAISON_MODIFIES|CODE_LIVREUR_INCONNU|NUMERO_LIVREUR_INVALIDE|PAIEMENT_AVANT_LIVREUR_CLIENT|PROPRE_BOUTIQUE|PRIX_MODIFIES|LIVRAISON_INDISPONIBLE):\s*/, ''));
+      setSubmitError(message.replace(/^[A-Z][A-Z_]+:\s*/, ''));
     } finally {
       setSubmitting(false);
     }

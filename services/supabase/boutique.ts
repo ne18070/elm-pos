@@ -56,7 +56,7 @@ export function deliveryZoneFor(info: DeliveryPricing, to: DeliveryLocation | nu
 
 /**
  * La boutique livre : frais indiqués (0 = gratuite). Sans frais, retrait seulement —
- * create_boutique_order refuse la livraison (LIVRAISON_INDISPONIBLE, migration 244).
+ * create_boutique_order refuse la livraison (hint delivery_unavailable, migration 244).
  */
 export function offersDelivery(info: DeliveryPricing): boolean {
   return info.delivery_fee != null;
@@ -238,7 +238,8 @@ export async function createBoutiqueOrder(
       })),
     },
   });
-  if (error) throw new Error(error.message);
+  // hint : reconnaît le refus sans code dans le message (migration 254)
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint });
   return data as unknown as BoutiqueOrderResult;
 }
 

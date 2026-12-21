@@ -386,7 +386,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           // Réseau : relu au prochain essai
         }
       }
-      if (e.message.startsWith('LIVRAISON_INDISPONIBLE')) {
+      if (e.hint == 'delivery_unavailable') {
         // La boutique a retiré ses frais entre-temps : retrait seulement
         try {
           final fresh = await widget.repository.refreshBoutique(_info.id);
@@ -857,22 +857,12 @@ String orderErrorMessage(String raw) {
         ? '« $name » n’est plus en stock. Retirez-le du panier pour commander.'
         : 'Stock insuffisant pour « $name ». Réduisez la quantité dans le panier.';
   }
-  // Messages déjà rédigés pour l'acheteur, précédés de leur code (migrations 217, 232)
-  for (final code in const [
-    'FRAIS_LIVRAISON_MODIFIES:',
-    'CODE_LIVREUR_INCONNU:',
-    'NUMERO_LIVREUR_INVALIDE:',
-    'PAIEMENT_AVANT_LIVREUR_CLIENT:',
-    'PROPRE_BOUTIQUE:',
-    'PRIX_MODIFIES:',
-    'LIVRAISON_INDISPONIBLE:'
-  ]) {
-    if (raw.startsWith(code)) return raw.substring(code.length).trim();
-  }
   if (raw.startsWith('QUANTITE_INVALIDE')) {
     return 'Une quantité du panier n’est pas valide. Retirez l’article puis ajoutez-le à nouveau.';
   }
-  return raw;
+  // Messages déjà rédigés pour l'acheteur : tout code devant est retiré, même inconnu
+  // de cette version (ajouté plus tard côté serveur)
+  return raw.replaceFirst(RegExp(r'^[A-Z][A-Z_]+:\s*'), '').trim();
 }
 
 /// Invitation envoyée par le client à son livreur qui n'a pas encore l'appli

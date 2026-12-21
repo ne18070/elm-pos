@@ -217,7 +217,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 ### Delivery fee set by the shop (migration 217)
 
-- No delivery without a fee (migration 244): the client must see the exact total before ordering, with no call to the shop. A shop without `delivery_fee` gets no « Livraison » choice (app `DeliveryPricing.offersDelivery`, web `offersDelivery`; shop page « Retrait en boutique uniquement ») and `create_boutique_order` refuses a delivery (`LIVRAISON_INDISPONIBLE`, hint `delivery_unavailable`) — except with the client's own livreur (232/233). The settings (app « Ma boutique », web Settings) refuse distances or « gratuite dès » without a fee. « À fixer » orders below now only come from old app versions that send no fee.
+- No delivery without a fee (migration 244): the client must see the exact total before ordering, with no call to the shop. A shop without `delivery_fee` gets no « Livraison » choice (app `DeliveryPricing.offersDelivery`, web `offersDelivery`; shop page « Retrait en boutique uniquement ») and `create_boutique_order` refuses a delivery (hint `delivery_unavailable`) — except with the client's own livreur (232/233). The settings (app « Ma boutique », web Settings) refuse distances or « gratuite dès » without a fee. « À fixer » orders below now only come from old app versions that send no fee.
 
 - `orders.delivery_fee_open` = no fee was announced to the client when ordering (« à voir avec la boutique », or an old app version); « à fixer » while `delivery_fee_set_at` is NULL. The shop sets it with `set_order_delivery_fee` (app `DeliveryFeeDialog`, web `OrderDeliveryFee`): online delivery orders, unpaid, not delivered, never by a livreur. A fee the client DID see when ordering can only go down.
 - The client is told by push (`trg_orders_client_notify_fee` → `/order-notify` `event: 'delivery_fee'`, one per change); `client_notified: false` → the shop is offered a WhatsApp message.
@@ -231,6 +231,10 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - « J'arrive » = `announce_delivery_arrival`: one push per departure (amount to prepare + delivery code); returns false when no client phone can be notified → WhatsApp message.
 - Client push states that can repeat are `step:marker` (`delivery_failed:<at>`, `arriving:<at>`, `out_for_delivery:<failed count>`): `claim_order_notification` sends each state only once.
 - The livreur's note is for the shop only, never shown to the client.
+
+### Server refusals shown to clients (migration 254)
+
+- A NEW refusal a client can receive has no `CODE:` in its message: installed app versions show it as is. Put the code in `HINT` and test the hint in the screens. 254 removed the codes of 240 and 244 by rewriting the live functions: when copying `create_boutique_order` from 244 or `_assert_not_own_shop` from 240, drop them too.
 
 ### Order problems reported by the client (migration 251)
 
@@ -292,7 +296,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 ### No order on one's own shop (migration 240)
 
-- A shop's team (owner and every member role EXCEPT `livreur` — a livreur is also a client) never places an online order, a public service request or an appointment request on that shop. Server: `_assert_not_own_shop`, called by BEFORE INSERT triggers `trg_orders_no_self_order` (`source = 'boutique'`), `trg_service_orders_no_self_order` (`source = 'public'`) and `trg_appointments_no_self_order`, refuses `PROPRE_BOUTIQUE` (hint `own_shop`) when the signed-in caller is in the team (web page opened next to the dashboard) or the client phone is the shop's `phone` / `phone2`. The buyer client is anonymous, so the app also checks the phone's partner account: `PartnerSession.isTeamMemberOf` (list saved by `PartnerScreen._loadBusinesses`, cleared at sign-out) blocks `CheckoutScreen`, `ServiceRequestScreen` and `AppointmentRequestScreen` with `ownShopMessage` (`withoutOwnShopCode` strips the server code). A counter sale goes through the POS.
+- A shop's team (owner and every member role EXCEPT `livreur` — a livreur is also a client) never places an online order, a public service request or an appointment request on that shop. Server: `_assert_not_own_shop`, called by BEFORE INSERT triggers `trg_orders_no_self_order` (`source = 'boutique'`), `trg_service_orders_no_self_order` (`source = 'public'`) and `trg_appointments_no_self_order`, refuses (hint `own_shop`) when the signed-in caller is in the team (web page opened next to the dashboard) or the client phone is the shop's `phone` / `phone2`. The buyer client is anonymous, so the app also checks the phone's partner account: `PartnerSession.isTeamMemberOf` (list saved by `PartnerScreen._loadBusinesses`, cleared at sign-out) blocks `CheckoutScreen`, `ServiceRequestScreen` and `AppointmentRequestScreen` with `ownShopMessage` (`withoutOwnShopCode` strips the server code). A counter sale goes through the POS.
 
 ### Buyer app home for a livreur or a shop team
 

@@ -44,6 +44,8 @@ void main() {
 
   test('frais changés pendant la commande : message sans code technique', () {
     expect(orderErrorMessage('FRAIS_LIVRAISON_MODIFIES: Les frais ont changé.'), 'Les frais ont changé.');
+    expect(orderErrorMessage('CODE_FUTUR: Phrase claire.'), 'Phrase claire.');
+    expect(orderErrorMessage('Trop de commandes en peu de temps.'), 'Trop de commandes en peu de temps.');
   });
 
   test('propre boutique : message du serveur sans son code (migration 240)', () {
