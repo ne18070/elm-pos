@@ -113,6 +113,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         if (mounted) setState(() => _blocked = info);
         return;
       }
+      unawaited(_checkClosed(info.id));
       final products = await widget.repository.products(info.id);
       await widget.store.rememberBoutique(info);
       if (!mounted) return;
@@ -122,7 +123,9 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
         _offlineSince = null;
       });
       if (_cartRestored) {
-        _cart.refresh(products); // prix et stock du moment
+        // Prix et stock du moment ; un prix changé sous les yeux du client est dit
+        final changes = _cart.refresh(products);
+        if (changes.isNotEmpty) _showSnack('Prix modifiés :\n${priceChangeLines(changes, info.currency)}');
       } else {
         await _restoreCart();
         if (!mounted) return;
@@ -466,7 +469,25 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     );
   }
 
+  /// Ne prend plus de demandes en ligne (migration 253) : annoncé, et dit au moment d'envoyer
+  bool _closed = false;
+
+  Future<void> _checkClosed(String businessId) async {
+    final open = await widget.repository.takesOrders(businessId);
+    if (mounted && _closed == open) setState(() => _closed = !open);
+  }
+
+  /// true : fermé, le client vient d'en être informé
+  bool _refuseClosed() {
+    if (!_closed) return false;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(ShopClosedBanner.message)));
+    return true;
+  }
+
   Future<void> _openCheckout() async {
+    if (_refuseClosed()) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CheckoutScreen(
@@ -558,6 +579,10 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
                   onRetry: () => _load(showSpinner: false),
                 ),
               ),
+            ),
+          if (_closed)
+            const SliverToBoxAdapter(
+              child: Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: ShopClosedBanner()),
             ),
           SliverToBoxAdapter(
             child: _ShopHeader(

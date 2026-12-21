@@ -8333,6 +8333,10 @@ export type Database = {
       admin_order_problems: { Args: { p_business?: string; p_queue?: string }; Returns: Json }
       admin_order_problems_count: { Args: never; Returns: number }
       order_problems_awaiting: { Args: { p_order_ids: string[] }; Returns: string[] }
+      get_order_problem: { Args: { p_token: string }; Returns: Json }
+      report_order_problem: { Args: { p_details?: string; p_reason: string; p_token: string }; Returns: Json }
+      confirm_order_problem: { Args: { p_comment?: string; p_solved: boolean; p_token: string }; Returns: Json }
+      shop_takes_orders: { Args: { p_business_id: string }; Returns: boolean }
       reply_order_problem: {
         Args: { p_answer: string; p_message?: string; p_order_id: string }
         Returns: undefined

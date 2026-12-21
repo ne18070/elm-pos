@@ -6,6 +6,7 @@ import { useAuthStore } from '@/store/auth';
 import { useSubscriptionStore } from '@/store/subscription';
 import { usePermissionsStore } from '@/store/permissions';
 import { Sidebar, MobileTopBar, MobileBottomNav } from '@/components/shared/Sidebar';
+import { isOpenWhenExpired } from '@/lib/expired-access';
 import { TrialBanner } from '@/components/shared/TrialBanner';
 import { InactivityGuard } from '@/components/shared/InactivityGuard';
 import { CommandPalette } from '@/components/shared/CommandPalette';
@@ -150,7 +151,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     // Abonnement illisible (réseau, erreur serveur) : statut inconnu, pas
     // « aucun abonnement » — ne pas renvoyer un client payant vers /billing.
     const statusUnknown = status === 'none' && subUnavailable && !subscription;
-    const needsBilling = !statusUnknown && (status === 'expired' || status === 'none') && pathname !== '/billing';
+    const needsBilling = !statusUnknown && (status === 'expired' || status === 'none')
+      && pathname !== '/billing' && !isOpenWhenExpired(pathname);
     if (needsBilling) {
       router.replace('/billing');
       return;

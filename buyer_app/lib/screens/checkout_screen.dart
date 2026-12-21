@@ -374,13 +374,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES') || e.message.startsWith('PRIX_MODIFIES')) {
         // Nouveau total affiché : le client le revoit avant de commander. Les prix aussi
         // sont relus : les frais dépendent du sous-total (gratuits dès un montant).
-        final before = widget.cart.total;
         try {
           final fresh = await widget.repository.refreshBoutique(_info.id);
           if (fresh != null && mounted) setState(() => _setInfo(fresh));
-          widget.cart.refresh(await widget.repository.products(_info.id));
-          if (widget.cart.total != before) {
-            message = 'Des prix ont changé dans la boutique. Vérifiez le nouveau total avant de commander.';
+          final changes = widget.cart.refresh(await widget.repository.products(_info.id));
+          if (changes.isNotEmpty) {
+            message = 'Des prix ont changé dans la boutique :\n${priceChangeLines(changes, _info.currency)}\n'
+                'Vérifiez le nouveau total avant de commander.';
           }
         } catch (_) {
           // Réseau : relu au prochain essai

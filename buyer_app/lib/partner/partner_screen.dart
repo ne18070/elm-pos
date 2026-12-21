@@ -1154,6 +1154,17 @@ class _ProductsHomeState extends State<_ProductsHome> {
     await runWithBusyDialog(context, 'Déconnexion…', widget.session.signOut);
   }
 
+  /// Abonnement expiré : les commandes déjà passées se terminent (encaisser, livrer) ;
+  /// les clients ne peuvent plus en passer de nouvelles (migration 253)
+  Future<void> _openRemainingOrders(PartnerBusiness business) => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Commandes en cours')),
+            body: PartnerOrdersTab(repository: _repository, business: business, onTodoCount: (_) {}),
+          ),
+        ),
+      );
+
   Future<void> _openForm([PartnerProduct? product]) async {
     final business = _business;
     if (business == null) return;
@@ -1526,6 +1537,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         subscription: _subscription,
         checking: _checkingSubscription,
         onCheck: () => _checkSubscription(manual: true),
+        onOpenOrders: _business!.sellsProducts ? () => _openRemainingOrders(_business!) : null,
         onSwitchBusiness: _businesses.length > 1 ? _chooseBusiness : null,
       );
     }
@@ -1745,6 +1757,7 @@ class _SubscriptionExpired extends StatelessWidget {
     required this.subscription,
     required this.checking,
     required this.onCheck,
+    required this.onOpenOrders,
     required this.onSwitchBusiness,
   });
 
@@ -1752,6 +1765,9 @@ class _SubscriptionExpired extends StatelessWidget {
   final PartnerSubscription? subscription;
   final bool checking;
   final VoidCallback onCheck;
+
+  /// Commandes déjà passées : elles se terminent même sans abonnement
+  final VoidCallback? onOpenOrders;
   final VoidCallback? onSwitchBusiness;
 
   @override
@@ -1804,6 +1820,14 @@ class _SubscriptionExpired extends StatelessWidget {
                   : const Icon(Icons.refresh_rounded),
               label: const Text('J’ai renouvelé, vérifier'),
             ),
+            if (onOpenOrders != null) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: onOpenOrders,
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: const Text('Terminer mes commandes en cours'),
+              ),
+            ],
             const SizedBox(height: 8),
             TextButton(onPressed: () => showContactSheet(context), child: const Text('Nous contacter')),
             if (onSwitchBusiness != null)

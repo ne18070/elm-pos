@@ -1,36 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { boutiquePath, useBoutiqueParams } from '@/lib/boutique-routes';
 import {
   CheckCircle2, Package, Truck, Store, Banknote,
   CreditCard, MessageCircle, Loader2, AlertCircle,
-  ArrowLeft, Clock,
+  ArrowLeft, Clock, XCircle,
 } from 'lucide-react';
 import { getBoutiqueOrder, getBoutiqueInfo, type BoutiqueOrderDetail, type BoutiqueInfo } from '@services/supabase/boutique';
 import { formatCurrency } from '@/lib/utils';
+import { clientOrderStatus } from '@/lib/order-delivery';
+import { getClientProblem, type ClientProblemState } from '@services/supabase/order-problems';
+import { ClientOrderProblem } from '@/components/orders/ClientOrderProblem';
+import { Badge } from '@/components/ui';
 import { readLivreurInvite, sendLivreurInvite, type LivreurInvite } from '@/lib/delivery-share';
-
-const PAYMENT_LABELS: Record<string, { label: string; desc: string; icon: React.ReactNode; color: string }> = {
-  cash: {
-    label: 'Paiement en espèces',
-    desc:  'Préparez le montant exact pour la remise.',
-    icon:  <Banknote className="w-5 h-5" />,
-    color: 'bg-green-50 border-green-200 text-green-700',
-  },
-  mobile_money: {
-    label: 'Mobile Money',
-    desc:  'Préparez votre Mobile Money pour le paiement.',
-    icon:  <CreditCard className="w-5 h-5" />,
-    color: 'bg-blue-50 border-blue-200 text-blue-700',
-  },
-  lien_paiement: {
-    label: 'Lien de paiement sécurisé',
-    desc:  'Vous recevrez un lien de paiement sur votre WhatsApp très prochainement.',
-    icon:  <MessageCircle className="w-5 h-5" />,
-    color: 'bg-emerald-50 border-emerald-200 text-emerald-700',
-  },
-};
 
 export default function ConfirmationPage() {
   const { businessId, orderToken: token } = useBoutiqueParams();
@@ -46,6 +29,12 @@ export default function ConfirmationPage() {
     if (token) setInvite(readLivreurInvite(token));
   }, [token]);
 
+  // Problème signalé par le client (migration 251) ; illisible : rien n'est affiché
+  const [problem, setProblem] = useState<ClientProblemState | null>(null);
+  const loadProblem = useCallback(() => {
+    if (token) getClientProblem(token).then(setProblem).catch(() => {});
+  }, [token]);
+
   useEffect(() => {
     if (!token || !businessId) return;
     (async () => {
@@ -57,13 +46,27 @@ export default function ConfirmationPage() {
         if (!o) { setError("Commande introuvable ou lien invalide."); return; }
         setOrder(o);
         setInfo(b);
+        loadProblem();
       } catch {
         setError("Impossible de charger la confirmation.");
       } finally {
         setLoading(false);
       }
     })();
-  }, [token, businessId]);
+  }, [token, businessId, loadProblem]);
+
+  // Page gardée ouverte ou rouverte : statut, code et problème du moment. Un échec
+  // garde ce qui est affiché.
+  useEffect(() => {
+    if (!token) return;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      getBoutiqueOrder(token).then((o) => { if (o) { setOrder(o); setError(null); } }).catch(() => {});
+      loadProblem();
+    };
+    document.addEventListener('visibilitychange', refresh);
+    return () => document.removeEventListener('visibilitychange', refresh);
+  }, [token, loadProblem]);
 
   if (loading) {
     return (
@@ -92,11 +95,17 @@ export default function ConfirmationPage() {
 
   const currency     = info?.currency ?? 'XOF';
   const isDelivery   = order.delivery_type === 'delivery';
-  const paymentInfo  = PAYMENT_LABELS[/* extracted from notes or order */ 'cash']; // fallback
   const shortId      = order.id.slice(0, 8).toUpperCase();
-
-  // Déterminer le mode de paiement depuis les notes si stocké, sinon affichage générique
-  const paymentConfig = PAYMENT_LABELS['cash']; // le mode est stocké dans la commande
+  const status       = clientOrderStatus(order);
+  const isClosed     = order.status === 'cancelled' || order.status === 'refunded';
+  const isHandedOver = !isClosed && order.delivery_status === 'delivered';
+  const headline = order.status === 'cancelled'
+    ? { title: 'Commande annulée', text: 'Cette commande ne sera pas préparée. Pour toute question, contactez la boutique.' }
+    : order.status === 'refunded'
+      ? { title: 'Commande remboursée', text: 'La boutique indique vous avoir remboursé.' }
+      : isHandedOver
+        ? { title: isDelivery ? 'Commande livrée' : 'Commande retirée', text: 'Merci pour votre achat.' }
+        : { title: 'Commande reçue !', text: 'Nous avons bien reçu votre commande et elle est en cours de traitement.' };
 
   return (
     <div data-theme="light" className="min-h-screen bg-slate-50 pb-16">
@@ -118,12 +127,15 @@ export default function ConfirmationPage() {
 
         {/* Succès */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-6 text-center space-y-3">
-          <div className="w-16 h-16 bg-green-50 rounded-full flex items-center justify-center mx-auto border-4 border-green-100">
-            <CheckCircle2 className="w-8 h-8 text-status-success" />
+          <div className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto border-4 ${
+            isClosed ? 'bg-slate-50 border-slate-100' : 'bg-green-50 border-green-100'}`}>
+            {isClosed
+              ? <XCircle className="w-8 h-8 text-content-muted" />
+              : <CheckCircle2 className="w-8 h-8 text-status-success" />}
           </div>
           <div>
-            <h2 className="font-black text-xl text-slate-900">Commande reçue !</h2>
-            <p className="text-content-muted text-sm mt-1">Nous avons bien reçu votre commande et elle est en cours de traitement.</p>
+            <h2 className="font-black text-xl text-slate-900">{headline.title}</h2>
+            <p className="text-content-muted text-sm mt-1">{headline.text}</p>
           </div>
           <div className="inline-flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2">
             <Package className="w-4 h-4 text-content-secondary" />
@@ -192,9 +204,7 @@ export default function ConfirmationPage() {
             </div>
             <div>
               <p className="text-xs text-content-secondary">Statut</p>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-50 border border-yellow-200 rounded-full text-xs font-semibold text-yellow-700">
-                <Clock className="w-3 h-3" />En attente
-              </span>
+              <Badge tone={status.tone} className="whitespace-normal">{status.label}</Badge>
             </div>
           </div>
           {isDelivery && order.delivery_address && (
@@ -246,8 +256,8 @@ export default function ConfirmationPage() {
           )}
         </div>
 
-        {/* Instructions paiement */}
-        <div className={`rounded-2xl border p-5 space-y-2 ${
+        {/* Instructions paiement : seulement tant qu'il reste à payer */}
+        {order.status === 'pending' && <div className={`rounded-2xl border p-5 space-y-2 ${
           order.notes?.includes('lien_paiement')
             ? 'bg-emerald-50 border-emerald-200'
             : order.notes?.includes('mobile_money')
@@ -286,7 +296,11 @@ export default function ConfirmationPage() {
               ? 'Préparez le montant exact en espèces pour régler à la remise de votre commande.'
               : 'Rendez-vous en boutique et réglez en espèces lors du retrait.'}
           </p>
-        </div>
+        </div>}
+
+        {token && problem && (
+          <ClientOrderProblem token={token} shopName={info?.name ?? 'La boutique'} state={problem} onChange={setProblem} />
+        )}
 
         {/* Contact business */}
         {info?.phone && (

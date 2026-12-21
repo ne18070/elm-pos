@@ -239,6 +239,18 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Shop (owner/admin/manager): `reply_order_problem` — banner on top of Commandes + card in the order (app `lib/partner/order_problems.dart`, web `OrderProblemPanel.tsx`). An answer changes nothing on the order itself (no refund, no relaunch). Alert kind `order_problem`, tag `shop-probleme-<id>`, swept with `order_problems_awaiting`. ELM: `/backoffice/suivi?tab=problems` (badge in the menu), events `problem_*` in `support_events`. Client push: `/order-notify` `event: 'problem'`.
 - Reasons / answers wording is repeated in `domain/order-problem.ts` and `buyer_app/lib/models/order_problem.dart`. The app never asks for a store rating while a problem is active.
 
+- Web client: same button on the confirmation page (`ClientOrderProblem.tsx`, token RPCs in `services/supabase/order-problems.ts`, client wording `PROBLEM_REASONS_CLIENT`). That page shows the order's real step (`clientOrderStatus`, same wording as `MyOrder.stageLabel`) and re-reads it when it becomes visible again.
+
+### Unanswered appointment reminders (migration 252)
+
+- `send_appointment_reminders()` (pg_cron, every 15 min): two reminders at most to the SHOP for a `requested` appointment, `reminder` 3 h after the request and `last_call` 3 h before the requested moment (18:00 the day before if that falls before 8:00), only between 8:00 and 20:00 shop time, never after the moment has passed. Sent state in `appointment_reminders`, never on `appointments` (`updated_at`, triggers). Same tag `shop-rdv-<id>`, with `renotify` so the browser rings again.
+
+### Expired subscription: open orders can be finished, no new ones (migration 253)
+
+- `shop_takes_orders(business)` = same rule as the access to the space (`get_my_subscription` + `getEffectiveStatus`): change them together. BEFORE INSERT triggers refuse an online order, a public service request or an appointment request (hint `shop_closed`, message WITHOUT a code: installed app versions would show it, and never saying why). Shop pages announce it before the cart is filled (web `closed`, app `ShopClosedBanner`); an unknown answer = open, the server decides.
+- Still open when expired: web `/orders` and `/mes-livraisons` only (`isOpenWhenExpired`, `renderer/lib/expired-access.ts`; everything else → `/billing`, which links to them), app « Terminer mes commandes en cours » on the expired screen. Work orders are not included.
+- Prices refused with `PRIX_MODIFIES`: the client is shown each « old → new » price (`cartChanges` web, `Cart.refresh` / `priceChangeLines` app).
+
 ### Cash held by livreurs (migration 219)
 
 - `livreur_cash_entries` (no direct access, RPC only) = ledger: `collected` (trigger `trg_payments_livreur_cash`, cash payments recorded BY the assigned livreur's account only — a payment recorded by the shop means the shop has the money), `declared` (migration 220: the livreur said mobile money / card — not owed, shown to the shop « à vérifier »; `requalify_livreur_payment`, owner/admin/manager, turns it into cash owed AND fixes `payments.method`), `remitted`, `corrected` (no money received: reason required, owner/admin/manager). Balance = collected − remitted − corrected (− `fee` + `paid`, migration 229); sign rule in ONE place, `_livreur_cash_signed`. It survives order deletion and follows the account (`link_livreur_account`). While it is not 0, the `livreurs` row can be neither deleted nor linked to another account (triggers).

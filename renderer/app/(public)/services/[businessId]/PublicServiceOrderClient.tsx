@@ -8,6 +8,7 @@ import {
   ChevronRight, Trash2, X, Star, Phone, ArrowLeft, Navigation,
 } from 'lucide-react';
 import { getPublicBusinessInfo, type PublicBusinessInfo } from '@services/supabase/business-public';
+import { shopTakesOrders } from '@services/supabase/boutique';
 import { getPublicServiceCatalog, createPublicServiceOrder } from '@services/supabase/services-public';
 import { formatCurrency, cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
@@ -124,6 +125,8 @@ export default function PublicServiceOrderPage() {
   // window.location (page pré-rendue : useSearchParams exigerait un Suspense)
   const [detailItem,     setDetailItem]     = useState<CatalogItem | null>(null);
   const [serviceMissing, setServiceMissing] = useState(false);
+  /** Ne prend plus de demandes en ligne (migration 253) */
+  const [closed,         setClosed]         = useState(false);
   const [linkHandled,    setLinkHandled]    = useState(false);
 
   useEffect(() => {
@@ -133,6 +136,7 @@ export default function PublicServiceOrderPage() {
         const bInfo = await getPublicBusinessInfo(businessId as string);
         if (!bInfo) { setLoadErr('Établissement introuvable.'); return; }
         setInfo(bInfo);
+        shopTakesOrders(bInfo.id).then((open) => setClosed(!open)).catch(() => {});
         setCatalog(await getPublicServiceCatalog(bInfo.id));
       } catch {
         setLoadErr('Erreur lors du chargement des données.');
@@ -418,10 +422,10 @@ export default function PublicServiceOrderPage() {
             {/* Step 2 */}
             <button
               onClick={() => cartItems.length > 0 && setStep('form')}
-              disabled={cartItems.length === 0}
+              disabled={cartItems.length === 0 || closed}
               className={cn('flex items-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all',
                 step === 'form' ? 'bg-brand-600 text-white'
-                : cartItems.length > 0 ? 'text-content-secondary hover:text-content-primary'
+                : cartItems.length > 0 && !closed ? 'text-content-secondary hover:text-content-primary'
                 : 'text-content-muted opacity-40 cursor-not-allowed')}>
               <span className={cn('w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0',
                 step === 'form' ? 'bg-white/20' : 'bg-surface-hover text-content-muted')}>
@@ -447,6 +451,14 @@ export default function PublicServiceOrderPage() {
         {/* ══ ÉTAPE 1 : Catalogue ══ */}
         {step === 'catalog' && (
           <>
+            {closed && (
+              <div role="status" className="flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
+                <p className="flex-1 text-sm text-content-primary">
+                  Cet établissement ne prend pas de demandes en ligne pour le moment.{info?.phone ? ' Vous pouvez l’appeler.' : ''}
+                </p>
+              </div>
+            )}
             {serviceMissing && (
               <div role="status" className="flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
@@ -746,8 +758,8 @@ export default function PublicServiceOrderPage() {
                   <p className="font-black text-brand-600 text-sm">{formatCurrency(total, info?.currency)}</p>
                 </div>
               </button>
-              <button onClick={() => setStep('form')}
-                className="flex items-center gap-2 px-5 py-3 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm transition-all active:scale-95 shrink-0 shadow-lg shadow-brand-600/20">
+              <button onClick={() => setStep('form')} disabled={closed}
+                className="disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 px-5 py-3 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm transition-all active:scale-95 shrink-0 shadow-lg shadow-brand-600/20">
                 Continuer <ChevronRight className="w-4 h-4" />
               </button>
             </div>
@@ -839,8 +851,8 @@ export default function PublicServiceOrderPage() {
                 <span className="font-black text-content-muted text-xs uppercase tracking-widest">Total estimé</span>
                 <span className="text-xl font-black text-brand-600">{formatCurrency(total, info?.currency)}</span>
               </div>
-              <button onClick={() => { setShowCart(false); setStep('form'); }}
-                className="w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold transition-all active:scale-[0.98]">
+              <button onClick={() => { setShowCart(false); setStep('form'); }} disabled={closed}
+                className="disabled:opacity-50 disabled:cursor-not-allowed w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-bold transition-all active:scale-[0.98]">
                 Continuer <ChevronRight className="w-4 h-4" />
               </button>
             </div>

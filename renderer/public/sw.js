@@ -5,6 +5,7 @@ self.addEventListener('push', (event) => {
     icon:    '/logo.png',
     badge:   '/favicon-96x96.png',
     tag:     data.tag   ?? 'elm-notification',
+    renotify: data.renotify === true,
     vibrate: data.vibrate ?? [200, 100, 200],
     data:    {
       url: data.url ?? '/',

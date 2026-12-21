@@ -290,6 +290,36 @@ class _ExpandableTextState extends State<_ExpandableText> {
   }
 }
 
+/// L'établissement ne prend plus de demandes en ligne (migration 253) : dit avant que le
+/// client remplisse son panier, sans dire pourquoi.
+class ShopClosedBanner extends StatelessWidget {
+  const ShopClosedBanner({super.key});
+
+  static const message = 'Pas de demandes en ligne pour le moment. Contactez l’établissement directement.';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: scheme.warningContainer,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.storefront_outlined, size: 20, color: scheme.onWarningContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onWarningContainer)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Contenu affiché depuis le téléphone faute de réseau : dit de quand il date et que
 /// la commande vérifiera prix et stock.
 class OfflineBanner extends StatelessWidget {

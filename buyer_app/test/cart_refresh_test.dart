@@ -23,7 +23,13 @@ void main() {
       ..add(_product('b', 2000));
     expect(cart.total, 32500);
 
-    cart.refresh([_product('a', 9500, modifier: 1000)]);
+    final changes = cart.refresh([_product('a', 9500, modifier: 1000)]);
+    expect(changes, [
+      (name: 'Article a', before: 10000.0, after: 9500.0),
+      // 10 500 avant comme après : rien à dire
+    ]);
+    expect(priceChangeLines(changes, 'XOF').replaceAll(RegExp(r'\s'), ' '), matches(r'^Article a : 10 000 .* → 9 500 '));
+    expect(cart.refresh([_product('a', 9500, modifier: 1000)]), isEmpty);
 
     // 2 × 9 500 + 10 500 ; « b » n'est plus en vente : gardé, le serveur le refusera
     expect(cart.total, 2 * 9500 + 10500 + 2000);

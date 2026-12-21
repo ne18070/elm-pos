@@ -92,6 +92,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
         if (mounted) setState(() => _blocked = info);
         return;
       }
+      unawaited(_checkClosed(info.id));
       final catalog = await widget.repository.serviceCatalog(info.id);
       await widget.store.rememberBoutique(info, kind: VisitKind.service);
       if (!mounted) return;
@@ -282,9 +283,26 @@ class _ServiceScreenState extends State<ServiceScreen> {
     );
   }
 
+  /// Ne prend plus de demandes en ligne (migration 253) : annoncé, et dit au moment d'envoyer
+  bool _closed = false;
+
+  Future<void> _checkClosed(String businessId) async {
+    final open = await widget.repository.takesOrders(businessId);
+    if (mounted && _closed == open) setState(() => _closed = !open);
+  }
+
+  /// true : fermé, le client vient d'en être informé
+  bool _refuseClosed() {
+    if (!_closed) return false;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(ShopClosedBanner.message)));
+    return true;
+  }
+
   Future<void> _openAppointment() async {
     final info = _info;
-    if (info == null) return;
+    if (info == null || _refuseClosed()) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AppointmentRequestScreen(
@@ -308,6 +326,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
   }
 
   Future<void> _openRequest() async {
+    if (_refuseClosed()) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ServiceRequestScreen(
@@ -428,6 +447,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
                 onRetry: () => _load(showSpinner: false),
               ),
             ),
+          if (_closed) const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: ShopClosedBanner()),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: ShopIdentity(

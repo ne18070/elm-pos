@@ -14,6 +14,7 @@ export const runtime = 'nodejs';
  *
  * - rendez-vous (migration 186, `{ appointmentId, event }`) : nouvelle demande
  *   ('requested'), le client accepte une proposition ('accepted') ou annule ('cancelled') ;
+ *   rappels d'une demande sans réponse ('reminder', puis 'last_call' — migration 252) ;
  * - migration 205, `{ kind, ... }` : nouvelle commande en ligne (`order`), nouvelle
  *   demande de prestation (`service_order`), commande attribuée à un livreur
  *   (`livreur_assigned` → téléphones de CE livreur uniquement) ; migration 206 : un livreur
@@ -39,11 +40,13 @@ type AppointmentRow = {
   status: string;
 };
 
-type ShopEvent = 'requested' | 'accepted' | 'cancelled';
+type ShopEvent = 'requested' | 'reminder' | 'last_call' | 'accepted' | 'cancelled';
 type Recipients = { fcm_tokens: string[]; web: { endpoint: string; p256dh: string; auth: string }[] };
 
 /** Statut attendu au moment de l'envoi : l'alerte est sautée si la situation a déjà changé. */
-const EXPECTED_STATUS: Record<ShopEvent, string> = { requested: 'requested', accepted: 'confirmed', cancelled: 'cancelled' };
+const EXPECTED_STATUS: Record<ShopEvent, string> = {
+  requested: 'requested', reminder: 'requested', last_call: 'requested', accepted: 'confirmed', cancelled: 'cancelled',
+};
 
 const SLOT: Record<string, string> = { morning: 'matin', afternoon: 'après-midi', evening: 'fin de journée' };
 
@@ -73,6 +76,8 @@ type Alert = {
   webUrl: string | null;
   /** Chemin de l'app (/partenaire/...) ouvert au toucher */
   appPath: string;
+  /** Rappel sous le même tag : sonner à nouveau au lieu de remplacer l'alerte en silence */
+  renotify?: boolean;
 };
 
 function siteUrl(): string {
@@ -91,7 +96,7 @@ async function deliver(
   let webSent = 0;
   if (subs.length && process.env.VAPID_PRIVATE_KEY && process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) {
     const webpush = await getWebPush();
-    const payload = JSON.stringify({ title: alert.title, body: alert.body, url: alert.webUrl, vibrate: [200, 100, 200], tag: alert.tag });
+    const payload = JSON.stringify({ title: alert.title, body: alert.body, url: alert.webUrl, vibrate: [200, 100, 200], tag: alert.tag, renotify: alert.renotify });
     const results = await Promise.allSettled(
       subs.map((sub) =>
         webpush
@@ -477,7 +482,8 @@ async function appointmentAlert(
   appointmentId: string | undefined,
   rawEvent: string | undefined,
 ) {
-  const event: ShopEvent = rawEvent === 'accepted' || rawEvent === 'cancelled' ? rawEvent : 'requested';
+  const event: ShopEvent = rawEvent && Object.keys(EXPECTED_STATUS).includes(rawEvent) ? rawEvent as ShopEvent : 'requested';
+  const reminder = event === 'reminder' || event === 'last_call';
   if (!appointmentId) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
   const { data: row } = await admin
     .from('appointments')
@@ -491,13 +497,16 @@ async function appointmentAlert(
   const service = a.service_name ? ` · ${a.service_name}` : '';
   let title: string;
   let body: string;
-  if (event === 'requested') {
+  if (event === 'requested' || reminder) {
     const day = new Date(`${a.requested_date}T12:00:00`).toLocaleDateString('fr-FR', {
       weekday: 'long', day: 'numeric', month: 'long',
     });
     const when = a.requested_slot === 'exact' && a.requested_time ? a.requested_time.slice(0, 5) : SLOT[a.requested_slot] ?? '';
-    title = '📅 Nouvelle demande de rendez-vous';
-    body = `${a.client_name} · ${day}${when ? `, ${when}` : ''}${service}. Répondez pour confirmer.`;
+    title = event === 'last_call' ? '⏰ Dernier rappel : rendez-vous sans réponse'
+      : event === 'reminder' ? '⏰ Un client attend votre réponse'
+      : '📅 Nouvelle demande de rendez-vous';
+    body = `${a.client_name} · ${day}${when ? `, ${when}` : ''}${service}. ${
+      reminder ? 'Confirmez, proposez une autre heure ou refusez.' : 'Répondez pour confirmer.'}`;
   } else {
     const at = a.scheduled_at
       ? new Date(a.scheduled_at).toLocaleString('fr-FR', {
@@ -523,6 +532,7 @@ async function appointmentAlert(
     tag,
     webUrl: '/services?tab=rendezvous',
     appPath: `/partenaire/rendez-vous?business=${q(a.business_id)}`,
+    renotify: reminder,
   }, recipients);
   console.info('[client-push/shop-alert]', a.id, { event, web: `${sent.web}/${sent.webTotal}`, app: `${sent.app}/${sent.appTotal}` });
   return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });

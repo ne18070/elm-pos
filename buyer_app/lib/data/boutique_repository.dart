@@ -188,6 +188,16 @@ class BoutiqueRepository {
     }
   }
 
+  /// L'établissement prend-il des demandes en ligne (migration 253) ? Réponse inconnue
+  /// (hors ligne, migration absente) : true — le serveur tranche à l'envoi.
+  Future<bool> takesOrders(String businessId) async {
+    try {
+      return await _db.rpc('shop_takes_orders', params: {'p_business_id': businessId}) != false;
+    } catch (_) {
+      return true;
+    }
+  }
+
   Future<List<BoutiqueProduct>> products(String businessId) async {
     final rows = await _db
         .from('products')

@@ -10,7 +10,7 @@ import {
   SlidersHorizontal, Eye, EyeOff, Navigation,
 } from 'lucide-react';
 import {
-  getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, boutiqueDeliveryFee,
+  getBoutiqueInfo, getBoutiqueProducts, createBoutiqueOrder, shopTakesOrders, boutiqueDeliveryFee,
   deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, offersDelivery, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
@@ -52,6 +52,16 @@ function repriceCart(cart: CartEntry[], products: BoutiqueProduct[]): CartEntry[
     const variant = product?.variants?.find((v) => v.id === item.variant_id);
     if (!product || (item.variant_id && !variant)) return [];
     return [{ ...item, price: getEffectivePrice(product, variant) }];
+  });
+}
+
+/** « Savon : 1 000 F → 1 200 F », et les articles qui ont quitté le panier */
+function cartChanges(before: CartEntry[], after: CartEntry[], currency: string): string[] {
+  return before.flatMap((item) => {
+    const now = after.find((i) => i.product_id === item.product_id && i.variant_id === item.variant_id);
+    if (!now) return [`${item.name} : plus en vente, retiré du panier`];
+    if (now.price === item.price) return [];
+    return [`${item.name} : ${formatCurrency(item.price, currency)} → ${formatCurrency(now.price, currency)}`];
   });
 }
 
@@ -375,6 +385,8 @@ export default function BoutiquePage() {
   const [detailProduct,  setDetailProduct]  = useState<BoutiqueProduct | null>(null);
   const [variantProduct, setVariantProduct] = useState<BoutiqueProduct | null>(null);
   const [productMissing, setProductMissing] = useState(false);
+  /** Boutique qui ne prend plus de commandes en ligne (migration 253) */
+  const [closed, setClosed] = useState(false);
 
   // ---- Panier
   const [cart, setCart] = useState<CartEntry[]>([]);
@@ -410,6 +422,7 @@ export default function BoutiquePage() {
         const bInfo = await getBoutiqueInfo(businessId);
         if (!bInfo) { setLoadErr("Cette boutique n'existe pas."); return; }
         setInfo(bInfo);
+        shopTakesOrders(bInfo.id).then((open) => setClosed(!open)).catch(() => {});
         rememberBoutique({ id: bInfo.id, name: bInfo.name, logo_url: bInfo.logo_url });
         setProducts(await getBoutiqueProducts(bInfo.id));
       } catch {
@@ -593,8 +606,9 @@ export default function BoutiquePage() {
           const updated = repriceCart(cart, freshProducts);
           setProducts(freshProducts);
           setCart(updated);
-          if (updated.reduce((s, i) => s + i.price * i.quantity, 0) !== cartTotal) {
-            message = 'Des prix ont changé dans la boutique. Vérifiez le nouveau total avant de commander.';
+          const changes = cartChanges(cart, updated, info.currency);
+          if (changes.length > 0) {
+            message = ['Des prix ont changé dans la boutique :', ...changes, 'Vérifiez le nouveau total avant de commander.'].join('\n');
           }
         }
       }
@@ -822,6 +836,14 @@ export default function BoutiquePage() {
 
       {/* ---- Produits ---------------------------------------------------------- */}
       <main className="max-w-4xl mx-auto px-4 py-4">
+        {closed && (
+          <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
+            <p className="flex-1 text-sm text-content-primary">
+              Cette boutique ne prend pas de commandes en ligne pour le moment.{info.phone ? ' Vous pouvez l’appeler.' : ''}
+            </p>
+          </div>
+        )}
         {productMissing && (
           <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
@@ -1106,9 +1128,10 @@ export default function BoutiquePage() {
                 </div>
                 <button
                   onClick={() => { setShowCart(false); setShowCheckout(true); }}
-                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-4 rounded-xl transition-colors"
+                  disabled={closed}
+                  className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Commander
+                  {closed ? 'Commandes en ligne fermées' : 'Commander'}
                 </button>
                 <button onClick={clearCart} className="w-full text-sm text-content-muted hover:text-status-error transition-colors py-1">
                   Vider le panier
@@ -1391,8 +1414,8 @@ export default function BoutiquePage() {
               </section>
 
               {submitError && (
-                <div className="flex items-center gap-2 p-3 bg-badge-error border border-status-error/30 rounded-xl text-sm text-status-error">
-                  <AlertCircle className="w-4 h-4 shrink-0" />{submitError}
+                <div role="alert" className="flex items-start gap-2 p-3 bg-badge-error border border-status-error/30 rounded-xl text-sm text-status-error">
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /><span className="whitespace-pre-line min-w-0">{submitError}</span>
                 </div>
               )}
 

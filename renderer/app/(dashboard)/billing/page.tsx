@@ -24,6 +24,7 @@ import { downloadSubscriptionInvoice } from '@/lib/subscription-invoice-pdf';
 import { MobileMoneyPayment } from './MobileMoneyPayment';
 import { ENABLED_LOOV_OPERATORS } from '@/lib/loov-operators';
 import { LoadingSkeleton } from '@/components/ui';
+import { isPermissionFeatureEnabled } from '@/lib/permissions';
 
 // -- Status badge config -------------------------------------------------------
 
@@ -252,6 +253,14 @@ export default function BillingPage() {
               Vérifier
             </button>
           </div>
+
+          {(status === 'expired' || status === 'none') && user?.role !== 'livreur' && business
+            && isPermissionFeatureEnabled('view_orders', business) && (
+            <button type="button" onClick={() => router.push('/orders?tab=online')}
+              className="btn-secondary w-full min-h-[44px] flex items-center justify-center gap-2">
+              <Package className="w-4 h-4" /> Terminer mes commandes en cours
+            </button>
+          )}
 
           {expiringSoon && daysLeft !== null && (
             <div className="flex items-center gap-2 text-status-warning text-sm bg-badge-warning border border-status-warning/50 rounded-xl px-3 py-2.5">

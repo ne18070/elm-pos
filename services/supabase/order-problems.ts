@@ -94,3 +94,54 @@ export async function closeAdminProblem(orderId: string, message: string): Promi
   const { error } = await supabase.rpc('admin_close_order_problem', { p_order_id: orderId, p_message: message });
   if (error) throw new Error(error.message);
 }
+
+// ── Client du site (page de confirmation) : le jeton de sa commande le prouve ──
+
+export interface ClientProblemState {
+  /** Motifs que le serveur autorise maintenant ; vide = rien à signaler */
+  reasons: ProblemReason[];
+  problem: {
+    reason:       ProblemReason;
+    details:      string | null;
+    status:       ProblemStatus;
+    with_elm:     boolean;
+    reply_by:     string;
+    shop_answer:  ProblemAnswer | null;
+    shop_message: string | null;
+    can_dispute:  boolean;
+    elm_message:  string | null;
+  } | null;
+}
+
+/** Refus rédigé pour le client (`{ error, message }`) : son message ; sinon l'état à jour */
+function clientState(data: unknown): ClientProblemState {
+  const d = data as (ClientProblemState & { error?: string; message?: string }) | null;
+  if (!d) throw new ClientProblemError('Commande introuvable.');
+  if (d.error) throw new ClientProblemError(d.message ?? 'Action impossible.');
+  return d;
+}
+
+/** Message à montrer tel quel au client (toute autre erreur est technique) */
+export class ClientProblemError extends Error {}
+
+export async function getClientProblem(token: string): Promise<ClientProblemState> {
+  const { data, error } = await supabase.rpc('get_order_problem', { p_token: token });
+  if (error) throw new Error(error.message);
+  return clientState(data);
+}
+
+export async function reportClientProblem(token: string, reason: ProblemReason, details: string): Promise<ClientProblemState> {
+  const { data, error } = await supabase.rpc('report_order_problem', {
+    p_token: token, p_reason: reason, p_details: details.trim() || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return clientState(data);
+}
+
+export async function confirmClientProblem(token: string, solved: boolean, comment = ''): Promise<ClientProblemState> {
+  const { data, error } = await supabase.rpc('confirm_order_problem', {
+    p_token: token, p_solved: solved, p_comment: comment.trim() || undefined,
+  });
+  if (error) throw new Error(error.message);
+  return clientState(data);
+}

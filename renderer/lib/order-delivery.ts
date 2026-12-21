@@ -110,6 +110,34 @@ export function onlineOrderStatus(order: Pick<Order, 'status' | 'delivery_type' 
   return { label: 'Nouvelle', tone: 'info' };
 }
 
+/**
+ * La même étape dans les mots du CLIENT (page de confirmation du site) — mêmes textes
+ * que « Mon espace » de l'appli (`MyOrder.stageLabel`, buyer_app/lib/models/my_order.dart).
+ */
+export function clientOrderStatus(order: {
+  status: string; delivery_type: string | null; delivery_status: string | null;
+}): { label: string; tone: BadgeTone } {
+  const delivery = order.delivery_type === 'delivery';
+  const step = order.delivery_status;
+  if (order.status === 'refunded')  return { label: 'Remboursée', tone: 'purple' };
+  if (order.status === 'cancelled') return { label: 'Annulée', tone: 'error' };
+  if (order.status === 'paid') {
+    if (step === 'delivered') return { label: delivery ? 'Payée & Livrée' : 'Payée & Retirée', tone: 'success' };
+    if (step === 'picking')   return { label: 'Payée · en préparation', tone: 'info' };
+    if (!delivery)            return { label: 'Payée · à retirer', tone: 'info' };
+    return { label: step === 'out_for_delivery' ? 'Payée · en route' : 'Payée · à livrer', tone: 'info' };
+  }
+  if (step === 'delivered') return { label: delivery ? 'Livrée · à régler' : 'Retirée · à régler', tone: 'warning' };
+  if (delivery) {
+    switch (step) {
+      case 'out_for_delivery': return { label: 'En route · à régler au livreur', tone: 'brand' };
+      case 'picking':          return { label: 'En préparation · à régler au livreur', tone: 'info' };
+      case 'assigned':         return { label: 'À livrer · à régler au livreur', tone: 'info' };
+    }
+  }
+  return { label: 'En attente de paiement', tone: 'warning' };
+}
+
 type FeeOrder = Pick<Order,
   'source' | 'status' | 'delivery_type' | 'delivery_status' | 'delivery_fee' | 'delivery_fee_open' | 'delivery_fee_set_at'>;
 

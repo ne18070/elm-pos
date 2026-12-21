@@ -204,6 +204,13 @@ export function normalizeLivreurCode(input: string): string | null {
   return /^[A-HJ-NP-Z2-9]{6}$/.test(code) ? `LV-${code}` : null;
 }
 
+/** La boutique prend-elle des demandes en ligne (abonnement en cours, migration 253) ?
+ *  Lecture impossible : true — le serveur tranche à la commande */
+export async function shopTakesOrders(businessId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('shop_takes_orders', { p_business_id: businessId });
+  return error ? true : data !== false;
+}
+
 export async function createBoutiqueOrder(
   input: CreateBoutiqueOrderInput,
 ): Promise<BoutiqueOrderResult> {

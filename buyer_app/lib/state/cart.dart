@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart' show SavedCartLine;
 import '../models/boutique.dart';
+import '../utils/format.dart';
 
 class CartLine {
   CartLine({
@@ -35,6 +36,14 @@ class CartLine {
 
 String cartKey(String productId, [String? variantId]) =>
     variantId == null ? productId : '$productId:$variantId';
+
+/// Prix d'un article du panier qui a changé dans la boutique
+typedef PriceChange = ({String name, double before, double after});
+
+/// « Savon : 1 000 F → 1 200 F », un article par ligne
+String priceChangeLines(List<PriceChange> changes, String currency) => changes
+    .map((c) => '${c.name} : ${formatCurrency(c.before, currency)} → ${formatCurrency(c.after, currency)}')
+    .join('\n');
 
 /// Panier d'une boutique (un panier par écran boutique, comme sur le web).
 class Cart extends ChangeNotifier {
@@ -127,16 +136,20 @@ class Cart extends ChangeNotifier {
 
   /// Prix et stock relus dans la boutique, quantités gardées. Un article retiré de la
   /// vente reste tel quel : le serveur le refuse, le client le retire du panier.
-  void refresh(List<BoutiqueProduct> products) {
+  /// Renvoie les prix qui ont changé, pour les montrer au client ([priceChangeLines]).
+  List<PriceChange> refresh(List<BoutiqueProduct> products) {
+    final changes = <PriceChange>[];
     for (final line in lines) {
       final product = products.where((p) => p.id == line.productId).firstOrNull;
       final variant = product?.variants.where((v) => v.id == line.variantId).firstOrNull;
       if (product == null || (line.variantId != null && variant == null)) continue;
+      final price = product.priceFor(variant);
+      if (price != line.unitPrice) changes.add((name: line.name, before: line.unitPrice, after: price));
       _lines[line.key] = CartLine(
         productId: line.productId,
         variantId: line.variantId,
         name: line.name,
-        unitPrice: product.priceFor(variant),
+        unitPrice: price,
         quantity: line.quantity,
         maxQuantity: product.maxQuantity(variant),
         productStock: product.trackStock ? (product.stock ?? 0) : null,
@@ -144,6 +157,7 @@ class Cart extends ChangeNotifier {
       );
     }
     notifyListeners();
+    return changes;
   }
 
   void clear() {

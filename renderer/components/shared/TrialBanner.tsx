@@ -1,11 +1,15 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Clock, Zap, AlertTriangle } from 'lucide-react';
 import { useSubscriptionStore } from '@/store/subscription';
+import { useAuthStore } from '@/store/auth';
+import { isOpenWhenExpired } from '@/lib/expired-access';
 
 export function TrialBanner() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isLivreur = useAuthStore((s) => s.user?.role === 'livreur');
   const { effectiveStatus, trialDaysRemaining, loaded } = useSubscriptionStore();
 
   // Attendre que le chargement soit terminé pour éviter un flash
@@ -36,8 +40,26 @@ export function TrialBanner() {
     );
   }
 
-  // Essai expiré → géré par le layout (redirect /billing), pas de bannière ici
-  if (status === 'expired') return null;
+  // Expiré : seules les commandes en cours restent ouvertes (le layout renvoie le reste
+  // à /billing). Le livreur termine ses livraisons : l'abonnement ne le regarde pas.
+  if (status === 'expired') {
+    if (isLivreur || !pathname || !isOpenWhenExpired(pathname)) return null;
+    return (
+      <div className="flex items-center justify-between gap-3 px-4 py-2 text-xs font-medium bg-badge-error border-b border-status-error/30 text-status-error">
+        <div className="flex items-center gap-2 min-w-0">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+          Abonnement expiré : terminez vos commandes en cours. Les clients ne peuvent plus en passer en ligne.
+        </div>
+        <button
+          onClick={() => router.push('/billing')}
+          className="flex items-center gap-1 px-3 py-1 min-h-[44px] rounded-lg text-xs font-semibold bg-status-error hover:bg-status-error/80 text-white transition-colors shrink-0"
+        >
+          <Zap className="w-3 h-3" />
+          Renouveler
+        </button>
+      </div>
+    );
+  }
 
   // Période d'essai en cours
   const urgent   = days <= 2;

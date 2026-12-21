@@ -16,3 +16,18 @@ export const PROBLEM_ANSWERS: Record<ProblemAnswer, string> = {
   redeliver: 'Je relance la livraison',
   refunded:  "J'ai remboursé le client",
 };
+
+/** Dits par le client (page de confirmation du site) */
+export const PROBLEM_REASONS_CLIENT: Record<ProblemReason, string> = {
+  late:           "Ma commande n'arrive pas",
+  not_received:   "Elle est indiquée remise, mais je ne l'ai pas reçue",
+  wrong_item:     'Un article est abîmé, manquant ou différent',
+  refund_missing: "Je n'ai pas été remboursé",
+};
+
+/** Réponse de la boutique, telle que la lit le client */
+export const PROBLEM_ANSWERS_CLIENT: Record<ProblemAnswer, string> = {
+  resolved:  "La boutique indique que c'est réglé",
+  redeliver: 'La boutique relance la livraison',
+  refunded:  'La boutique indique vous avoir remboursé',
+};
