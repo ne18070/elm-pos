@@ -9,33 +9,35 @@ import '../utils/format.dart';
 import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
+import '../widgets/form_feedback.dart';
 import '../widgets/shop_location.dart';
 import 'order_detail_screen.dart';
 
-/// Confirmation après commande — lue via la RPC get_boutique_order(token).
+/// Confirmation après commande. Ce que le téléphone sait déjà s'affiche tout de suite,
+/// comment régler en premier ; le détail enregistré par la boutique (numéro, code de
+/// livraison…) s'y ajoute une fois lu avec le jeton. La commande est envoyée : sans
+/// réseau, l'écran reste une confirmation, et « Suivre ma commande » marche toujours.
 class ConfirmationScreen extends StatefulWidget {
   const ConfirmationScreen({
     super.key,
-    required this.token,
+    required this.order,
+    required this.customerName,
     required this.info,
-    required this.paymentMethod,
     required this.repository,
     required this.store,
-    this.ownLivreur = false,
     this.alreadySent = false,
   });
 
-  final String token;
+  /// La commande telle qu'envoyée, avec son jeton
+  final MyOrder order;
+  final String customerName;
   final BoutiqueInfo info;
-  final PaymentMethod paymentMethod;
   final BoutiqueRepository repository;
   final LocalStore store;
 
-  /// Livreur choisi par le client : la boutique est payée avant la livraison
-  final bool ownLivreur;
-
   /// Commande déjà reçue lors d'un envoi précédent, puis modifiée avant d'être
-  /// renvoyée (migration 255) : c'est la première version que la boutique a
+  /// renvoyée (migration 255) : c'est la première version que la boutique a. [order]
+  /// est alors sans montant, articles ni moyen de paiement, lus dans le détail.
   final bool alreadySent;
 
   @override
@@ -43,9 +45,11 @@ class ConfirmationScreen extends StatefulWidget {
 }
 
 class _ConfirmationScreenState extends State<ConfirmationScreen> {
-  BoutiqueOrderDetail? _order;
+  /// null : pas encore lu, ou pas de réseau
+  BoutiqueOrderDetail? _detail;
   bool _loading = true;
-  String? _error;
+
+  MyOrder get _order => _detail == null ? widget.order : widget.order.withDetail(_detail!);
 
   @override
   void initState() {
@@ -54,69 +58,32 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _loading = true);
+    BoutiqueOrderDetail? detail;
     try {
-      final order = await widget.repository.order(widget.token);
-      if (!mounted) return;
-      setState(() {
-        _order = order;
-        if (order == null) _error = 'Commande introuvable.';
-      });
+      detail = await widget.repository.order(widget.order.token!);
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'Votre commande est bien envoyée, mais le détail n’a pas pu être chargé.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _loading = false);
+      // Dit à l'écran, avec « Réessayer »
+    }
+    if (!mounted) return;
+    setState(() {
+      _detail = detail;
+      _loading = false;
+    });
+    if (detail == null) return;
+    try {
+      // Code de livraison lisible sans réseau quand le livreur est à la porte, même si
+      // le client n'a jamais ouvert le suivi
+      await widget.store.saveMyOrder(_order);
+    } catch (_) {
+      // Gardée à l'ouverture du suivi
     }
   }
 
-  /// Moyen de paiement de la commande enregistrée ; celui du formulaire sinon
-  PaymentMethod _payment(BoutiqueOrderDetail order) =>
-      PaymentMethod.parse(order.paymentMethod) ?? widget.paymentMethod;
-
-  bool _ownLivreur(BoutiqueOrderDetail order) => order.ownLivreur ?? widget.ownLivreur;
-
-  /// La commande telle que « Mon espace » la montre (même statut, mêmes mots)
-  MyOrder _asMyOrder(BoutiqueOrderDetail order) => MyOrder(
-        id: order.id,
-        token: widget.token,
-        businessId: widget.info.id,
-        businessName: widget.info.name,
-        logoUrl: widget.info.logoUrl,
-        currency: widget.info.currency,
-        createdAt: DateTime.now(),
-        total: order.total,
-        status: order.status,
-        source: 'boutique',
-        deliveryType: order.deliveryType,
-        deliveryStatus: order.deliveryStatus,
-        deliveryCode: order.deliveryCode,
-        items: [for (final i in order.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total)],
-        placedInApp: true,
-        paymentMethod: order.paymentMethod ?? (widget.alreadySent ? null : widget.paymentMethod.apiValue),
-        ownLivreur: _ownLivreur(order),
-      );
-
-  /// « Suivre ma commande » : son suivi remplace la confirmation (retour = la boutique).
-  /// La commande gardée sur le téléphone d'abord : elle a les identifiants produit
-  /// de « Commander à nouveau ».
-  Future<void> _openTracking() async {
-    MyOrder? saved;
-    try {
-      saved = (await widget.store.myOrders()).where((o) => o.token == widget.token).firstOrNull;
-    } catch (_) {
-      // Rien de gardé : la commande lue ici suffit
-    }
-    if (!mounted) return;
-    final order = saved ?? (_order == null ? null : _asMyOrder(_order!));
-    if (order == null) return;
-    await Navigator.of(context).pushReplacement(
+  /// Son suivi remplace la confirmation (retour = la boutique) et relit la commande
+  void _openTracking() {
+    final order = _order;
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => OrderDetailScreen(order: order, repository: widget.repository, store: widget.store),
       ),
@@ -127,177 +94,268 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Commande envoyée')),
+      bottomNavigationBar: SubmitBar(
+        button: FilledButton.icon(
+          onPressed: _openTracking,
+          icon: const Icon(Icons.receipt_long_outlined),
+          label: const Text('Suivre ma commande'),
+        ),
+      ),
       body: _buildBody(context),
     );
   }
 
   Widget _buildBody(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    final theme = Theme.of(context);
+    final info = widget.info;
+    final detail = _detail;
     final order = _order;
-    if (order == null) {
-      return ErrorView(
-        message: _error ?? 'Commande introuvable.',
-        onRetry: _load,
-        secondary: TextButton(
+    final method = PaymentMethod.parse(order.paymentMethod);
+    // Rien à régler si la première version, déjà reçue, a été payée ou annulée depuis
+    final toPay = method != null && order.deliveryType != null && order.stage == MyOrderStage.toPay;
+    // La consigne dit de contacter la boutique pour savoir où payer
+    final contactToPay = toPay && order.ownLivreur == true && method != PaymentMethod.paymentLink;
+    final isPickup = order.deliveryType == DeliveryType.pickup.apiValue;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SizedBox(height: 4),
+        Icon(Icons.check_circle, size: 56, color: theme.colorScheme.primary),
+        const SizedBox(height: 10),
+        // Rien au-dessus de la consigne ne change quand le détail arrive : elle ne bouge
+        // pas pendant que le client la lit
+        Text(
+          'Merci ${widget.customerName} !',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '${info.name} a bien reçu votre commande.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 20),
+        if (widget.alreadySent) ...[
+          const _AlreadySentNotice(),
+          const SizedBox(height: 16),
+        ],
+        if (toPay) ...[
+          _PaymentCard(order: order, method: method, feePending: detail?.deliveryFeePending ?? false),
+          const SizedBox(height: 12),
+        ],
+        if (contactToPay) ...[
+          ShopContactButtons(phone: info.phone, phone2: info.phone2),
+          const SizedBox(height: 12),
+        ],
+        if (isPickup && info.location != null) ...[
+          ShopLocationButton(name: info.name, point: info.location!, address: info.address),
+          const SizedBox(height: 12),
+        ],
+        if (detail != null)
+          ..._recap(theme, order, detail)
+        else if (_loading)
+          const ListSkeleton(count: 2, padding: EdgeInsets.zero, inline: true)
+        else
+          _DetailUnavailable(isDelivery: order.isDelivery, onRetry: _load),
+        const SizedBox(height: 20),
+        Text(
+          'Vous la retrouverez aussi dans « Mon espace », en haut de l’accueil.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+        if (!contactToPay) ...[
+          const SizedBox(height: 12),
+          ShopContactButtons(phone: info.phone, phone2: info.phone2),
+        ],
+        const SizedBox(height: 8),
+        TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Retour à la boutique'),
         ),
-      );
-    }
+      ],
+    );
+  }
 
-    final theme = Theme.of(context);
-    final currency = widget.info.currency;
-    return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const SizedBox(height: 8),
-          Icon(Icons.check_circle, size: 64, color: theme.colorScheme.primary),
-          const SizedBox(height: 12),
-          Text(
-            (order.customerName ?? '').isEmpty ? 'Merci !' : 'Merci ${order.customerName} !',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.headlineSmall,
+  /// Code de livraison, puis ce que la boutique a enregistré
+  List<Widget> _recap(ThemeData theme, MyOrder order, BoutiqueOrderDetail detail) {
+    final currency = order.currency;
+    return [
+      if (order.codeToShow case final code?) ...[
+        DeliveryCodeCard(code: code),
+        const SizedBox(height: 12),
+      ],
+      Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _InfoRow(label: 'Commande', value: 'n° ${shortOrderId(detail.id)}'),
+              _InfoRow(label: 'Statut', value: order.stageLabel),
+              _InfoRow(label: 'Réception', value: order.isDelivery ? 'Livraison' : 'En boutique'),
+              if (order.isDelivery && (detail.deliveryAddress ?? '').isNotEmpty)
+                _InfoRow(label: 'Adresse', value: detail.deliveryAddress!),
+              if ((detail.customerPhone ?? '').isNotEmpty)
+                _InfoRow(label: 'Téléphone', value: detail.customerPhone!),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            '${widget.info.name} a bien reçu votre commande n° ${shortOrderId(order.id)}.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-          if (widget.alreadySent) ...[
-            const SizedBox(height: 16),
-            const _AlreadySentNotice(),
-          ],
-          const SizedBox(height: 24),
-          if (order.isDelivery && order.deliveryCode != null) ...[
-            DeliveryCodeCard(code: order.deliveryCode!),
-            const SizedBox(height: 16),
-          ],
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _InfoRow(label: 'Statut', value: _asMyOrder(order).stageLabel),
-                  _InfoRow(
-                    label: 'Réception',
-                    value: order.isDelivery ? 'Livraison' : 'En boutique',
-                  ),
-                  if (order.isDelivery && (order.deliveryAddress ?? '').isNotEmpty)
-                    _InfoRow(label: 'Adresse', value: order.deliveryAddress!),
-                  if ((order.customerPhone ?? '').isNotEmpty)
-                    _InfoRow(label: 'Téléphone', value: order.customerPhone!),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  for (final item in order.items)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text('${item.name} × ${item.quantity}')),
-                          Text(formatCurrency(item.total, currency)),
-                        ],
-                      ),
-                    ),
-                  if (order.deliveryFeePending)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(child: Text('Livraison')),
-                          Text('À fixer par la boutique'),
-                        ],
-                      ),
-                    )
-                  else if (order.isDelivery && order.deliveryFee > 0)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          const Expanded(child: Text('Livraison')),
-                          Text(formatCurrency(order.deliveryFee, currency)),
-                        ],
-                      ),
-                    ),
-                  const Divider(height: 24),
-                  Row(
+        ),
+      ),
+      const SizedBox(height: 12),
+      Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              for (final item in detail.items)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
                     children: [
-                      Text('Total', style: theme.textTheme.titleMedium),
-                      const Spacer(),
-                      Text(
-                        formatCurrency(order.total, currency),
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                      ),
+                      Expanded(child: Text('${item.name} × ${item.quantity}')),
+                      Text(formatCurrency(item.total, currency)),
                     ],
                   ),
-                  if (order.deliveryFeePending) ...[
-                    const SizedBox(height: 4),
+                ),
+              if (detail.deliveryFeePending)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('Livraison')),
+                      Text('À fixer par la boutique'),
+                    ],
+                  ),
+                )
+              else if (order.isDelivery && detail.deliveryFee > 0)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const Expanded(child: Text('Livraison')),
+                      Text(formatCurrency(detail.deliveryFee, currency)),
+                    ],
+                  ),
+                ),
+              const Divider(height: 24),
+              // Texte agrandi et gros montant : le total passe à la ligne
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 12,
+                  children: [
+                    Text('Total', style: theme.textTheme.titleMedium),
                     Text(
-                      'Les frais de livraison s’ajouteront à ce total. Vous serez prévenu dès que la boutique '
-                      'les aura fixés.',
-                      style: theme.textTheme.bodySmall,
+                      formatCurrency(detail.total, currency),
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ],
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            margin: EdgeInsets.zero,
-            color: theme.colorScheme.secondaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                _payment(order).hint(
-                  isDelivery: order.isDelivery,
-                  feePending: order.deliveryFeePending,
-                  ownLivreur: _ownLivreur(order),
                 ),
               ),
-            ),
+              if (detail.deliveryFeePending) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Les frais de livraison s’ajouteront à ce total. Vous serez prévenu dès que la boutique '
+                  'les aura fixés.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ],
           ),
-          const SizedBox(height: 24),
-          if (!order.isDelivery && widget.info.location != null) ...[
-            ShopLocationButton(
-              name: widget.info.name,
-              point: widget.info.location!,
-              address: widget.info.address,
-            ),
-            const SizedBox(height: 8),
-          ],
-          // Action principale : savoir où en est la commande, et où la retrouver
-          FilledButton.icon(
-            onPressed: _openTracking,
-            icon: const Icon(Icons.receipt_long_outlined),
-            label: const Text('Suivre ma commande'),
-          ),
-          const SizedBox(height: 6),
+        ),
+      ),
+    ];
+  }
+}
+
+/// Quand, combien et comment régler : la suite que le client doit connaître.
+class _PaymentCard extends StatelessWidget {
+  const _PaymentCard({required this.order, required this.method, required this.feePending});
+
+  final MyOrder order;
+  final PaymentMethod method;
+
+  /// Frais de livraison encore à fixer : ils s'ajouteront au montant
+  final bool feePending;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSecondaryContainer;
+    final ownLivreur = order.ownLivreur ?? false;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            'Vous la retrouverez aussi dans « Mon espace », en haut de l’accueil.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall,
+            method.title(isDelivery: order.isDelivery, ownLivreur: ownLivreur),
+            style: theme.textTheme.titleMedium?.copyWith(color: color),
           ),
-          const SizedBox(height: 16),
-          ShopContactButtons(phone: widget.info.phone, phone2: widget.info.phone2),
+          if (order.total case final total?) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${formatCurrency(total, order.currency)}${feePending ? ' + livraison' : ''}',
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Retour à la boutique'),
+          Text(
+            method.hint(isDelivery: order.isDelivery, feePending: feePending, ownLivreur: ownLivreur),
+            style: theme.textTheme.bodyMedium?.copyWith(color: color),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Détail pas encore lisible (réseau) : la commande, elle, est bien envoyée.
+class _DetailUnavailable extends StatelessWidget {
+  const _DetailUnavailable({required this.isDelivery, required this.onRetry});
+
+  final bool isDelivery;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.wifi_off_rounded, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Le détail de la commande n’a pas pu être chargé. Vérifiez votre connexion, puis réessayez'
+                    '${isDelivery ? ' pour voir votre code de livraison' : ''}.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onRetry, child: const Text('Réessayer')),
+          ],
+        ),
       ),
     );
   }

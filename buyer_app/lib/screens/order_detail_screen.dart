@@ -107,26 +107,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final detail = await widget.repository.order(token);
       final problem = await problemRead;
       if (detail == null || !mounted) return;
-      final fresh = _order.mergedWith(
-        MyOrder(
-          id: detail.id,
-          token: token,
-          businessName: _order.businessName,
-          currency: _order.currency,
-          createdAt: _order.createdAt,
-          total: detail.total,
-          status: detail.status,
-          source: 'boutique',
-          deliveryType: detail.deliveryType,
-          deliveryStatus: detail.deliveryStatus,
-          deliveryCode: detail.deliveryCode,
-          paymentMethod: detail.paymentMethod,
-          ownLivreur: detail.ownLivreur,
-          items: [
-            for (final i in detail.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total),
-          ],
-        ),
-      );
+      final fresh = _order.withDetail(detail);
       setState(() {
         _order = fresh;
         _detail = detail;

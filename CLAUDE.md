@@ -180,6 +180,13 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Server refusals shown to a client go through `clientServerMessage` (`lib/utils/server_message.dart`: RPC messages without their `CODE:` prefix, technical errors replaced); partner screens use `partnerErrorMessage`.
 - Status colors: `scheme.success` / `warning` (+ containers) from `ElmStatusColors` in `theme.dart`, never fixed `Colors.green` / `orange` (unreadable in dark mode). List loading: `ListSkeleton` (`widgets/common.dart`).
 
+### Product sheet and order confirmation (buyer app)
+
+- Product sheet = `showProductSheet` (`lib/widgets/product_sheet.dart`): option, quantity and total are chosen there, « Ajouter au panier » stays fixed at the bottom, and the photo's height is measured so the price and options show without scrolling (tap on the photo = whole photo). The « + » of a product card keeps its one-tap options sheet (`_chooseVariant`).
+- What can still be added = `Cart.availableFor` (same limits as `add`: option stock, and product stock shared between options); several at once = `Cart.addMany` (a single cart change).
+- `ConfirmationScreen(order:)` shows at once what the phone already knows, how to pay first, then adds the detail read with the token. The order IS sent: a network error never replaces this screen, and « Suivre ma commande » always works. With `alreadySent`, the order passed has no amount, items nor payment method: the shop has the first version. The detail is saved from there, so the delivery code is on the phone even if the client never opens the tracking.
+- `MyOrder.withDetail` is the only place that completes an order with its detail read with the token.
+
 ### Phone numbers in the buyer app (migration 211)
 
 - `withCountryCode` (`buyer_app/lib/utils/format.dart`): a 9-digit number starting with 7 or 3 gets `+221` (same rule as `public.normalize_phone`); anything else is left untouched — never guess another country (`07 08 09 10 11` is an Ivorian mobile). Applied when leaving a `PhoneField` (`lib/widgets/phone_field.dart`, use it for every phone input), on submit, and when reading server rows (`phoneOrNull`).

@@ -230,6 +230,13 @@ enum PaymentMethod {
 
   static PaymentMethod? parse(String? value) => values.where((m) => m.apiValue == value).firstOrNull;
 
+  /// Quand régler la boutique, en titre de la consigne [hint] (confirmation)
+  String title({required bool isDelivery, bool ownLivreur = false}) {
+    if (isDelivery && ownLivreur) return 'À régler avant la livraison';
+    if (this == PaymentMethod.paymentLink) return 'À régler avec le lien de paiement';
+    return isDelivery ? 'À régler à la livraison' : 'À régler en boutique';
+  }
+
   /// Comment régler, dit au client après la commande (confirmation, puis détail
   /// de la commande). [feePending] : frais de livraison encore à fixer.
   /// [ownLivreur] : livreur choisi par le client (migration 232), la boutique ne lui

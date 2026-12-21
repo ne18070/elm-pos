@@ -11,6 +11,7 @@ import 'package:elm_boutique/data/boutique_repository.dart';
 import 'package:elm_boutique/data/client_account.dart';
 import 'package:elm_boutique/data/local_store.dart';
 import 'package:elm_boutique/models/boutique.dart';
+import 'package:elm_boutique/models/my_order.dart';
 import 'package:elm_boutique/models/tracking.dart';
 import 'package:elm_boutique/screens/boutique_screen.dart';
 import 'package:elm_boutique/screens/checkout_screen.dart';
@@ -209,9 +210,21 @@ Future<void> main() async {
           deliveryAddress: _demoCustomer.address,
         );
         target = ConfirmationScreen(
-          token: 'demo',
+          order: MyOrder(
+            token: 'demo',
+            businessId: info.id,
+            businessName: info.name,
+            currency: info.currency,
+            createdAt: DateTime.now(),
+            total: cart.total,
+            status: 'pending',
+            source: 'boutique',
+            deliveryType: DeliveryType.delivery.apiValue,
+            placedInApp: true,
+            paymentMethod: PaymentMethod.mobileMoney.apiValue,
+          ),
+          customerName: _demoCustomer.name,
           info: info,
-          paymentMethod: PaymentMethod.mobileMoney,
           repository: _DemoOrderRepository(Supabase.instance.client, sample),
           store: store,
         );

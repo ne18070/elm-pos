@@ -52,9 +52,14 @@ class BoutiqueLogo extends StatelessWidget {
 
 /// Image produit avec placeholder pendant le chargement et en cas d'erreur.
 class ProductImage extends StatelessWidget {
-  const ProductImage({super.key, required this.url});
+  const ProductImage({super.key, required this.url}) : zoomable = false;
+
+  /// Photo entière, à agrandir du bout des doigts : décodée deux fois plus grande que
+  /// sa place pour rester nette
+  const ProductImage.zoomable({super.key, required this.url}) : zoomable = true;
 
   final String? url;
+  final bool zoomable;
 
   @override
   Widget build(BuildContext context) {
@@ -70,10 +75,11 @@ class ProductImage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final ratio = MediaQuery.devicePixelRatioOf(context);
-        final width = constraints.maxWidth.isFinite ? (constraints.maxWidth * ratio).round() : null;
+        final width =
+            constraints.maxWidth.isFinite ? (constraints.maxWidth * ratio * (zoomable ? 2 : 1)).round() : null;
         return CachedNetworkImage(
           imageUrl: url!,
-          fit: BoxFit.cover,
+          fit: zoomable ? BoxFit.contain : BoxFit.cover,
           memCacheWidth: width,
           fadeInDuration: const Duration(milliseconds: 150),
           placeholder: (_, __) => placeholder,

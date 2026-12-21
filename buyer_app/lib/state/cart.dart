@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import '../data/local_store.dart' show SavedCartLine;
@@ -73,11 +75,38 @@ class Cart extends ChangeNotifier {
   bool _fitsProductStock(String productId, int? productStock, double perUnit) =>
       productStock == null || _stockUsed(productId) + perUnit <= productStock + 1e-9;
 
+  /// Combien d'articles peuvent encore s'ajouter à ceux du panier (null = stock non
+  /// suivi) : mêmes limites que [add], stock partagé par toutes les options compris.
+  int? availableFor(BoutiqueProduct product, [BoutiqueVariant? variant]) {
+    final max = product.maxQuantity(variant);
+    if (max == null) return null;
+    final left = (product.stock ?? 0) - _stockUsed(product.id) + 1e-9;
+    final byProduct = (left / (variant?.stockConsumption ?? 1)).floor();
+    return math.max(0, math.min(max - quantityOf(product, variant), byProduct));
+  }
+
   /// Retourne false si le stock disponible est atteint.
-  bool add(BoutiqueProduct product, [BoutiqueVariant? variant]) {
+  bool add(BoutiqueProduct product, [BoutiqueVariant? variant]) => addMany(product, variant, 1) == 1;
+
+  /// Ajoute [quantity] articles d'un coup (un seul changement du panier). Retourne le
+  /// nombre ajouté : moins que demandé si le stock disponible est atteint.
+  int addMany(BoutiqueProduct product, BoutiqueVariant? variant, int quantity) {
+    var added = 0;
+    while (added < quantity && _addOne(product, variant)) {
+      added++;
+    }
+    if (added > 0) notifyListeners();
+    return added;
+  }
+
+  bool _addOne(BoutiqueProduct product, BoutiqueVariant? variant) {
     final key = cartKey(product.id, variant?.id);
     final existing = _lines[key];
-    if (existing != null) return increment(key);
+    if (existing != null) {
+      if (!canIncrement(key)) return false;
+      existing.quantity++;
+      return true;
+    }
     final max = product.maxQuantity(variant);
     if (max != null && max <= 0) return false;
     final productStock = product.trackStock ? (product.stock ?? 0) : null;
@@ -93,7 +122,6 @@ class Cart extends ChangeNotifier {
       productStock: productStock,
       stockPerUnit: perUnit,
     );
-    notifyListeners();
     return true;
   }
 

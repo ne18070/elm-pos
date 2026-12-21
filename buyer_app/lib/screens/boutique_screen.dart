@@ -16,6 +16,7 @@ import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
+import '../widgets/product_sheet.dart';
 import 'checkout_screen.dart';
 import '../widgets/review_widgets.dart';
 import '../widgets/shop_location.dart';
@@ -284,14 +285,16 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     return result;
   }
 
-  void _add(BoutiqueProduct product, [BoutiqueVariant? variant]) {
-    if (!_cart.add(product, variant)) {
+  void _add(BoutiqueProduct product, [BoutiqueVariant? variant, int quantity = 1]) {
+    if (_cart.addMany(product, variant, quantity) < quantity) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('Stock disponible atteint pour cet article.')));
     }
   }
 
+  /// « + » d'une carte : une option, un article. Quantité et description sont dans la
+  /// fiche ([_showDetails]).
   Future<void> _chooseVariant(BoutiqueProduct product) async {
     final currency = _info!.currency;
     final variant = await showModalBottomSheet<BoutiqueVariant>(
@@ -368,85 +371,15 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     });
   }
 
-  Future<void> _showDetails(BoutiqueProduct product) async {
-    final currency = _info!.currency;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.75,
-        maxChildSize: 0.95,
-        builder: (context, controller) => ListView(
-          controller: controller,
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: AspectRatio(aspectRatio: 1, child: ProductImage(url: product.imageUrl)),
-            ),
-            const SizedBox(height: 16),
-            Text(product.name, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 4),
-            Text(
-              product.priceVaries
-                  ? 'À partir de ${formatCurrency(product.fromPrice, currency)}'
-                  : formatCurrency(product.fromPrice, currency),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-            if (product.hasVariants) ...[
-              const SizedBox(height: 2),
-              Text(
-                product.variants.length == 1
-                    ? 'Option : ${product.variants.single.name}'
-                    : '${product.variants.length} options, à choisir à l’ajout au panier',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-            if ((product.description ?? '').isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(product.description!),
-            ],
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: product.outOfStock
-                  ? null
-                  : () {
-                      Navigator.of(context).pop();
-                      product.hasVariants ? _chooseVariant(product) : _add(product);
-                    },
-              icon: const Icon(Icons.add_shopping_cart),
-              label: Text(product.outOfStock ? 'Épuisé' : 'Ajouter au panier'),
-            ),
-            const SizedBox(height: 8),
-            // Builder : le contexte du bouton sert d'ancre à la feuille de partage (iPad)
-            Builder(
-              builder: (buttonContext) => OutlinedButton.icon(
-                onPressed: () => _shareProduct(buttonContext, product),
-                icon: const Icon(Icons.share_outlined),
-                label: const Text('Partager (WhatsApp, Statut…)'),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Center(
-              child: TextButton.icon(
-                onPressed: () {
-                  Navigator.of(context).pop();
-                  _reportProduct(product);
-                },
-                icon: const Icon(Icons.flag_outlined, size: 18),
-                label: const Text('Signaler ce produit'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Future<void> _showDetails(BoutiqueProduct product) => showProductSheet(
+        context,
+        product: product,
+        currency: _info!.currency,
+        cart: _cart,
+        onAdd: (variant, quantity) => _add(product, variant, quantity),
+        onShare: (buttonContext) => _shareProduct(buttonContext, product),
+        onReport: () => _reportProduct(product),
+      );
 
   /// Photo + description + lien de la boutique, vers WhatsApp (Statut ou discussion),
   /// Facebook, Instagram… — même partage que depuis l'espace partenaire.

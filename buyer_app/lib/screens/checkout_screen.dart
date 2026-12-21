@@ -456,37 +456,36 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // Déjà reçue puis modifiée ici : ce formulaire n'est pas la commande de la boutique,
     // son détail est relu par jeton
     final invites = _invitesLivreur && !alreadySent;
+    final placed = MyOrder(
+      token: token,
+      businessId: widget.info.id,
+      businessName: widget.info.name,
+      logoUrl: widget.info.logoUrl,
+      currency: widget.info.currency,
+      createdAt: DateTime.now(),
+      total: alreadySent ? null : total,
+      status: 'pending',
+      source: 'boutique',
+      deliveryType: alreadySent ? null : _delivery.apiValue,
+      deliveryStatus: 'pending',
+      items: [
+        for (final line in alreadySent ? const <Map<String, Object?>>[] : items)
+          MyOrderItem(
+            productId: line['product_id'] as String?,
+            variantId: line['variant_id'] as String?,
+            name: '${line['name'] ?? ''}',
+            quantity: (line['quantity'] as num?)?.toInt() ?? 1,
+            total: ((line['price'] as num?) ?? 0).toDouble() * ((line['quantity'] as num?) ?? 1),
+          ),
+      ],
+      placedInApp: true,
+      // Consigne de paiement du détail de la commande (« Mon espace »)
+      paymentMethod: alreadySent ? null : _payment.apiValue,
+      ownLivreur: alreadySent ? null : _withOwnLivreur,
+    );
     try {
       // Retrouvable ensuite dans « Mon espace », statut relu par son jeton
-      await widget.store.saveMyOrder(
-        MyOrder(
-          token: token,
-          businessId: widget.info.id,
-          businessName: widget.info.name,
-          logoUrl: widget.info.logoUrl,
-          currency: widget.info.currency,
-          createdAt: DateTime.now(),
-          total: alreadySent ? null : total,
-          status: 'pending',
-          source: 'boutique',
-          deliveryType: alreadySent ? null : _delivery.apiValue,
-          deliveryStatus: 'pending',
-          items: [
-            for (final line in alreadySent ? const <Map<String, Object?>>[] : items)
-              MyOrderItem(
-                productId: line['product_id'] as String?,
-                variantId: line['variant_id'] as String?,
-                name: '${line['name'] ?? ''}',
-                quantity: (line['quantity'] as num?)?.toInt() ?? 1,
-                total: ((line['price'] as num?) ?? 0).toDouble() * ((line['quantity'] as num?) ?? 1),
-              ),
-          ],
-          placedInApp: true,
-          // Consigne de paiement du détail de la commande (« Mon espace »)
-          paymentMethod: alreadySent ? null : _payment.apiValue,
-          ownLivreur: alreadySent ? null : _withOwnLivreur,
-        ),
-      );
+      await widget.store.saveMyOrder(placed);
       // Passée sur ce téléphone : sa livraison sera une réussite « vue ici » (AppRating)
       await AppRating.noteOpen([AppRating.orderKey(token: token)]);
     } catch (error, stack) {
@@ -532,12 +531,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ConfirmationScreen(
-          token: token,
+          order: placed,
+          customerName: _name.text.trim(),
           info: widget.info,
-          paymentMethod: _payment,
           repository: widget.repository,
           store: widget.store,
-          ownLivreur: _withOwnLivreur,
           alreadySent: alreadySent,
         ),
       ),

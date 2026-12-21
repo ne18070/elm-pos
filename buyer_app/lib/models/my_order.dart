@@ -2,6 +2,8 @@
 // le téléphone) et celles des boutiques liées avec son numéro (RPC
 // client_app_purchases, migration 182), fusionnées en une liste.
 
+import 'boutique.dart';
+
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
 
@@ -260,6 +262,25 @@ class MyOrder {
         deliveryCode: other.deliveryCode ?? deliveryCode,
         paymentMethod: other.paymentMethod ?? paymentMethod,
         ownLivreur: other.ownLivreur ?? ownLivreur,
+      );
+
+  /// Commande en ligne complétée par son détail relu avec le jeton (get_boutique_order)
+  MyOrder withDetail(BoutiqueOrderDetail detail) => mergedWith(
+        MyOrder(
+          id: detail.id,
+          businessName: businessName,
+          currency: currency,
+          createdAt: createdAt,
+          total: detail.total,
+          status: detail.status,
+          source: 'boutique',
+          deliveryType: detail.deliveryType,
+          deliveryStatus: detail.deliveryStatus,
+          deliveryCode: detail.deliveryCode,
+          paymentMethod: detail.paymentMethod,
+          ownLivreur: detail.ownLivreur,
+          items: [for (final i in detail.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total)],
+        ),
       );
 
   Map<String, Object?> toJson() => {

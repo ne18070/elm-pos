@@ -316,25 +316,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> with SingleTickerPr
       try {
         final detail = await widget.repository.order(order.token!);
         if (detail == null) continue;
-        await widget.store.saveMyOrder(
-          order.mergedWith(
-            MyOrder(
-              id: detail.id,
-              token: order.token,
-              businessName: order.businessName,
-              currency: order.currency,
-              createdAt: order.createdAt,
-              total: detail.total,
-              status: detail.status,
-              source: 'boutique',
-              deliveryType: detail.deliveryType,
-              deliveryStatus: detail.deliveryStatus,
-              deliveryCode: detail.deliveryCode,
-              paymentMethod: detail.paymentMethod,
-              ownLivreur: detail.ownLivreur,
-            ),
-          ),
-        );
+        await widget.store.saveMyOrder(order.withDetail(detail));
         changed = true;
       } catch (_) {
         break; // hors ligne : inutile d'insister sur les suivantes
