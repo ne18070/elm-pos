@@ -3,12 +3,14 @@
  * `requireInteraction`, elles restent à l'écran tant qu'on ne les touche pas —
  * même une fois la commande traitée. On les ferme quand leur objet est traité.
  * Tags : `shop-order-<id>` (nouvelle commande en ligne), `shop-rdv-<id>` (demande
- * de rendez-vous), `shop-echec-<id>` (livraison non aboutie, migration 218). Mêmes règles que l'appli (`partner_alert_cleanup.dart`).
+ * de rendez-vous), `shop-echec-<id>` (livraison non aboutie, migration 218),
+ * `shop-probleme-<id>` (problème signalé par un client, migration 251). Mêmes règles que l'appli (`partner_alert_cleanup.dart`).
  */
 import type { OrderAlertState } from '@services/supabase/orders';
 
 export const ORDER_ALERT_PREFIX = 'shop-order-';
 export const FAILURE_ALERT_PREFIX = 'shop-echec-';
+export const PROBLEM_ALERT_PREFIX = 'shop-probleme-';
 export const APPOINTMENT_ALERT_PREFIX = 'shop-rdv-';
 
 /** « Nouvelle commande » traitée : annulée, remise, ou confiée à un livreur. Absente = plus visible. */
@@ -59,7 +61,14 @@ async function closeAlert(prefix: string, id: string): Promise<void> {
 
 /** Commande ouverte dans le dashboard : son alerte est vue */
 export const closeOrderAlert = (orderId: string) =>
-  Promise.all([closeAlert(ORDER_ALERT_PREFIX, orderId), closeAlert(FAILURE_ALERT_PREFIX, orderId)]);
+  Promise.all([
+    closeAlert(ORDER_ALERT_PREFIX, orderId),
+    closeAlert(FAILURE_ALERT_PREFIX, orderId),
+    closeAlert(PROBLEM_ALERT_PREFIX, orderId),
+  ]);
+
+/** Réponse donnée au client */
+export const closeProblemAlert = (orderId: string) => closeAlert(PROBLEM_ALERT_PREFIX, orderId);
 
 /** Demande de rendez-vous traitée depuis le dashboard */
 export const closeAppointmentAlert = (appointmentId: string) => closeAlert(APPOINTMENT_ALERT_PREFIX, appointmentId);

@@ -17,6 +17,7 @@ import { getSubscriptionRequests, getPublicSubscriptionRequests } from '@service
 import { getAllTicketsAdmin, getPendingAccountDeletionRequests } from '@services/supabase/support';
 import { countOpenContentReports } from '@services/supabase/moderation';
 import { countReviewsToModerate } from '@services/supabase/reviews';
+import { countAdminProblems } from '@services/supabase/order-problems';
 import { CommandPalette } from '@/components/ui/CommandPalette';
 import { BACKOFFICE_COUNTS_EVENT } from '@/lib/backoffice-counts';
 
@@ -47,6 +48,7 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
   const [pendingCount, setPendingCount] = useState(0);
   const [supportCount, setSupportCount] = useState(0);
   const [reportCount, setReportCount] = useState(0);
+  const [problemCount, setProblemCount] = useState(0);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   async function handleLogout() {
@@ -96,13 +98,15 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
       countOpenContentReports().catch(() => 0),
       getPendingAccountDeletionRequests().catch(() => []),
       countReviewsToModerate().catch(() => 0),
-    ]).then(([reqs, pub, tickets, reports, deletions, reviewReports]) => {
+      countAdminProblems().catch(() => 0),
+    ]).then(([reqs, pub, tickets, reports, deletions, reviewReports, problems]) => {
       setPendingCount(
         reqs.filter((r) => r.status === 'pending').length +
         pub.filter((r) => r.status === 'pending').length
       );
       setSupportCount(tickets.filter(t => t.status === 'open').length + deletions.length);
       setReportCount(reports + reviewReports);
+      setProblemCount(problems);
     });
     refresh();
     // Une page qui traite un élément (modération…) demande la mise à jour des badges
@@ -140,7 +144,7 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
       title: 'Assistance',
       items: [
         { label: 'Support Client', href: '/backoffice/support', icon: HelpCircle, badge: supportCount },
-        { label: 'Suivi & litiges', href: '/backoffice/suivi', icon: History },
+        { label: 'Suivi & litiges', href: '/backoffice/suivi', icon: History, badge: problemCount },
       ],
     },
     {
@@ -151,7 +155,7 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
     },
   ];
   const currentPage = navGroups.flatMap((g) => g.items).find((i) => i.href === pathname)?.label ?? 'Backoffice';
-  const hasPending = pendingCount + supportCount + reportCount > 0;
+  const hasPending = pendingCount + supportCount + reportCount + problemCount > 0;
 
   // Rien du backoffice n'est rendu tant que le rôle superadmin n'est pas confirmé
   if (!isSuperadmin) {

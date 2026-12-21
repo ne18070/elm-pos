@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../config.dart';
+import '../models/order_problem.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import 'delivery_code_sheet.dart';
 import 'delivery_departure.dart';
 import 'delivery_failure.dart';
 import 'order_delivery_fee.dart';
+import 'order_problems.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
@@ -60,6 +62,9 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
   /// Toutes les commandes à traiter, quel que soit leur âge (« À traiter », pastille)
   List<PartnerOrder> _todo = [];
 
+  /// Problèmes de clients auxquels la boutique doit répondre (migration 251)
+  List<OrderProblem> _problems = [];
+
   /// Une page de commandes plus anciennes reste à lire
   bool _hasMore = false;
   bool _loadingMore = false;
@@ -98,18 +103,22 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
     try {
       // Pages déjà ouvertes avec « Voir plus » relues en entier
       final pages = (_recent.length / PartnerRepository.ordersPageSize).ceil().clamp(1, 20);
+      final problemsRead = _readProblems();
       final results = await Future.wait([
         widget.repository.boutiqueOrders(widget.business.id, limit: pages * PartnerRepository.ordersPageSize),
         widget.repository.openBoutiqueOrders(widget.business.id),
       ]);
+      final problems = await problemsRead;
       if (!mounted) return;
       setState(() {
+        if (problems != null) _problems = problems;
         _recent = results[0];
         _todo = results[1];
         _hasMore = _recent.length == pages * PartnerRepository.ordersPageSize;
         _error = null;
       });
-      widget.onTodoCount(_todo.length);
+      // Une commande à traiter ET à problème ne compte qu'une fois
+      widget.onTodoCount({for (final o in _todo) o.id, for (final p in _problems) p.orderId}.length);
       // Alertes « Nouvelle commande » déjà traitées : retirées de la barre de notifications
       unawaited(PartnerAlertCleanup.sweep(widget.repository));
     } catch (_) {
@@ -122,6 +131,33 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// null : lecture impossible, la liste des commandes s'affiche quand même
+  Future<List<OrderProblem>?> _readProblems() async {
+    try {
+      final all = await widget.repository.orderProblems(widget.business.id);
+      return all.where((p) => p.awaitsShop && p.orderId != null).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// La commande peut être ancienne, donc absente des listes déjà lues
+  Future<void> _openProblem(OrderProblem problem) async {
+    PartnerOrder? order = _all.where((o) => o.id == problem.orderId).firstOrNull;
+    try {
+      order ??= await widget.repository.boutiqueOrder(problem.orderId!);
+    } catch (e) {
+      if (mounted) showPartnerToast(context, partnerErrorMessage(e));
+      return;
+    }
+    if (!mounted) return;
+    if (order == null) {
+      showPartnerToast(context, 'Cette commande a été supprimée. L’équipe ELM suit le problème.');
+      return;
+    }
+    await _open(order);
   }
 
   /// « Voir plus » : page de commandes plus anciennes
@@ -197,6 +233,8 @@ class _PartnerOrdersTabState extends State<PartnerOrdersTab> with AutomaticKeepA
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          if (_problems.isNotEmpty)
+            SliverToBoxAdapter(child: OrderProblemsBanner(problems: _problems, onOpen: _openProblem)),
           if (all.isNotEmpty)
             SliverToBoxAdapter(
               child: Padding(
@@ -399,6 +437,9 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
   late PartnerOrder _order = widget.order;
   bool _busy = false;
 
+  /// Problème signalé par le client (migration 251), s'il y en a un
+  OrderProblem? _problem;
+
   /// Livreur attribué : a-t-il l'appli (migration 207) ? null : inconnu, rien à proposer
   LivreurAppStatus? _livreurStatus;
 
@@ -408,6 +449,23 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
     // Commande ouverte : son alerte est vue
     unawaited(PartnerAlertCleanup.dismissOrder(widget.order.id));
     unawaited(_loadLivreurStatus());
+    unawaited(_loadProblem());
+  }
+
+  Future<void> _loadProblem() async {
+    try {
+      final found = await widget.repository.orderProblems(widget.business.id, orderId: widget.order.id);
+      if (mounted) setState(() => _problem = found.firstOrNull);
+    } catch (_) {
+      // Hors ligne : la commande reste utilisable
+    }
+  }
+
+  Future<void> _replyProblem() async {
+    final sent = await showOrderProblemReply(context, repository: widget.repository, orderId: _order.id);
+    if (sent == true && mounted) showPartnerToast(context, 'Réponse envoyée au client');
+    // Relu aussi sans envoi : réponse déjà donnée depuis le web, dossier clos par ELM…
+    await _loadProblem();
   }
 
   String get _currency => widget.business.currency;
@@ -851,6 +909,10 @@ class _PartnerOrderScreenState extends State<PartnerOrderScreen> {
                 ),
               ],
             ),
+            if (_problem case final problem?) ...[
+              const SizedBox(height: 12),
+              OrderProblemCard(problem: problem, onReply: _busy ? null : _replyProblem),
+            ],
             if (order.isDelivery && !order.isCancelled) ...[
               const SizedBox(height: 10),
               _DeliveryInfo(order: order),

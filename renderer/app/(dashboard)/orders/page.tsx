@@ -14,6 +14,7 @@ import { formatCurrency } from '@/lib/utils';
 import { toUserError } from '@/lib/user-error';
 import { generateOrdersHistoryReport, printHtml } from '@/lib/invoice-templates';
 import { OrderDetail } from '@/components/orders/OrderDetail';
+import { OrderProblemsBanner } from '@/components/orders/OrderProblemPanel';
 import { InvoiceModal } from '@/components/shared/InvoiceModal';
 import { ImportOrdersModal } from '@/components/orders/ImportOrdersModal';
 import { getOrderById, getOrders } from '@services/supabase/orders';
@@ -268,6 +269,11 @@ export default function OrdersPage() {
 
   const fmt = (n: number) => formatCurrency(n, business?.currency);
 
+  // Commande à problème : souvent absente de la page affichée, lue par identifiant
+  function openProblem(orderId: string) {
+    getOrderById(orderId).then(setSelectedOrder).catch((err) => notifError(toUserError(err)));
+  }
+
   // Imprime l'historique des factures correspondant aux filtres actuellement
   // affichés (onglet, recherche, dates) — pas seulement la page en cours :
   // on requête tout le lot correspondant (borné par un plafond de sécurité)
@@ -346,6 +352,8 @@ export default function OrdersPage() {
               </button>
             </div>
           </div>
+
+          {business?.id && !restricted && <OrderProblemsBanner businessId={business.id} onOpen={openProblem} />}
 
           {/* Vues de travail */}
           <div className="flex items-center gap-1 bg-surface-input rounded-xl p-1 overflow-x-auto" role="tablist">

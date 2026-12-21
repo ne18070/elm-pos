@@ -8329,6 +8329,15 @@ export type Database = {
         Returns: undefined
       }
       announce_delivery_arrival: { Args: { p_order_id: string }; Returns: boolean }
+      admin_close_order_problem: { Args: { p_message: string; p_order_id: string }; Returns: undefined }
+      admin_order_problems: { Args: { p_business?: string; p_queue?: string }; Returns: Json }
+      admin_order_problems_count: { Args: never; Returns: number }
+      order_problems_awaiting: { Args: { p_order_ids: string[] }; Returns: string[] }
+      reply_order_problem: {
+        Args: { p_answer: string; p_message?: string; p_order_id: string }
+        Returns: undefined
+      }
+      shop_order_problems: { Args: { p_business_id: string; p_order_id?: string }; Returns: Json }
       relaunch_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       report_delivery_failed: {
         Args: { p_note?: string; p_order_id: string; p_reason: string }

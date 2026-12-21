@@ -3,6 +3,7 @@ import { safeEqual } from '@/lib/safe-equal';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { sendFcm, isFcmConfigured } from '@/lib/fcm';
 import { deliveryFailedText } from '@/lib/order-delivery';
+import { PROBLEM_REASONS, type ProblemReason } from '@domain/order-problem';
 import type { Order } from '@pos-types';
 
 export const runtime = 'nodejs';
@@ -19,7 +20,8 @@ export const runtime = 'nodejs';
  *   lève la main sur une commande (`livreur_claim` → l'équipe, pour l'attribuer) ;
  *   migration 218 : `delivery_failed` (non livrée → l'équipe) et `livreur_relaunch`
  *   (livraison relancée → téléphones du livreur) ; migration 219 : `livreur_cash`
- *   (argent reçu par la boutique → téléphones du livreur, c'est son reçu).
+ *   (argent reçu par la boutique → téléphones du livreur, c'est son reçu) ;
+ *   migration 251 : `order_problem` (un client signale un problème, ou conteste la réponse).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -374,6 +376,26 @@ async function failedAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: 
   };
 }
 
+/** Un client signale un problème, ou conteste la réponse (migration 251) : à répondre sous 24 h */
+async function problemAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<Alert | null> {
+  const [{ data: order }, { data: row }] = await Promise.all([
+    admin.from('orders').select('id, business_id, customer_name').eq('id', orderId).maybeSingle(),
+    admin.from('order_problems' as never).select('reason, shop_answer')
+      .eq('order_id', orderId).eq('status', 'open').maybeSingle(),
+  ]);
+  const problem = row as { reason: ProblemReason; shop_answer: string | null } | null;
+  if (!order || !problem) return null;
+  const client = order.customer_name?.trim() || 'Un client';
+  return {
+    businessId: order.business_id,
+    title: problem.shop_answer ? '⚠️ Problème toujours pas réglé' : '⚠️ Un client signale un problème',
+    body: `${client} · ${PROBLEM_REASONS[problem.reason]}. Répondez sous 24 h.`,
+    tag: `shop-probleme-${order.id}`,
+    webUrl: `/orders?order=${q(order.id)}`,
+    appPath: `/partenaire/commandes?business=${q(order.business_id)}&commande=${q(order.id)}`,
+  };
+}
+
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
@@ -383,12 +405,13 @@ export async function POST(req: NextRequest) {
   const admin = getSupabaseAdmin();
 
   if (payload.kind === 'order' || payload.kind === 'service_order' || payload.kind === 'livreur_claim'
-      || payload.kind === 'delivery_failed') {
+      || payload.kind === 'delivery_failed' || payload.kind === 'order_problem') {
     const id = payload.kind === 'service_order' ? payload.serviceOrderId : payload.orderId;
     if (!id) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
     const alert = payload.kind === 'order' ? await orderAlert(admin, id)
       : payload.kind === 'livreur_claim' ? await claimAlert(admin, id)
       : payload.kind === 'delivery_failed' ? await failedAlert(admin, id)
+      : payload.kind === 'order_problem' ? await problemAlert(admin, id)
       : await serviceOrderAlert(admin, id);
     if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const recipients = await shopRecipients(admin, alert.businessId);

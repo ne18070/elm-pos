@@ -3,8 +3,9 @@
 import { useEffect, useRef } from 'react';
 import { getOrderAlertStates } from '@services/supabase/orders';
 import { getAppointmentStatuses } from '@services/supabase/appointments';
+import { getAwaitingProblemIds } from '@services/supabase/order-problems';
 import {
-  APPOINTMENT_ALERT_PREFIX, FAILURE_ALERT_PREFIX, ORDER_ALERT_PREFIX,
+  APPOINTMENT_ALERT_PREFIX, FAILURE_ALERT_PREFIX, ORDER_ALERT_PREFIX, PROBLEM_ALERT_PREFIX,
   appointmentAlertDone, failureAlertDone, orderAlertDone, shownAlerts,
 } from '@/lib/alert-cleanup';
 
@@ -31,6 +32,11 @@ export function useAlertCleanup(enabled: boolean) {
           const states = new Map((await getOrderAlertStates(ids)).map((o) => [o.id, o]));
           for (const a of orders) if (orderAlertDone(states.get(a.id))) a.close();
           for (const a of failures) if (failureAlertDone(states.get(a.id))) a.close();
+        }
+        const problems = await shownAlerts(PROBLEM_ALERT_PREFIX);
+        if (problems.length > 0) {
+          const awaiting = await getAwaitingProblemIds(problems.map((a) => a.id));
+          for (const a of problems) if (!awaiting.has(a.id)) a.close();
         }
         const rdv = await shownAlerts(APPOINTMENT_ALERT_PREFIX);
         if (rdv.length > 0) {

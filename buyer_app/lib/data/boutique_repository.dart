@@ -4,6 +4,7 @@ import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/delivery_point.dart';
 import '../models/directory.dart';
+import '../models/order_problem.dart';
 import '../models/review.dart';
 import '../models/service.dart';
 import '../models/tracking.dart';
@@ -460,6 +461,32 @@ class BoutiqueRepository {
     if (data is Map && data['error'] != null) {
       throw ReviewException('${data['message'] ?? 'Avis refusé.'}', code: '${data['error']}');
     }
+  }
+
+  /// Problème signalé sur la commande et motifs possibles (migration 251)
+  Future<OrderProblemState> orderProblem(String orderToken) async =>
+      _problemState(await _db.rpc('get_order_problem', params: {'p_token': orderToken}));
+
+  /// Refus lisible → [OrderProblemException]
+  Future<OrderProblemState> reportOrderProblem(String orderToken, OrderProblemReason reason, String? details) async =>
+      _problemState(await _db.rpc('report_order_problem', params: {
+        'p_token': orderToken,
+        'p_reason': reason.apiValue,
+        'p_details': details,
+      }));
+
+  /// « C'est réglé » ou « Toujours pas réglé » (ELM prend alors le relais)
+  Future<OrderProblemState> confirmOrderProblem(String orderToken, {required bool solved, String? comment}) async =>
+      _problemState(await _db.rpc('confirm_order_problem', params: {
+        'p_token': orderToken,
+        'p_solved': solved,
+        'p_comment': comment,
+      }));
+
+  static OrderProblemState _problemState(Object? data) {
+    if (data is! Map) return const OrderProblemState();
+    if (data['error'] != null) throw OrderProblemException('${data['message'] ?? 'Demande refusée.'}');
+    return OrderProblemState.fromJson(Map<String, dynamic>.from(data));
   }
 
   Future<BoutiqueOrderDetail?> order(String token) async {

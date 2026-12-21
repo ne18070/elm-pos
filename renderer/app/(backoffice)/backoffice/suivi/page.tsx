@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, History, Search } from 'lucide-react';
+import { AlertTriangle, History, MessageSquareWarning, Search } from 'lucide-react';
 import { Badge, Button, EmptyState, Input, SkeletonCard, Tabs } from '@/components/ui';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { useUrlTab } from '@/hooks/useUrlTab';
@@ -11,12 +11,13 @@ import {
 } from '@services/supabase/support-cases';
 import { BusinessPicker } from '../components/BusinessPicker';
 import { CaseDrawer, type CaseRef } from './CaseDrawer';
+import { ProblemsTab } from './ProblemsTab';
 import { ACTOR_LABEL, CASE_TYPE_LABEL, caseStatus, describeEvent } from './case-labels';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 
-type Tab = 'search' | 'activity' | 'errors';
-const TABS: readonly Tab[] = ['search', 'activity', 'errors'];
+type Tab = 'search' | 'problems' | 'activity' | 'errors';
+const TABS: readonly Tab[] = ['search', 'problems', 'activity', 'errors'];
 
 /** Recherche portée par l'URL : elle survit au rafraîchissement et se partage */
 function writeUrl(q: string, businessId: string | null) {
@@ -63,6 +64,7 @@ export default function SupportTrackingPage() {
       <Tabs
         tabs={[
           { id: 'search', label: 'Rechercher', icon: Search },
+          { id: 'problems', label: 'Problèmes signalés', icon: MessageSquareWarning },
           { id: 'activity', label: 'Dernières modifications', icon: History },
           { id: 'errors', label: 'Erreurs techniques', icon: AlertTriangle },
         ]}
@@ -80,6 +82,7 @@ export default function SupportTrackingPage() {
       </div>
 
       {ready && tab === 'search' && <SearchResults query={query} businessId={businessId} onOpen={setOpened} />}
+      {ready && tab === 'problems' && <ProblemsTab businessId={businessId} onOpen={setOpened} />}
       {ready && tab === 'activity' && <Activity key={businessId ?? 'all'} businessId={businessId} onOpen={setOpened} />}
       {ready && tab === 'errors' && <Errors key={businessId ?? 'all'} businessId={businessId} />}
 

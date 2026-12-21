@@ -25,6 +25,7 @@ import { getMoneyReceived, getPaidAmount, getRemainingAmount, isAcompte, isOnlin
 import { OrderDeliveryFee } from './OrderDeliveryFee';
 import { handoverLabel, handoverPlaceLabel, isCashOnDelivery, isDeliveryOrder, deliveryStatusBadge, isDeliveryFeeToSet } from '@/lib/order-delivery';
 import { OrderDeliverySteps } from './OrderDeliverySteps';
+import { OrderProblemPanel } from './OrderProblemPanel';
 import { closeOrderAlert } from '@/lib/alert-cleanup';
 import type { Order, Refund, PaymentMethod, Payment } from '@pos-types';
 
@@ -458,6 +459,10 @@ export function OrderDetail({ order, currency, onClose, onRefresh, onOrderPatche
               {deliveryBadge && <Badge tone={deliveryBadge.tone}>{deliveryBadge.label}</Badge>}
             </div>
           </div>
+
+          {order.source === 'boutique' && business && !editMode && (
+            <OrderProblemPanel businessId={business.id} orderId={order.id} />
+          )}
 
           {showDelivery && !editMode && (
             <OrderDeliverySteps

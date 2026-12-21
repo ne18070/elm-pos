@@ -6,12 +6,14 @@ import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../models/order_problem.dart';
 import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/delivery_code_card.dart';
+import '../widgets/order_problem_widgets.dart';
 import '../widgets/review_widgets.dart';
 import 'boutique_screen.dart';
 
@@ -37,6 +39,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   /// Détail relu par jeton (commande en ligne) : dit si l'avis est possible / déjà donné
   BoutiqueOrderDetail? _detail;
+
+  /// Problème signalé, motifs possibles (migration 251) ; null : pas encore lu
+  OrderProblemState? _problem;
 
   /// Boutique de la commande : son numéro pour « Appeler » / « WhatsApp »
   BoutiqueInfo? _shop;
@@ -98,7 +103,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     _refreshing = true;
     if (!silent) setState(() => _spinner = true);
     try {
+      final problemRead = _readProblem(token);
       final detail = await widget.repository.order(token);
+      final problem = await problemRead;
       if (detail == null || !mounted) return;
       final fresh = _order.mergedWith(
         MyOrder(
@@ -121,6 +128,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       setState(() {
         _order = fresh;
         _detail = detail;
+        if (problem != null) _problem = problem;
       });
       if (fresh.placedInApp) await widget.store.saveMyOrder(fresh);
       // Commande en ligne livrée / retirée : moment réussi pour la note de l'app,
@@ -128,7 +136,9 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final ratingKey = AppRating.orderKey(token: token, id: detail.id);
       if (fresh.isOnline && fresh.isOpen) unawaited(AppRating.noteOpen([ratingKey]));
       if (fresh.isOnline && fresh.stage == MyOrderStage.done && mounted) {
-        unawaited(AppRating.noteSuccess(context, ratingKey, reviewPending: detail.canReview));
+        // Problème en cours : surtout pas le moment de demander une note
+        final troubled = _problem?.problem?.isActive ?? false;
+        unawaited(AppRating.noteSuccess(context, ratingKey, reviewPending: detail.canReview || troubled));
       }
     } catch (_) {
       // Hors ligne : le dernier état connu reste affiché
@@ -136,6 +146,25 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       _refreshing = false;
       if (mounted) setState(() => _spinner = false);
     }
+  }
+
+  /// null : hors ligne ou migration 251 absente, l'écran garde ce qu'il sait
+  Future<OrderProblemState?> _readProblem(String token) async {
+    try {
+      return await widget.repository.orderProblem(token);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _reportProblem(OrderProblemReason reason, String? details) async {
+    final state = await widget.repository.reportOrderProblem(_order.token!, reason, details);
+    if (mounted) setState(() => _problem = state);
+  }
+
+  Future<void> _confirmProblem(bool solved, String? comment) async {
+    final state = await widget.repository.confirmOrderProblem(_order.token!, solved: solved, comment: comment);
+    if (mounted) setState(() => _problem = state);
   }
 
   Future<void> _submitReview(int rating, String? comment) async {
@@ -241,6 +270,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             if ((_shop?.phone ?? _shop?.phone2 ?? '').isNotEmpty) ...[
               const SizedBox(height: 12),
               ShopContactButtons(phone: _shop!.phone, phone2: _shop!.phone2),
+            ],
+            if (_problem case final problem? when problem.canReport || problem.problem != null) ...[
+              const SizedBox(height: 12),
+              OrderProblemSection(
+                state: problem,
+                businessName: order.businessName,
+                onReport: _reportProblem,
+                onConfirm: _confirmProblem,
+              ),
             ],
             const SizedBox(height: 20),
             const SectionTitle('Articles'),

@@ -7,8 +7,8 @@ import 'partner_models.dart';
 import 'partner_repository.dart';
 
 /// Type d'alerte de l'espace partenaire, lu dans le tag de la notification posé par
-/// /api/client-push/shop-alert (`shop-order-<id>`, `shop-echec-<id>`, `livreur-order-<id>`, `shop-rdv-<id>`)
-enum PartnerAlertKind { shopOrder, shopFailure, livreurOrder, appointment }
+/// /api/client-push/shop-alert (`shop-order-<id>`, `shop-echec-<id>`, `shop-probleme-<id>`, `livreur-order-<id>`, `shop-rdv-<id>`)
+enum PartnerAlertKind { shopOrder, shopFailure, shopProblem, livreurOrder, appointment }
 
 class PartnerAlertTag {
   const PartnerAlertTag(this.kind, this.id);
@@ -19,6 +19,7 @@ class PartnerAlertTag {
   static const _prefixes = {
     'shop-order-': PartnerAlertKind.shopOrder,
     'shop-echec-': PartnerAlertKind.shopFailure,
+    'shop-probleme-': PartnerAlertKind.shopProblem,
     'livreur-order-': PartnerAlertKind.livreurOrder,
     'shop-rdv-': PartnerAlertKind.appointment,
   };
@@ -37,6 +38,7 @@ class PartnerAlertTag {
 
   static String orderTag(String orderId) => 'shop-order-$orderId';
   static String failureTag(String orderId) => 'shop-echec-$orderId';
+  static String problemTag(String orderId) => 'shop-probleme-$orderId';
   static String livreurTag(String orderId) => 'livreur-order-$orderId';
 }
 
@@ -102,6 +104,7 @@ class PartnerAlertCleanup {
       final tags = {
         PartnerAlertTag.orderTag(orderId),
         PartnerAlertTag.failureTag(orderId),
+        PartnerAlertTag.problemTag(orderId),
         PartnerAlertTag.livreurTag(orderId),
       };
       for (final n in await _plugin.getActiveNotifications()) {
@@ -126,7 +129,11 @@ class PartnerAlertCleanup {
       if (shown.isEmpty) return;
       final orderIds = [
         for (final (_, tag) in shown)
-          if (tag.kind != PartnerAlertKind.appointment) tag.id,
+          if (tag.kind != PartnerAlertKind.appointment && tag.kind != PartnerAlertKind.shopProblem) tag.id,
+      ];
+      final problemIds = [
+        for (final (_, tag) in shown)
+          if (tag.kind == PartnerAlertKind.shopProblem) tag.id,
       ];
       final appointmentIds = [
         for (final (_, tag) in shown)
@@ -136,11 +143,14 @@ class PartnerAlertCleanup {
       final states = await repository.alertStates(orderIds, appointmentIds);
       final orders = states?.orders ?? await repository.ordersByIds(orderIds);
       final appointments = states?.appointments ?? await repository.appointmentStatuses(appointmentIds);
+      // Problèmes signalés (migration 251) : absent = la boutique a répondu, ou c'est clos
+      final awaiting = problemIds.isEmpty ? const <String>{} : await repository.orderProblemsAwaiting(problemIds);
       final missingIsDone = states != null || repository.hasSingleBusiness;
       for (final (n, tag) in shown) {
         final done = switch (tag.kind) {
           PartnerAlertKind.shopOrder => shopOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
           PartnerAlertKind.shopFailure => shopFailureAlertDone(orders[tag.id], missingIsDone: missingIsDone),
+          PartnerAlertKind.shopProblem => !awaiting.contains(tag.id),
           PartnerAlertKind.livreurOrder => livreurOrderAlertDone(orders[tag.id], missingIsDone: missingIsDone),
           PartnerAlertKind.appointment => appointmentAlertDone(appointments[tag.id], missingIsDone: missingIsDone),
         };

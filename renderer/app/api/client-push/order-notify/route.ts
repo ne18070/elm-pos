@@ -14,7 +14,8 @@ export const runtime = 'nodejs';
  * corps de la requête. Chaque étape n'est envoyée qu'une fois (claim_order_notification).
  * `event: 'delivery_fee'` (migration 217) : la boutique a fixé les frais de livraison, un
  * message par changement. Migration 218 : `delivery_failed` (un message par tentative) et
- * `arriving` (« J'arrive », un par départ).
+ * `arriving` (« J'arrive », un par départ). Migration 251 : `problem` (réponse de la
+ * boutique ou d'ELM au problème signalé, un message par réponse).
  * Destinataires : le téléphone qui a passé la commande en ligne
  * (client_order_push_devices) et les appareils liés au comptoir pour ce numéro
  * (client_app_order_push_targets).
@@ -164,6 +165,40 @@ async function arrivingStep(admin: ReturnType<typeof getSupabaseAdmin>, order: O
   };
 }
 
+const PROBLEM_ANSWER_TEXT: Record<string, string> = {
+  resolved:  'indique que votre problème est réglé.',
+  redeliver: 'relance votre livraison.',
+  refunded:  'indique vous avoir remboursé.',
+};
+
+/** Réponse au problème signalé par le client (migration 251) */
+async function problemStep(admin: ReturnType<typeof getSupabaseAdmin>, order: OrderRow): Promise<Step | null> {
+  const { data } = await admin
+    .from('order_problems' as never).select('status, shop_answer, answered_at, elm_message, closed_at')
+    .eq('order_id', order.id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const p = data as {
+    status: string; shop_answer: string | null; answered_at: string | null;
+    elm_message: string | null; closed_at: string | null;
+  } | null;
+  const biz = order.businesses?.name || 'La boutique';
+  if (p?.status === 'answered') {
+    return {
+      state: `problem:${p.answered_at}`,
+      title: '💬 La boutique vous a répondu',
+      body: `${biz} ${PROBLEM_ANSWER_TEXT[p.shop_answer ?? ''] ?? 'a répondu à votre problème.'} Dites-nous dans l’app si c’est bon pour vous.`,
+    };
+  }
+  if (p?.status === 'closed') {
+    const message = p.elm_message ?? '';
+    return {
+      state: `problem:${p.closed_at}`,
+      title: `Votre commande ${biz} : réponse d’ELM`,
+      body: message.length > 160 ? `${message.slice(0, 157)}…` : message,
+    };
+  }
+  return null;
+}
+
 /** Nouveau départ après une tentative sans succès : « en route » est renvoyé */
 async function departureState(admin: ReturnType<typeof getSupabaseAdmin>, orderId: string): Promise<string> {
   const { data } = await admin.from('orders').select('delivery_failed_count').eq('id', orderId).maybeSingle();
@@ -194,6 +229,7 @@ export async function POST(req: NextRequest) {
   const step = event === 'delivery_fee' ? await deliveryFeeStep(admin, order)
     : event === 'delivery_failed' ? await deliveryFailedStep(admin, order)
     : event === 'arriving' ? await arrivingStep(admin, order)
+    : event === 'problem' ? await problemStep(admin, order)
     : orderStep(order);
   if (!step) return NextResponse.json({ ok: true, skipped: 'no step' });
   if (step.state === 'out_for_delivery') step.state = await departureState(admin, order.id);

@@ -1,6 +1,7 @@
 import type { BadgeTone } from '@/components/ui/Badge';
 import { DELIVERY_FAILED_REASONS, DELIVERY_STATUS_LABEL, handoverPlaceLabel } from '@/lib/order-delivery';
 import { formatCurrency, formatDate } from '@/lib/utils';
+import { PROBLEM_ANSWERS, PROBLEM_REASONS } from '@domain/order-problem';
 import type { ActorKind, CaseEvent, CaseType } from '@services/supabase/support-cases';
 
 export const CASE_TYPE_LABEL: Record<CaseType, string> = {
@@ -155,6 +156,24 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
       return { title: 'Livraison relancée par la boutique', lines: [], tone: 'info' };
     case 'delivery_arriving':
       return { title: 'Le livreur a annoncé « J\'arrive »', lines: [], tone: 'info' };
+    case 'problem_reported':
+      return {
+        title: 'Problème signalé par le client',
+        lines: [(PROBLEM_REASONS as Record<string, string>)[String(d.reason)] ?? String(d.reason), d.text ? String(d.text) : ''].filter(Boolean),
+        tone: 'error',
+      };
+    case 'problem_answered':
+      return {
+        title: 'Réponse de la boutique au problème',
+        lines: [(PROBLEM_ANSWERS as Record<string, string>)[String(d.answer)] ?? String(d.answer), d.text ? String(d.text) : ''].filter(Boolean),
+        tone: 'info',
+      };
+    case 'problem_reopened':
+      return { title: 'Le client dit que ce n\'est pas réglé', lines: d.text ? [String(d.text)] : [], tone: 'error' };
+    case 'problem_solved':
+      return { title: 'Problème réglé selon le client', lines: [], tone: 'success' };
+    case 'problem_closed':
+      return { title: 'Problème clos par ELM', lines: d.text ? [String(d.text)] : [], tone: 'purple' };
     case 'handover_wrong_code':
       return { title: `Code de livraison incorrect (essai ${d.attempt})`, lines: [], tone: 'error' };
     case 'refund':
@@ -165,6 +184,7 @@ export function describeEvent(e: Pick<CaseEvent, 'event' | 'details'>, ctx: Cont
       const label = state === 'delivery_fee' ? 'frais de livraison fixés'
         : state === 'delivery_failed' ? 'livraison non aboutie'
         : state === 'arriving' ? 'le livreur arrive'
+        : state === 'problem' ? 'réponse au problème signalé'
         : (DELIVERY_STATUS_LABEL as Record<string, string>)[state] ?? STATUS.order[state]?.label ?? state;
       return { title: `Client notifié : ${label}`, lines: [], tone: 'neutral' };
     }

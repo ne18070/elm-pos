@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
 import '../models/appointment.dart';
+import '../models/order_problem.dart';
 import 'business_header_client.dart';
 import 'dashboard_screen.dart';
 import 'expenses_screen.dart';
@@ -499,6 +500,35 @@ class PartnerRepository {
       }
     }
     return (orders: orders, appointments: appointments);
+  }
+
+  /// Problèmes en cours de la boutique, ou le dernier de [orderId] (migration 251).
+  /// Vide sans la migration ou sans les droits (propriétaire, admin, manager).
+  Future<List<OrderProblem>> orderProblems(String businessId, {String? orderId}) async {
+    try {
+      final rows = await _db.rpc('shop_order_problems', params: {
+        'p_business_id': businessId,
+        'p_order_id': orderId,
+      }) as List;
+      return [for (final row in rows.whereType<Map>()) OrderProblem.fromJson(Map<String, dynamic>.from(row))];
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return const [];
+      rethrow;
+    }
+  }
+
+  Future<void> replyOrderProblem(String orderId, OrderProblemAnswer answer, String? message) async {
+    await _db.rpc('reply_order_problem', params: {
+      'p_order_id': orderId,
+      'p_answer': answer.apiValue,
+      'p_message': message,
+    });
+  }
+
+  /// Parmi [orderIds], ceux dont le problème attend encore une réponse, toutes boutiques
+  Future<Set<String>> orderProblemsAwaiting(Iterable<String> orderIds) async {
+    final rows = await _db.rpc('order_problems_awaiting', params: {'p_order_ids': orderIds.toSet().toList()}) as List;
+    return {for (final id in rows) '$id'};
   }
 
   /// Encaisse le solde (complete_order_payment, migration 174) : la commande passe
