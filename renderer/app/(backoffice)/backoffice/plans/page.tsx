@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { 
-  Loader2, Plus, Pencil, Save, BarChart2, Check, X,
-  Clock, CreditCard, Sparkles
+import {
+  Loader2, Plus, Pencil, Save, Check, X,
+  Clock,
 } from 'lucide-react';
 import { toUserError } from '@/lib/user-error';
 import { displayCurrency, cn } from '@/lib/utils';
 import { getPlans, upsertPlan, type Plan } from '@services/supabase/subscriptions';
 import { useNotificationStore } from '@/store/notifications';
+import { PageHeader } from '../components/PageHeader';
 
 const NEW_PLAN: Partial<Plan> = { name: '', label: '', price: 0, currency: 'XOF', duration_days: 30, features: [], is_active: true, sort_order: 0 };
 
@@ -56,12 +57,8 @@ export default function PlansPage() {
   }
 
   return (
-    <div className="p-8 space-y-8">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Plans & Tarification</h1>
-          <p className="text-content-muted text-sm mt-1">Gérez les offres commerciales et les fonctionnalités incluses.</p>
-        </div>
+    <div className="p-4 md:p-8 space-y-8">
+      <PageHeader title="Plans & Tarification" description="Gérez les offres commerciales et les fonctionnalités incluses.">
         <button 
           onClick={() => openEditor(NEW_PLAN)}
           className="btn-primary h-11 px-6 flex items-center gap-2 shadow-lg shadow-brand-500/20"
@@ -69,7 +66,7 @@ export default function PlansPage() {
           <Plus className="w-5 h-5" />
           <span>Créer un Plan</span>
         </button>
-      </div>
+      </PageHeader>
 
       {loading ? (
         <div className="flex justify-center py-20"><Loader2 className="w-10 h-10 animate-spin text-brand-500" /></div>
@@ -164,8 +161,8 @@ export default function PlansPage() {
                     <div className="flex gap-2 p-1 bg-surface-input rounded-xl border border-surface-border h-14 items-center px-4">
                        <input type="number" className="bg-transparent border-none focus:ring-0 text-content-primary font-black text-xl w-24" min={1} value={editing.duration_days ?? ''} onChange={e => setEditing({...editing, duration_days: e.target.value === '' ? undefined : parseInt(e.target.value)})} />
                        <div className="h-6 w-px bg-surface-input mx-2" />
-                       <button onClick={() => setEditing({...editing, duration_days: 30})} className={cn("px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all", editing.duration_days === 30 ? "bg-brand-600 text-content-primary" : "text-content-muted")}>Mensuel</button>
-                       <button onClick={() => setEditing({...editing, duration_days: 365})} className={cn("px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all", editing.duration_days === 365 ? "bg-brand-600 text-content-primary" : "text-content-muted")}>Annuel</button>
+                       <button onClick={() => setEditing({...editing, duration_days: 30})} className={cn("px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all", editing.duration_days === 30 ? "bg-brand-600 text-white" : "text-content-muted")}>Mensuel</button>
+                       <button onClick={() => setEditing({...editing, duration_days: 365})} className={cn("px-3 py-1.5 rounded-lg text-[10px] font-black uppercase transition-all", editing.duration_days === 365 ? "bg-brand-600 text-white" : "text-content-muted")}>Annuel</button>
                     </div>
                  </div>
                  <div className="col-span-2">

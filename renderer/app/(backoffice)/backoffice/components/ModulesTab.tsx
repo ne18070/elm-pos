@@ -1,8 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
 import { useUrlTab } from '@/hooks/useUrlTab';
+import { LoadingSkeleton } from '@/components/ui';
+import { LoadError } from './LoadError';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
 import { Plus, Pencil, Trash2, Check, ToggleLeft, ToggleRight, Grid3X3, Package, Layers } from 'lucide-react';
@@ -40,7 +43,6 @@ export function ModulesTab() {
   const [types,   setTypes]   = useState<BusinessTypeRow[]>([]);
   const [modules, setModules] = useState<AppModule[]>([]);
   const [links,   setLinks]   = useState<TypeModule[]>([]);
-  const [loading, setLoading] = useState(true);
 
   // Type form state
   const [editingType, setEditingType] = useState<Partial<BusinessTypeRow> | null>(null);
@@ -50,17 +52,10 @@ export function ModulesTab() {
   const [editingModule, setEditingModule] = useState<Partial<AppModule> | null>(null);
   const [savingModule, setSavingModule]   = useState(false);
 
-  async function load() {
-    setLoading(true);
-    try {
-      const [t, m, l] = await Promise.all([getAllBusinessTypes(), getAllAppModules(), getTypeModules()]);
-      setTypes(t); setModules(m); setLinks(l);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => { load(); }, []);
+  const { loading, failed, refreshing, reload: load } = useAdminLoad(async () => {
+    const [t, m, l] = await Promise.all([getAllBusinessTypes(), getAllAppModules(), getTypeModules()]);
+    setTypes(t); setModules(m); setLinks(l);
+  });
 
   // Matrix helpers
   function isLinked(typeId: string, moduleId: string) {
@@ -149,16 +144,17 @@ export function ModulesTab() {
     }
   }
 
-  if (loading) return <div className="text-content-secondary py-8 text-center">Chargement…</div>;
+  if (failed) return <LoadError onRetry={load} retrying={refreshing} />;
+  if (loading) return <LoadingSkeleton rows={6} />;
 
   return (
     <div className="space-y-4">
       <ConfirmDialog />
       {/* Sub-tabs */}
-      <div className="flex gap-1 bg-surface-input rounded-xl p-1 w-fit">
+      <div className="flex gap-1 bg-surface-input rounded-xl p-1 w-fit max-w-full overflow-x-auto">
         {([['types', "Types d'établissement", Layers], ['modules', 'Modules', Package], ['matrix', 'Matrice', Grid3X3]] as const).map(([id, label, Icon]) => (
           <button key={id} onClick={() => setSubTab(id)}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${subTab === id ? 'bg-brand-600 text-content-primary' : 'text-content-secondary hover:text-content-primary'}`}>
+            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${subTab === id ? 'bg-brand-600 text-white' : 'text-content-secondary hover:text-content-primary'}`}>
             <Icon className="w-3.5 h-3.5" />{label}
           </button>
         ))}
@@ -224,7 +220,7 @@ export function ModulesTab() {
             </div>
           )}
 
-          <div className="bg-surface-card rounded-xl border border-surface-border overflow-hidden">
+          <div className="bg-surface-card rounded-xl border border-surface-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-surface-border">
                 <tr className="text-content-secondary text-left">
@@ -336,7 +332,7 @@ export function ModulesTab() {
             </div>
           )}
 
-          <div className="bg-surface-card rounded-xl border border-surface-border overflow-hidden">
+          <div className="bg-surface-card rounded-xl border border-surface-border overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b border-surface-border">
                 <tr className="text-content-secondary text-left">
@@ -429,7 +425,7 @@ export function ModulesTab() {
                               onClick={() => toggleLink(t.id, m.id)}
                               title={linked ? 'Retirer ce module' : 'Ajouter ce module'}
                               className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
-                                linked ? 'bg-brand-600 text-content-primary' : 'bg-surface-input text-content-muted hover:text-content-secondary'
+                                linked ? 'bg-brand-600 text-white' : 'bg-surface-input text-content-muted hover:text-content-secondary'
                               }`}>
                               <Check className="w-3.5 h-3.5" />
                             </button>

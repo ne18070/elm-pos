@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { 
-  LayoutDashboard, Layers, Users, CreditCard, 
-  Settings, Megaphone, Mail, LogOut, ChevronLeft,
+import {
+  LayoutDashboard, Layers, Users, CreditCard,
+  Settings, Megaphone, LogOut, ChevronLeft,
   ChevronRight, Search, Bell, BarChart2, Smartphone,
-  Command, Package, Grid3X3, HelpCircle, Loader2, ShieldAlert, History, UserRound
+  Command, HelpCircle, Loader2, ShieldAlert, History, UserRound, Menu, X,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
@@ -22,8 +23,14 @@ import { BACKOFFICE_COUNTS_EVENT } from '@/lib/backoffice-counts';
 interface NavItem {
   label: string;
   href: string;
-  icon: any;
+  icon: LucideIcon;
   badge?: number;
+}
+
+interface NavGroup {
+  /** Absent pour le tableau de bord, seul en tête du menu */
+  title?: string;
+  items: NavItem[];
 }
 
 export default function BackofficeLayout({ children }: { children: React.ReactNode }) {
@@ -31,7 +38,12 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
   const router = useRouter();
   const { user, clear, isLoading } = useAuthStore();
   const isSuperadmin = !!user?.is_superadmin;
+  /** Ordinateur : menu large ou réduit aux icônes */
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  /** Téléphone : menu en tiroir, ouvert par ☰ */
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [supportCount, setSupportCount] = useState(0);
   const [reportCount, setReportCount] = useState(0);
@@ -53,6 +65,20 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
     document.addEventListener('keydown', down);
     return () => document.removeEventListener('keydown', down);
   }, []);
+
+  useEffect(() => { setIsDrawerOpen(false); }, [pathname]);
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const menuButton = menuButtonRef.current;
+    closeButtonRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsDrawerOpen(false); };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      menuButton?.focus();
+    };
+  }, [isDrawerOpen]);
 
   useEffect(() => {
     // Sans session, AuthProvider redirige vers /login ; ici on écarte les non-superadmins
@@ -84,102 +110,183 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
     return () => window.removeEventListener(BACKOFFICE_COUNTS_EVENT, refresh);
   }, [isSuperadmin]);
 
-  const navItems: NavItem[] = [
-    { label: 'Tableau de bord', href: '/backoffice', icon: LayoutDashboard },
-    { label: 'Organisations', href: '/backoffice/structures', icon: Layers },
-    { label: 'Utilisateurs de l’app', href: '/backoffice/utilisateurs', icon: UserRound },
-    { label: 'Demandes', href: '/backoffice/demandes', icon: Users, badge: pendingCount },
-    { label: 'Abonnements', href: '/backoffice/abonnements', icon: CreditCard },
-    { label: 'Paiements Mobile Money', href: '/backoffice/paiements', icon: Smartphone },
-    { label: 'Plans & Tarifs', href: '/backoffice/plans', icon: BarChart2 },
-    { label: 'Support Client', href: '/backoffice/support', icon: HelpCircle, badge: supportCount },
-    { label: 'Suivi & litiges', href: '/backoffice/suivi', icon: History },
-    { label: 'Modération', href: '/backoffice/moderation', icon: ShieldAlert, badge: reportCount },
-    { label: 'Notifications', href: '/backoffice/notifications', icon: Bell },
-    { label: 'Marketing', href: '/backoffice/marketing', icon: Megaphone },
-    { label: 'Paramètres', href: '/backoffice/settings', icon: Settings },
+  const navGroups: NavGroup[] = [
+    { items: [{ label: 'Tableau de bord', href: '/backoffice', icon: LayoutDashboard }] },
+    {
+      title: 'Clients',
+      items: [
+        { label: 'Demandes', href: '/backoffice/demandes', icon: Users, badge: pendingCount },
+        { label: 'Organisations', href: '/backoffice/structures', icon: Layers },
+        { label: 'Marketing', href: '/backoffice/marketing', icon: Megaphone },
+      ],
+    },
+    {
+      title: 'Facturation',
+      items: [
+        { label: 'Abonnements', href: '/backoffice/abonnements', icon: CreditCard },
+        { label: 'Mobile Money', href: '/backoffice/paiements', icon: Smartphone },
+        { label: 'Plans & Tarifs', href: '/backoffice/plans', icon: BarChart2 },
+      ],
+    },
+    {
+      title: 'App mobile',
+      items: [
+        { label: 'Utilisateurs de l’app', href: '/backoffice/utilisateurs', icon: UserRound },
+        { label: 'Notifications', href: '/backoffice/notifications', icon: Bell },
+        { label: 'Modération', href: '/backoffice/moderation', icon: ShieldAlert, badge: reportCount },
+      ],
+    },
+    {
+      title: 'Assistance',
+      items: [
+        { label: 'Support Client', href: '/backoffice/support', icon: HelpCircle, badge: supportCount },
+        { label: 'Suivi & litiges', href: '/backoffice/suivi', icon: History },
+      ],
+    },
+    {
+      title: 'Système',
+      items: [
+        { label: 'Paramètres', href: '/backoffice/settings', icon: Settings },
+      ],
+    },
   ];
+  const currentPage = navGroups.flatMap((g) => g.items).find((i) => i.href === pathname)?.label ?? 'Backoffice';
+  const hasPending = pendingCount + supportCount + reportCount > 0;
 
   // Rien du backoffice n'est rendu tant que le rôle superadmin n'est pas confirmé
   if (!isSuperadmin) {
     return (
-      <div className="flex h-screen items-center justify-center bg-surface">
+      <div className="flex h-dvh items-center justify-center bg-surface">
         <Loader2 className="w-8 h-8 animate-spin text-content-brand" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen bg-surface overflow-hidden">
-      {/* Sidebar */}
-      <aside 
+    <div className="flex h-dvh bg-surface overflow-hidden">
+      {isDrawerOpen && (
+        <div className="fixed inset-0 z-40 bg-black/60 md:hidden" onClick={() => setIsDrawerOpen(false)} aria-hidden="true" />
+      )}
+
+      {/* Menu : tiroir sur téléphone, colonne repliable à partir de md */}
+      <aside
+        id="backoffice-menu"
         className={cn(
-          "bg-surface-card border-r border-surface-border flex flex-col transition-all duration-300 z-30",
-          isSidebarOpen ? "w-64" : "w-20"
+          'bg-surface-card border-r border-surface-border flex flex-col shrink-0 transition-[transform,width] duration-300',
+          'fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] md:static md:z-30 md:visible md:translate-x-0',
+          isDrawerOpen ? 'translate-x-0' : 'invisible -translate-x-full',
+          isSidebarOpen ? 'md:w-64' : 'md:w-20',
         )}
       >
-        <div className="p-6 flex items-center justify-between">
-          <div className={cn("flex items-center gap-3 overflow-hidden transition-all", !isSidebarOpen && "w-0")}>
-            <div className="w-14 h-14 rounded-lg bg-white flex items-center justify-center shrink-0 shadow-lg shadow-brand-500/20">
+        <div className={cn('p-4 flex items-center justify-between gap-2', !isSidebarOpen && 'md:justify-center')}>
+          <div className={cn('flex items-center gap-3 min-w-0', !isSidebarOpen && 'md:hidden')}>
+            <div className="w-12 h-12 rounded-lg bg-white flex items-center justify-center shrink-0">
               <img src="/logo.png" alt="ELM" className="w-full h-full object-contain" />
             </div>
             <span className="text-content-primary font-black tracking-tight text-sm whitespace-nowrap">BACKOFFICE</span>
           </div>
-          <button 
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={() => setIsDrawerOpen(false)}
+            aria-label="Fermer le menu"
+            className="md:hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-surface-input text-content-secondary"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-1.5 rounded-lg hover:bg-surface-input text-content-muted transition-colors"
+            aria-label={isSidebarOpen ? 'Réduire le menu' : 'Agrandir le menu'}
+            aria-expanded={isSidebarOpen}
+            className="hidden md:flex w-11 h-11 items-center justify-center rounded-lg hover:bg-surface-input text-content-muted transition-colors"
           >
             {isSidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </button>
         </div>
 
-        <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto no-scrollbar">
-          {navItems.map((item) => {
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all group relative",
-                  isActive 
-                    ? "bg-brand-600 text-content-primary shadow-lg shadow-brand-500/10" 
-                    : "text-content-secondary hover:text-content-primary hover:bg-surface-input"
-                )}
-              >
-                <item.icon className={cn("w-5 h-5 shrink-0", isActive ? "text-content-primary" : "text-content-muted group-hover:text-content-primary")} />
-                {isSidebarOpen && (
-                  <span className="text-sm font-bold truncate">{item.label}</span>
-                )}
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className={cn(
-                    "absolute flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full text-[10px] font-black bg-status-error text-white shadow-lg",
-                    isSidebarOpen ? "right-3" : "top-1 right-1"
-                  )}>
-                    {item.badge > 9 ? '9+' : item.badge}
-                  </span>
-                )}
-              </Link>
-            );
-          })}
+        <nav aria-label="Menu du backoffice" className="flex-1 px-4 pb-4 overflow-y-auto">
+          {navGroups.map((group, index) => (
+            <div key={group.title ?? 'accueil'} className={cn(index > 0 && 'mt-4 can-hover:mt-2')}>
+              {group.title && (
+                <>
+                  <p className={cn('px-3 pb-1 text-xs font-bold text-content-muted', !isSidebarOpen && 'md:hidden')}>
+                    {group.title}
+                  </p>
+                  {!isSidebarOpen && <hr className="hidden md:block border-surface-border mb-3" />}
+                </>
+              )}
+              <ul className="space-y-1 can-hover:space-y-0">
+                {group.items.map((item) => {
+                  const isActive = pathname === item.href;
+                  const badge = item.badge ?? 0;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setIsDrawerOpen(false)}
+                        aria-current={isActive ? 'page' : undefined}
+                        title={isSidebarOpen ? undefined : item.label}
+                        className={cn(
+                          'flex items-center gap-3 px-3 min-h-11 can-hover:min-h-9 rounded-xl transition-colors group relative',
+                          isActive
+                            ? 'bg-brand-600 text-white'
+                            : 'text-content-secondary hover:text-content-primary hover:bg-surface-input',
+                        )}
+                      >
+                        <item.icon className={cn('w-5 h-5 shrink-0', isActive ? 'text-white' : 'text-content-muted group-hover:text-content-primary')} />
+                        <span className={cn('text-sm font-bold truncate flex-1', !isSidebarOpen && 'md:sr-only')}>{item.label}</span>
+                        {badge > 0 && (
+                          <span
+                            aria-label={`${badge} à traiter`}
+                            className={cn(
+                              'flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full text-[10px] font-black bg-status-error text-white shrink-0',
+                              !isSidebarOpen && 'md:absolute md:top-1 md:right-1',
+                            )}
+                          >
+                            {badge > 9 ? '9+' : badge}
+                          </span>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
 
-        <div className="p-4 border-t border-surface-border">
+        <div className="px-4 py-2 border-t border-surface-border">
           <button
+            type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-content-secondary hover:text-status-error hover:bg-badge-error transition-all group"
+            title={isSidebarOpen ? undefined : 'Déconnexion'}
+            className="w-full flex items-center gap-3 px-3 min-h-11 rounded-xl text-content-secondary hover:text-status-error hover:bg-badge-error transition-colors group"
           >
-            <LogOut className="w-5 h-5 text-content-muted group-hover:text-status-error" />
-            {isSidebarOpen && <span className="text-sm font-bold">Déconnexion</span>}
+            <LogOut className="w-5 h-5 shrink-0 text-content-muted group-hover:text-status-error" />
+            <span className={cn('text-sm font-bold', !isSidebarOpen && 'md:sr-only')}>Déconnexion</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col overflow-hidden relative">
+      <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
         {/* Top Header */}
-        <header className="h-16 border-b border-surface-border bg-surface/50 backdrop-blur-xl flex items-center justify-between px-8 z-20 shrink-0">
-          <div className="flex items-center gap-4 flex-1">
+        <header className="h-16 border-b border-surface-border bg-surface/50 backdrop-blur-xl flex items-center justify-between gap-2 px-3 md:px-8 z-20 shrink-0">
+          <div className="flex items-center gap-2 md:gap-4 flex-1 min-w-0">
+            <button
+              ref={menuButtonRef}
+              type="button"
+              onClick={() => setIsDrawerOpen(true)}
+              aria-label={hasPending ? 'Ouvrir le menu, des éléments sont à traiter' : 'Ouvrir le menu'}
+              aria-expanded={isDrawerOpen}
+              aria-controls="backoffice-menu"
+              className="md:hidden relative w-11 h-11 shrink-0 flex items-center justify-center rounded-xl hover:bg-surface-input text-content-primary"
+            >
+              <Menu className="w-5 h-5" />
+              {hasPending && <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-status-error" />}
+            </button>
+            <span className="md:hidden text-sm font-bold text-content-primary truncate">{currentPage}</span>
             <div className="relative max-w-md w-full hidden md:block">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-content-muted" />
               <input 
@@ -196,8 +303,16 @@ export default function BackofficeLayout({ children }: { children: React.ReactNo
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="flex flex-col items-end mr-2">
+          <div className="flex items-center gap-2 md:gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCommandPaletteOpen(true)}
+              aria-label="Rechercher"
+              className="md:hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-surface-input text-content-secondary"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+            <div className="hidden md:flex flex-col items-end mr-2">
               <span className="text-xs font-black text-content-primary leading-none">{user?.full_name}</span>
               <span className="text-[10px] font-bold text-content-brand uppercase tracking-widest mt-1">Super Admin</span>
             </div>

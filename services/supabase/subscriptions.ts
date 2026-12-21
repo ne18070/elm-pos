@@ -1,3 +1,4 @@
+import { adminRequest } from './admin-api';
 import { supabase } from './client';
 
 export interface Subscription {
@@ -488,18 +489,11 @@ export async function rejectPublicRequest(requestId: string, note?: string, req?
  * Avec : supprime seulement cette organisation (et le compte s'il ne lui reste rien).
  */
 export async function deleteAccount(ownerId: string, organizationId?: string): Promise<{ accountDeleted: boolean }> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch('/api/admin/delete-account', {
-    method:  'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': `Bearer ${session?.access_token ?? ''}`,
-    },
-    body: JSON.stringify({ ownerId, organizationId }),
-  });
-  const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw new Error(body.error ?? 'Erreur lors de la suppression');
-  return { accountDeleted: !!body.accountDeleted };
+  const { accountDeleted } = await adminRequest<{ accountDeleted?: boolean }>(
+    '/api/admin/delete-account',
+    { body: { ownerId, organizationId }, fallback: 'Erreur lors de la suppression' },
+  );
+  return { accountDeleted: !!accountDeleted };
 }
 
 // -- Paiement mobile money (Loov) ----------------------------------------------

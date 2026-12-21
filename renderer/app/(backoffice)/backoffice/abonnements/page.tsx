@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import {
-  Loader2, CheckCircle, Clock, XCircle, RefreshCw,
-  Search, ChevronLeft, ChevronRight,
-  Zap, Trash2, Ban, LockOpen
+  CheckCircle, Clock, XCircle,
+  Zap, Trash2, Ban, LockOpen, type LucideIcon,
 } from 'lucide-react';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
@@ -18,41 +17,22 @@ import {
 } from '@services/supabase/business';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { OrganizationBlockModal, type OrganizationBlockTarget } from '../components/OrganizationBlockModal';
+import { subscriptionStatus } from '@domain/subscription.service';
+import { LoadingSkeleton } from '@/components/ui';
+import { PageHeader, RefreshButton, SearchField } from '../components/PageHeader';
+import { Pagination } from '../components/Pagination';
+import { DrawerActions } from '../components/DrawerActions';
+import { FIELD_LABEL, periodDays, PlanPeriodFields, type PlanPeriod } from '../components/PlanPeriodFields';
 
 const PAGE_SIZE = 25;
 
-const STATUS_LABEL: Record<string, { label: string; color: string; icon: any }> = {
+const STATUS_LABEL: Record<string, { label: string; color: string; icon: LucideIcon }> = {
   active:  { label: 'Actif',   color: 'text-status-success bg-badge-success border-status-success',  icon: CheckCircle },
   trial:   { label: 'Essai',   color: 'text-status-warning bg-badge-warning border-status-warning',  icon: Clock       },
   expired: { label: 'Expiré',  color: 'text-status-error bg-badge-error border-status-error',        icon: XCircle     },
 };
 
-function getRowStatus(row: SubscriptionRow): string {
-  if (row.status === 'active' && row.expires_at && new Date(row.expires_at) < new Date()) return 'expired';
-  if (row.status === 'trial' && row.trial_ends_at && new Date(row.trial_ends_at) < new Date()) return 'expired';
-  return row.status;
-}
-
-function Pagination({ total, page, onChange }: { total: number; page: number; onChange: (p: number) => void }) {
-  const pages = Math.ceil(total / PAGE_SIZE);
-  if (pages <= 1) return null;
-  return (
-    <div className="flex items-center justify-between px-6 py-4 border-t border-surface-border text-sm text-content-muted font-bold uppercase tracking-widest">
-      <span>{total} abonnements</span>
-      <div className="flex items-center gap-2">
-        <button onClick={() => onChange(page - 1)} disabled={page === 1}
-          className="p-2 rounded-xl bg-surface-card border border-surface-border disabled:opacity-20 transition-all hover:text-content-primary">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <span className="text-content-primary px-4">Page {page} / {pages}</span>
-        <button onClick={() => onChange(page + 1)} disabled={page === pages}
-          className="p-2 rounded-xl bg-surface-card border border-surface-border disabled:opacity-20 transition-all hover:text-content-primary">
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  );
-}
+type ActivationForm = PlanPeriod & { businessId: string; note: string; amount: string };
 
 export default function SubscriptionsPage() {
   const { error: notifError, success } = useNotificationStore();
@@ -61,9 +41,8 @@ export default function SubscriptionsPage() {
   const [loading, setLoading]       = useState(true);
   const [search, setSearch]         = useState('');
   const [activating, setActivating] = useState<string | null>(null);
-  const [form, setForm]             = useState<{
-    businessId: string; planId: string; days: string; mode: 'jours' | 'mois'; note: string; amount: string;
-  } | null>(null);
+  const [form, setForm]             = useState<ActivationForm | null>(null);
+  const patchForm = (patch: Partial<ActivationForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
   const [page, setPage] = useState(1);
   const [deleteConfirm, setDeleteConfirm] = useState<{ ownerId: string; businessId: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -105,9 +84,6 @@ export default function SubscriptionsPage() {
   async function handleActivate() {
     if (!form) return;
     setActivating(form.businessId);
-    const totalDays = form.mode === 'mois'
-      ? (parseInt(form.days) || 1) * 30
-      : parseInt(form.days) || 30;
     // Vide = prix du plan × nombre de périodes (calculé en base), 0 = pas de facture
     const amount = form.amount.trim() === '' ? undefined : Number(form.amount);
     if (amount !== undefined && (!Number.isFinite(amount) || amount < 0)) {
@@ -116,7 +92,7 @@ export default function SubscriptionsPage() {
       return;
     }
     try {
-      const end = await activateSubscription(form.businessId, form.planId, totalDays, form.note || undefined, amount);
+      const end = await activateSubscription(form.businessId, form.planId, periodDays(form), form.note || undefined, amount);
       if (end) success(`Abonnement actif jusqu'au ${new Date(end).toLocaleDateString('fr-FR')}.`);
       setForm(null);
       await load();
@@ -136,32 +112,14 @@ export default function SubscriptionsPage() {
   }
 
   return (
-    <div className="p-8 space-y-8 pb-32">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Clients & Abonnements</h1>
-          <p className="text-content-muted text-sm mt-1">Gérez le cycle de vie de vos clients SaaS.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-content-muted" />
-            <input 
-              type="text" 
-              placeholder="Rechercher un client..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="bg-surface-card border border-surface-border rounded-xl pl-10 pr-4 h-11 text-sm focus:ring-1 focus:ring-brand-500 w-64 transition-all"
-            />
-          </div>
-          <button onClick={load} className="btn-secondary h-11 px-4 flex items-center gap-2">
-            <RefreshCw className={loading ? 'animate-spin' : ''} size={16} />
-            <span>Actualiser</span>
-          </button>
-        </div>
-      </div>
+    <div className="p-4 md:p-8 space-y-8 pb-32">
+      <PageHeader title="Clients & Abonnements" description="Gérez le cycle de vie de vos clients SaaS.">
+        <SearchField value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Rechercher un client…" />
+        <RefreshButton loading={loading} onClick={load} />
+      </PageHeader>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="w-10 h-10 animate-spin text-brand-500" /></div>
+        <LoadingSkeleton rows={8} />
       ) : (
         <div className="card overflow-hidden shadow-2xl">
           <div className="overflow-x-auto">
@@ -178,7 +136,7 @@ export default function SubscriptionsPage() {
               </thead>
               <tbody className="divide-y divide-surface-border/50">
                 {pageRows.map((row) => {
-                  const st    = getRowStatus(row);
+                  const st    = subscriptionStatus(row);
                   const badge = STATUS_LABEL[st] ?? STATUS_LABEL.expired;
                   const Icon  = badge.icon;
                   const bizList = Array.isArray(row.businesses) ? row.businesses : [];
@@ -261,7 +219,7 @@ export default function SubscriptionsPage() {
               </tbody>
             </table>
           </div>
-          <Pagination total={filtered.length} page={page} onChange={setPage} />
+          <Pagination total={filtered.length} page={page} pageSize={PAGE_SIZE} label="abonnements" onChange={setPage} />
         </div>
       )}
 
@@ -281,37 +239,11 @@ export default function SubscriptionsPage() {
         title="Activer l'abonnement"
         subtitle="Saisie manuelle d'une période de validité"
         footer={
-          <div className="flex gap-4">
-            <button onClick={() => setForm(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={handleActivate} disabled={!!activating} className="btn-primary flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-xl shadow-brand-500/20">
-              {activating && <Loader2 size={16} className="animate-spin" />} Confirmer Activation
-            </button>
-          </div>
+          <DrawerActions confirmLabel="Confirmer Activation" loading={!!activating} onCancel={() => setForm(null)} onConfirm={handleActivate} />
         }
       >
         <div className="space-y-6">
-          <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Choisir un Plan</label>
-            <select value={form?.planId} onChange={(e) => setForm((f: any) => ({ ...f, planId: e.target.value }))} className="input h-12">
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>{p.label} - {p.price.toLocaleString()} {displayCurrency(p.currency)}</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Durée</label>
-              <input type="number" value={form?.days} onChange={(e) => setForm((f: any) => ({ ...f, days: e.target.value }))} className="input h-12" min={1} />
-            </div>
-            <div>
-               <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Unité</label>
-               <div className="flex bg-surface-input rounded-xl p-1 h-12">
-                  {(['jours', 'mois'] as const).map(m => (
-                    <button key={m} onClick={() => setForm((f: any) => ({ ...f, mode: m }))} className={cn("flex-1 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all", form?.mode === m ? "bg-brand-600 text-content-primary shadow-lg" : "text-content-muted hover:text-content-primary")}>{m}</button>
-                  ))}
-               </div>
-            </div>
-          </div>
+          <PlanPeriodFields value={form} plans={plans} onChange={patchForm} />
           {(() => {
             // Même règle que activate_subscription (migration 250) : un abonnement en cours
             // est prolongé depuis sa fin, les jours restants ne sont pas perdus.
@@ -319,7 +251,7 @@ export default function SubscriptionsPage() {
             if (!form || !row || row.status !== 'active' || !row.expires_at) return null;
             const currentEnd = new Date(row.expires_at);
             if (currentEnd <= new Date()) return null;
-            const days = form.mode === 'mois' ? (parseInt(form.days) || 1) * 30 : parseInt(form.days) || 30;
+            const days = periodDays(form);
             const newEnd = new Date(currentEnd.getTime() + days * 86_400_000);
             return (
               <p className="text-xs text-content-secondary bg-badge-info border border-status-info/30 rounded-xl p-3">
@@ -329,16 +261,16 @@ export default function SubscriptionsPage() {
             );
           })()}
           <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Montant facturé</label>
+            <label className={FIELD_LABEL}>Montant facturé</label>
             <input
               type="number" min={0} inputMode="numeric"
               value={form?.amount ?? ''}
-              onChange={(e) => setForm((f: any) => ({ ...f, amount: e.target.value }))}
+              onChange={(e) => patchForm({ amount: e.target.value })}
               className="input h-12"
               placeholder={(() => {
                 const plan = plans.find((p) => p.id === form?.planId);
                 if (!plan || !form) return 'Prix du plan';
-                const days = form.mode === 'mois' ? (parseInt(form.days) || 1) * 30 : parseInt(form.days) || 30;
+                const days = periodDays(form);
                 const qty  = Math.max(1, Math.round(days / (plan.duration_days || days)));
                 return `${(plan.price * qty).toLocaleString('fr-FR')} ${displayCurrency(plan.currency)} (prix du plan)`;
               })()}
@@ -346,8 +278,8 @@ export default function SubscriptionsPage() {
             <p className="text-[10px] text-content-muted mt-2 italic">Une facture est émise pour le client. Mettez 0 pour une activation gratuite (pas de facture).</p>
           </div>
           <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Notes (Paiement, Réf...)</label>
-            <textarea value={form?.note} onChange={(e) => setForm((f: any) => ({ ...f, note: e.target.value }))} className="input min-h-[100px] py-4" placeholder="Optionnel..." />
+            <label className={FIELD_LABEL}>Notes (Paiement, Réf...)</label>
+            <textarea value={form?.note ?? ''} onChange={(e) => patchForm({ note: e.target.value })} className="input min-h-[100px] py-4" placeholder="Optionnel..." />
           </div>
         </div>
       </SideDrawer>
@@ -359,12 +291,7 @@ export default function SubscriptionsPage() {
         title="Supprimer le client"
         subtitle="Action irréversible et totale"
         footer={
-          <div className="flex gap-4">
-            <button onClick={() => setDeleteConfirm(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={handleDeleteAccount} disabled={deleting} className="btn-danger flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2">
-              {deleting && <Loader2 size={16} className="animate-spin" />} Supprimer tout
-            </button>
-          </div>
+          <DrawerActions danger confirmLabel="Supprimer tout" loading={deleting} onCancel={() => setDeleteConfirm(null)} onConfirm={handleDeleteAccount} />
         }
       >
         <div className="space-y-6">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   ShieldAlert, LogIn, LogOut, AlertTriangle,
   RefreshCw, Eye, Lock, Wifi, ChevronDown, ChevronUp,
@@ -9,6 +9,9 @@ import { getSecurityStats, type SecurityStats } from '@services/supabase/monitor
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { LoadingSkeleton } from '@/components/ui';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
+import { LoadError } from './LoadError';
 
 const EVENT_META: Record<string, { label: string; icon: React.ElementType; color: string }> = {
   login:        { label: 'Connexions',          icon: LogIn,         color: 'text-status-success' },
@@ -18,36 +21,11 @@ const EVENT_META: Record<string, { label: string; icon: React.ElementType; color
 
 export function SecurityTab() {
   const [stats, setStats]       = useState<SecurityStats | null>(null);
-  const [loading, setLoading]   = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { loading, failed, refreshing, reload } = useAdminLoad(async () => setStats(await getSecurityStats()));
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  async function loadData() {
-    setRefreshing(true);
-    try {
-      setStats(await getSecurityStats());
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
-
-  useEffect(() => { loadData(); }, []);
-
-  if (loading) return (
-    <div className="h-64 flex flex-col items-center justify-center gap-4">
-      <RefreshCw className="w-8 h-8 animate-spin text-content-brand" />
-      <p className="text-content-secondary text-sm font-medium">Analyse de sécurité en cours...</p>
-    </div>
-  );
-
-  if (!stats) return (
-    <div className="h-64 flex items-center justify-center">
-      <p className="text-content-muted text-sm">Données indisponibles</p>
-    </div>
-  );
+  if (failed) return <LoadError onRetry={reload} retrying={refreshing} />;
+  if (loading || !stats) return <LoadingSkeleton rows={6} />;
 
   const loginCount  = stats.login_events_24h.find(e => e.event_name === 'login')?.count        ?? 0;
   const failedCount = stats.login_events_24h.find(e => e.event_name === 'login_failed')?.count ?? 0;
@@ -81,7 +59,7 @@ export function SecurityTab() {
             )}>
               <ShieldAlert size={22} />
             </div>
-            <button onClick={loadData} className="text-content-muted hover:text-content-primary">
+            <button onClick={reload} aria-label="Actualiser" className="text-content-muted hover:text-content-primary">
               <RefreshCw size={14} className={cn(refreshing && 'animate-spin')} />
             </button>
           </div>

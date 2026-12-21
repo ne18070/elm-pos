@@ -2,14 +2,11 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Loader2, Plus, Pencil, Layers, Search,
-  Mail, X, Save, Copy, Check as CheckIcon,
-  Phone as PhoneIcon, Mail as MailIcon, ChevronLeft, ChevronRight,
-  Building2, Trash2, RefreshCw, AlertTriangle, Ban, LockOpen,
+  Plus, Pencil, Layers, Mail as MailIcon, Building2, Trash2, Ban, LockOpen,
 } from 'lucide-react';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
-import { displayCurrency, cn } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { 
   getAllOrganizationsAdmin, getUnassignedBusinesses,
   createOrganizationAdmin, updateOrganization,
@@ -20,22 +17,15 @@ import { OrganizationBlockModal, type OrganizationBlockTarget } from '../compone
 import { createBusinessAdmin } from '@services/supabase/users';
 import { deleteAccount } from '@services/supabase/subscriptions';
 import { SideDrawer } from '@/components/ui/SideDrawer';
+import { LoadingSkeleton } from '@/components/ui';
+import { PageHeader, SearchField } from '../components/PageHeader';
+import { Pagination } from '../components/Pagination';
+import { CopyButton } from '../components/CopyButton';
+import { DrawerActions } from '../components/DrawerActions';
+import { DeleteStructureModal } from '../components/DeleteStructureModal';
+import { findDuplicatedSlugs, SlugBadge } from '../components/SlugBadge';
 
 const PAGE_SIZE = 12;
-
-function CopyButton({ text, className = "" }: { text: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button onClick={handleCopy} className={cn("p-1 hover:bg-surface-input rounded transition-colors", className)} title="Copier">
-      {copied ? <CheckIcon className="w-3 h-3 text-status-success" /> : <Copy className="w-3 h-3" />}
-    </button>
-  );
-}
 
 const getTypeBadge = (type: string) => {
   switch (type) {
@@ -47,6 +37,11 @@ const getTypeBadge = (type: string) => {
   }
 };
 
+// Organisation (avec ou sans propriétaire) ou établissement orphelin
+type DeleteTarget =
+  | { kind: 'org'; org: OrganizationWithBusinesses }
+  | { kind: 'biz'; biz: { id: string; name: string } };
+
 export default function StructuresPage() {
   const { error: notifError } = useNotificationStore();
   const [orgs, setOrgs]             = useState<OrganizationWithBusinesses[]>([]);
@@ -56,14 +51,7 @@ export default function StructuresPage() {
   const [loading, setLoading]       = useState(true);
   const [orgModal, setOrgModal]         = useState<'new' | OrganizationWithBusinesses | null>(null);
   const [adminModal, setAdminModal]     = useState<any | null>(null);
-  // Organisation (avec ou sans propriétaire) ou établissement orphelin
-  const [deleteTarget, setDeleteTarget] = useState<
-    | { kind: 'org'; org: OrganizationWithBusinesses }
-    | { kind: 'biz'; biz: { id: string; name: string } }
-    | null
-  >(null);
-  const [deleting, setDeleting]         = useState(false);
-  const [deleteErr, setDeleteErr]       = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [saving, setSaving]             = useState(false);
   const [search, setSearch]         = useState('');
   const [page, setPage]             = useState(1);
@@ -88,25 +76,15 @@ export default function StructuresPage() {
 
   useEffect(() => { load(); }, []);
 
-  const handleDelete = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    setDeleteErr(null);
-    try {
-      if (deleteTarget.kind === 'biz') {
-        await deleteStructureAdmin({ businessId: deleteTarget.biz.id });
-      } else if (deleteTarget.org.owner_id) {
-        await deleteAccount(deleteTarget.org.owner_id, deleteTarget.org.id);
-      } else {
-        await deleteStructureAdmin({ organizationId: deleteTarget.org.id });
-      }
-      setDeleteTarget(null);
-      await load();
-    } catch (e) {
-      setDeleteErr(e instanceof Error ? e.message : 'Erreur lors de la suppression');
-    } finally {
-      setDeleting(false);
+  const handleDelete = async (target: DeleteTarget) => {
+    if (target.kind === 'biz') {
+      await deleteStructureAdmin({ businessId: target.biz.id });
+    } else if (target.org.owner_id) {
+      await deleteAccount(target.org.owner_id, target.org.id);
+    } else {
+      await deleteStructureAdmin({ organizationId: target.org.id });
     }
+    await load();
   };
 
   const handleCreateOrg = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -182,97 +160,25 @@ export default function StructuresPage() {
     );
   }, [unassigned, search]);
 
-  const totalPages = Math.ceil(filteredOrgs.length / PAGE_SIZE);
   const pagedOrgs = filteredOrgs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  useEffect(() => { setPage(1); }, [search]);
-
-  // -- Duplicate Slugs --
-  const duplicatedSlugs = useMemo(() => {
-    const counts = new Map<string, number>();
-    const allBusinesses = [
-      ...orgs.flatMap(o => o.businesses),
-      ...unassigned
-    ];
-    for (const b of allBusinesses) {
-      if (b.public_slug) {
-        counts.set(b.public_slug, (counts.get(b.public_slug) || 0) + 1);
-      }
-    }
-    const dups = new Set<string>();
-    for (const [slug, count] of counts.entries()) {
-      if (count > 1) dups.add(slug);
-    }
-    return dups;
-  }, [orgs, unassigned]);
-
-  // -- Render Helpers --
-  const renderSlug = (slug: string | null | undefined) => {
-    if (!slug) return <span className="text-[10px] text-content-muted italic">sans slug</span>;
-    const isDup = duplicatedSlugs.has(slug);
-    return (
-      <div className="flex items-center gap-1">
-        <span className={cn(
-          "text-[9px] font-mono px-1.5 py-0.5 rounded border truncate max-w-[100px]",
-          isDup 
-            ? "text-status-error bg-badge-error border-status-error animate-pulse" 
-            : "text-content-brand bg-badge-brand border-brand-800"
-        )}>
-          {isDup && <AlertTriangle className="w-2.5 h-2.5 inline mr-1" />}
-          {slug}
-        </span>
-        <CopyButton text={slug} className="scale-75" />
-      </div>
-    );
-  };
-
-  // -- Render Drawer Footer --
-  const renderOrgFooter = () => (
-    <div className="flex gap-4">
-      <button type="button" onClick={() => setOrgModal(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-      <button form="org-form" type="submit" disabled={saving} className="btn-primary flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-xl shadow-brand-500/20">
-        {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-        {orgModal === 'new' ? 'Créer Organisation' : 'Sauvegarder'}
-      </button>
-    </div>
-  );
-
-  const renderAdminFooter = () => (
-    <div className="flex gap-4">
-      <button type="button" onClick={() => setAdminModal(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-      <button form="admin-form" type="submit" disabled={saving} className="btn-primary flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-xl shadow-brand-500/20">
-        {saving && <Loader2 className="w-4 h-4 animate-spin" />} Créer le profil
-      </button>
-    </div>
+  const duplicatedSlugs = useMemo(
+    () => findDuplicatedSlugs([...orgs.flatMap((o) => o.businesses), ...unassigned]),
+    [orgs, unassigned],
   );
 
   return (
-    <div className="p-8 space-y-8 pb-32">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Organisations</h1>
-          <p className="text-content-muted text-sm mt-1">Gérez les entités légales et leurs établissements rattachés.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-content-muted" />
-            <input 
-              type="text" 
-              placeholder="Rechercher..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="bg-surface-card border border-surface-border rounded-xl pl-10 pr-4 h-11 text-sm focus:ring-1 focus:ring-brand-500 w-64 transition-all"
-            />
-          </div>
-          <button 
-            onClick={() => setOrgModal('new')}
-            className="btn-primary h-11 px-6 flex items-center gap-2 shadow-lg shadow-brand-500/20"
-          >
-            <Plus className="w-5 h-5" />
-            <span>Nouvelle Org</span>
-          </button>
-        </div>
-      </div>
+    <div className="p-4 md:p-8 space-y-8 pb-32">
+      <PageHeader title="Organisations" description="Gérez les entités légales et leurs établissements rattachés.">
+        <SearchField value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Rechercher…" />
+        <button 
+          onClick={() => setOrgModal('new')}
+          className="btn-primary h-11 px-6 flex items-center gap-2 shadow-lg shadow-brand-500/20"
+        >
+          <Plus className="w-5 h-5" />
+          <span>Nouvelle Org</span>
+        </button>
+      </PageHeader>
 
       {/* Architecture Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -301,7 +207,7 @@ export default function StructuresPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="w-10 h-10 animate-spin text-brand-500" /></div>
+        <LoadingSkeleton rows={6} />
       ) : (
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
@@ -353,7 +259,7 @@ export default function StructuresPage() {
                         {block ? <LockOpen className="w-4 h-4" /> : <Ban className="w-4 h-4" />}
                       </button>
                       <button
-                        onClick={() => { setDeleteErr(null); setDeleteTarget({ kind: 'org', org }); }}
+                        onClick={() => { setDeleteTarget({ kind: 'org', org }); }}
                         className="p-2 rounded-lg hover:bg-badge-error text-content-secondary hover:text-status-error transition-all"
                         title="Supprimer l'organisation"
                       >
@@ -370,7 +276,7 @@ export default function StructuresPage() {
                         </span>
                         <div className="flex items-center gap-1">
                           <span className="text-xs text-content-primary truncate max-w-[150px]">{org.owner_name ?? org.owner_email}</span>
-                          <CopyButton text={org.owner_email} className="opacity-0 group-hover/info:opacity-100 scale-75" />
+                          <CopyButton text={org.owner_email} className="can-hover:opacity-0 group-hover/info:opacity-100 focus-visible:opacity-100" />
                         </div>
                       </div>
                     )}
@@ -393,7 +299,7 @@ export default function StructuresPage() {
                         <div key={biz.id} className="px-3 py-2 rounded-lg bg-surface-input border border-surface-border">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-semibold text-content-primary truncate">{biz.name}</p>
-                            {renderSlug(biz.public_slug)}
+                            <SlugBadge slug={biz.public_slug} isDuplicate={duplicatedSlugs.has(biz.public_slug ?? '')} />
                           </div>
                           <span className={`text-[10px] font-bold uppercase tracking-tight px-1.5 py-0.5 rounded border ${getTypeBadge(biz.type)}`}>
                             {biz.type}
@@ -421,38 +327,7 @@ export default function StructuresPage() {
             })}
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 mt-12">
-              <button 
-                disabled={page === 1}
-                onClick={() => setPage(p => p - 1)}
-                className="p-2 rounded-xl bg-surface-card border border-surface-border text-content-secondary hover:text-content-primary disabled:opacity-20 transition-all"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <div className="flex items-center gap-1">
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                  <button
-                    key={p}
-                    onClick={() => setPage(p)}
-                    className={cn(
-                      "w-10 h-10 rounded-xl font-bold text-sm transition-all",
-                      page === p ? "bg-brand-600 text-content-primary shadow-lg shadow-brand-500/20" : "bg-surface-card border border-surface-border text-content-muted hover:text-content-primary"
-                    )}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-              <button 
-                disabled={page === totalPages}
-                onClick={() => setPage(p => p + 1)}
-                className="p-2 rounded-xl bg-surface-card border border-surface-border text-content-secondary hover:text-content-primary disabled:opacity-20 transition-all"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          )}
+          <Pagination total={filteredOrgs.length} page={page} pageSize={PAGE_SIZE} label="organisations" onChange={setPage} />
 
           {filteredUnassigned.length > 0 && (
             <div className="mt-16 space-y-6">
@@ -469,7 +344,7 @@ export default function StructuresPage() {
                         <span className={`text-[10px] font-black uppercase tracking-[0.2em] px-2 py-0.5 rounded-md border ${getTypeBadge(biz.type)}`}>{biz.type}</span>
                         <div className="flex items-center gap-2 mt-1">
                           <h3 className="text-lg font-black text-content-primary tracking-tight truncate">{biz.name}</h3>
-                          {renderSlug(biz.public_slug)}
+                          <SlugBadge slug={biz.public_slug} isDuplicate={duplicatedSlugs.has(biz.public_slug ?? '')} />
                         </div>
                         {biz.denomination && <p className="text-xs text-content-secondary italic truncate">{biz.denomination}</p>}
                       </div>
@@ -481,7 +356,7 @@ export default function StructuresPage() {
                           <Plus className="w-3 h-3" /> Créer Admin
                         </button>
                         <button
-                          onClick={() => { setDeleteErr(null); setDeleteTarget({ kind: 'biz', biz }); }}
+                          onClick={() => { setDeleteTarget({ kind: 'biz', biz }); }}
                           className="p-2 rounded-lg hover:bg-badge-error text-content-secondary hover:text-status-error transition-all"
                           title="Supprimer l'établissement"
                           aria-label={`Supprimer ${biz.name}`}
@@ -498,74 +373,18 @@ export default function StructuresPage() {
         </>
       )}
 
-      {/* -- Delete confirm modal -- */}
-      {deleteTarget && (() => {
-        const isOrg      = deleteTarget.kind === 'org';
-        const name       = isOrg ? deleteTarget.org.legal_name : deleteTarget.biz.name;
-        const businesses = isOrg ? deleteTarget.org.businesses : [];
-        const hasOwner   = isOrg && !!deleteTarget.org.owner_id;
-        return (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-surface-card rounded-2xl shadow-xl w-full max-w-sm border border-status-error/30">
-            <div className="flex items-center gap-3 p-5 border-b border-surface-border">
-              <div className="p-2 rounded-xl bg-badge-error text-status-error shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div className="flex-1">
-                <p className="font-semibold text-content-primary">
-                  {isOrg ? "Supprimer l'organisation" : "Supprimer l'établissement"}
-                </p>
-                <p className="text-xs text-content-muted mt-0.5">Action irréversible</p>
-              </div>
-              <button onClick={() => setDeleteTarget(null)} className="text-content-secondary hover:text-content-primary" aria-label="Fermer">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              <p className="text-sm text-content-secondary">
-                Vous allez supprimer{' '}
-                <span className="font-bold text-content-primary">{name}</span>
-                {businesses.length > 0 && (
-                  <> et ses <span className="font-bold text-status-error">{businesses.length} établissement{businesses.length > 1 ? 's' : ''}</span></>
-                )}.
-              </p>
-              <p className="text-xs text-content-muted bg-badge-error border border-status-error/20 rounded-xl px-3 py-2">
-                Toutes les données (commandes, produits, membres, abonnements) seront définitivement supprimées.
-                {hasOwner
-                  ? " Le compte du propriétaire est aussi supprimé s'il ne possède aucun autre établissement."
-                  : ' Aucun compte utilisateur ne sera supprimé.'}
-              </p>
-              {businesses.length > 0 && (
-                <div className="text-xs text-content-muted space-y-1">
-                  {businesses.map((b) => (
-                    <p key={b.id} className="flex items-center gap-2">
-                      <Building2 className="w-3 h-3 shrink-0" />{b.name}
-                    </p>
-                  ))}
-                </div>
-              )}
-              {deleteErr && <p className="text-xs text-status-error font-medium">{deleteErr}</p>}
-            </div>
-
-            <div className="flex gap-2 p-4 border-t border-surface-border">
-              <button onClick={() => setDeleteTarget(null)} className="btn-secondary flex-1 text-sm h-11">
-                Annuler
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={deleting}
-                className="flex-1 flex items-center justify-center gap-2 px-4 h-11 rounded-xl bg-status-error text-white text-sm font-bold hover:opacity-90 disabled:opacity-50 transition-all"
-              >
-                {deleting
-                  ? <><RefreshCw className="w-4 h-4 animate-spin" /> Suppression…</>
-                  : <><Trash2 className="w-4 h-4" /> Supprimer</>}
-              </button>
-            </div>
-          </div>
-        </div>
-        );
-      })()}
+      {deleteTarget && (
+        <DeleteStructureModal
+          title={deleteTarget.kind === 'org' ? "Supprimer l'organisation" : "Supprimer l'établissement"}
+          name={deleteTarget.kind === 'org' ? deleteTarget.org.legal_name : deleteTarget.biz.name}
+          businesses={deleteTarget.kind === 'org' ? deleteTarget.org.businesses : []}
+          accountNote={deleteTarget.kind === 'org' && deleteTarget.org.owner_id
+            ? "Le compte du propriétaire est aussi supprimé s'il ne possède aucun autre établissement."
+            : 'Aucun compte utilisateur ne sera supprimé.'}
+          onDelete={() => handleDelete(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
 
       {/* -- Block / unblock confirm modal -- */}
       <OrganizationBlockModal
@@ -581,7 +400,10 @@ export default function StructuresPage() {
         onClose={() => setOrgModal(null)}
         title={orgModal === 'new' ? 'Nouvelle Organisation' : 'Modifier Organisation'}
         subtitle="Configuration de l'entité légale"
-        footer={renderOrgFooter()}
+        footer={
+          <DrawerActions form="org-form" loading={saving} onCancel={() => setOrgModal(null)}
+            confirmLabel={orgModal === 'new' ? 'Créer Organisation' : 'Sauvegarder'} />
+        }
       >
         <form id="org-form" onSubmit={orgModal === 'new' ? handleCreateOrg : handleUpdateOrg} className="space-y-6">
           <div className="space-y-4">
@@ -614,7 +436,9 @@ export default function StructuresPage() {
         onClose={() => setAdminModal(null)}
         title="Créer Profil Admin"
         subtitle="Accès propriétaire à l'établissement"
-        footer={renderAdminFooter()}
+        footer={
+          <DrawerActions form="admin-form" loading={saving} onCancel={() => setAdminModal(null)} confirmLabel="Créer le profil" />
+        }
       >
         <form id="admin-form" onSubmit={handleCreateAdmin} className="space-y-6">
           <div className="p-5 rounded-2xl bg-brand-500/5 border border-brand-500/10 flex items-center gap-4 mb-2">

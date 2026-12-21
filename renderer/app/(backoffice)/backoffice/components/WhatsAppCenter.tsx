@@ -1,46 +1,39 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { 
-  RefreshCw, MessageSquare, AlertCircle, CheckCircle2, 
-  Clock, ExternalLink, ShieldAlert, Wifi, WifiOff,
-  Search, Filter, Smartphone, Key
+import React, { useState } from 'react';
+import {
+  RefreshCw, MessageSquare, Wifi, WifiOff, Search, Smartphone, Key
 } from 'lucide-react';
 import { getAllWhatsAppConfigsAdmin, runWhatsAppHealthCheck, type WhatsAppHealthRow } from '@services/supabase/whatsapp';
-import { cn } from '@/lib/utils';
+
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { LoadingSkeleton } from '@/components/ui';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
+import { useNotificationStore } from '@/store/notifications';
+import { toUserError } from '@/lib/user-error';
+import { LoadError } from './LoadError';
 
 export function WhatsAppCenter() {
   const [configs, setConfigs] = useState<WhatsAppHealthRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
-  async function loadData() {
-    try {
-      const data = await getAllWhatsAppConfigsAdmin();
-      setConfigs(data);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { loading, failed, refreshing, reload } = useAdminLoad(
+    async () => setConfigs(await getAllWhatsAppConfigsAdmin()),
+  );
 
   async function handleCheckHealth() {
     setChecking(true);
     try {
       await runWhatsAppHealthCheck();
-      await loadData();
+      await reload();
     } catch (e) {
-      console.error(e);
+      useNotificationStore.getState().error(`Diagnostic impossible. ${toUserError(e)}`);
     } finally {
       setChecking(false);
     }
   }
-
-  useEffect(() => { loadData(); }, []);
 
   const filtered = configs.filter(c => 
     c.business_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -54,12 +47,8 @@ export function WhatsAppCenter() {
     error: configs.filter(c => c.status_health === 'api_error').length,
   };
 
-  if (loading) return (
-    <div className="h-64 flex flex-col items-center justify-center gap-4">
-      <RefreshCw className="w-8 h-8 animate-spin text-content-brand" />
-      <p className="text-content-secondary text-sm font-medium">Chargement du parc WhatsApp...</p>
-    </div>
-  );
+  if (failed) return <LoadError onRetry={reload} retrying={refreshing} />;
+  if (loading) return <LoadingSkeleton rows={6} />;
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
@@ -188,7 +177,9 @@ export function WhatsAppCenter() {
         <div className="card p-12 text-center border-dashed border-surface-border">
           <WifiOff className="w-12 h-12 text-content-muted mx-auto mb-4" />
           <p className="text-content-primary font-bold">Aucune configuration trouvée</p>
-          <p className="text-content-secondary text-sm mt-1">Modifiez vos critères de recherche.</p>
+          <p className="text-content-secondary text-sm mt-1">{configs.length === 0
+              ? 'Aucun établissement n’a encore connecté WhatsApp.'
+              : 'Modifiez vos critères de recherche.'}</p>
         </div>
       )}
     </div>

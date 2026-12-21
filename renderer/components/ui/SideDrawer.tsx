@@ -53,9 +53,9 @@ export function SideDrawer({
       {/* Drawer */}
       <div
         className={cn(
-          "fixed top-0 right-0 h-full w-full bg-surface-card border-l border-surface-border z-[101] shadow-2xl transition-transform duration-500 transform flex flex-col",
+          "fixed top-0 right-0 h-full w-full bg-surface-card border-l border-surface-border z-[101] transition-transform duration-500 transform flex flex-col",
           maxWidth,
-          isOpen ? "translate-x-0" : "translate-x-full"
+          isOpen ? "translate-x-0 shadow-2xl" : "translate-x-full"
         )}
       >
         {/* Header */}

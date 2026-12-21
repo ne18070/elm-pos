@@ -1,3 +1,4 @@
+import { adminRequest } from './admin-api';
 import type { DeliveryZone } from './boutique';
 import { supabase } from './client';
 import type { TablesInsert } from './database.types';
@@ -69,17 +70,7 @@ export async function getUnassignedBusinesses(): Promise<Business[]> {
  * ou un établissement orphelin. Aucun compte utilisateur n'est supprimé.
  */
 export async function deleteStructureAdmin(target: { organizationId: string } | { businessId: string }): Promise<void> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch('/api/admin/delete-structure', {
-    method:  'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': `Bearer ${session?.access_token ?? ''}`,
-    },
-    body: JSON.stringify(target),
-  });
-  const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw new Error(body.error ?? 'Erreur lors de la suppression');
+  await adminRequest('/api/admin/delete-structure', { body: target, fallback: 'Erreur lors de la suppression' });
 }
 
 /** Créer une organization depuis le backoffice superadmin */
@@ -163,18 +154,11 @@ export async function setOrganizationBlocked(
   blocked: boolean,
   reason?: string,
 ): Promise<{ banned: number; restored: number }> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch('/api/admin/organization-block', {
-    method:  'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': `Bearer ${session?.access_token ?? ''}`,
-    },
-    body: JSON.stringify({ organizationId, blocked, reason }),
-  });
-  const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw new Error(body.error ?? 'Erreur lors du blocage');
-  return { banned: body.banned ?? 0, restored: body.restored ?? 0 };
+  const { banned = 0, restored = 0 } = await adminRequest<{ banned?: number; restored?: number }>(
+    '/api/admin/organization-block',
+    { body: { organizationId, blocked, reason }, fallback: 'Erreur lors du blocage' },
+  );
+  return { banned, restored };
 }
 
 /** Créer un business standalone depuis le backoffice et l'associer à une org */

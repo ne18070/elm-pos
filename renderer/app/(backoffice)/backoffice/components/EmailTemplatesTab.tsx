@@ -5,22 +5,9 @@ import { Loader2, Save, Pencil, Mail, Eye, Code2 } from 'lucide-react';
 import type { Database } from '@services/supabase/database.types';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
-import { supabase } from '@services/supabase/client';
+import { adminRequest } from '@services/supabase/admin-api';
 
 type EmailTemplate = Database['public']['Tables']['email_templates']['Row'];
-
-async function adminFetch(path: string, options?: RequestInit) {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  return fetch(path, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options?.headers ?? {}),
-    },
-  });
-}
 
 export function EmailTemplatesTab() {
   const { error: notifError } = useNotificationStore();
@@ -33,9 +20,7 @@ export function EmailTemplatesTab() {
   async function load() {
     setLoading(true);
     try {
-      const res = await adminFetch('/api/admin/email-templates');
-      if (!res.ok) throw new Error((await res.json()).error);
-      setTemplates(await res.json());
+      setTemplates(await adminRequest<EmailTemplate[]>('/api/admin/email-templates', { method: 'GET' }));
     } catch (e) {
       notifError(toUserError(e));
     } finally {
@@ -49,17 +34,16 @@ export function EmailTemplatesTab() {
     if (!editing) return;
     setSaving(true);
     try {
-      const res = await adminFetch('/api/admin/email-templates', {
+      await adminRequest('/api/admin/email-templates', {
         method: 'PATCH',
-        body: JSON.stringify({
+        body: {
           id:          editing.id,
           name:        editing.name,
           description: editing.description,
           html_body:   editing.html_body,
           is_active:   editing.is_active,
-        }),
+        },
       });
-      if (!res.ok) throw new Error((await res.json()).error);
       setEditing(null);
       await load();
     } catch (e) {

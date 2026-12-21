@@ -13,6 +13,7 @@ import {
   previewBroadcast, runBroadcast, type Broadcast, type BroadcastAudience, type BroadcastKind,
 } from '@services/supabase/broadcasts';
 import { BusinessPicker } from '../components/BusinessPicker';
+import { PageHeader } from '../components/PageHeader';
 
 type Destination = 'home' | 'shop' | 'account' | 'space' | 'partner';
 
@@ -167,12 +168,10 @@ export default function BroadcastsPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-8 pb-32">
-      <div>
-        <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Notifications</h1>
-        <p className="text-content-muted text-sm mt-1">
-          Écrivez aux clients et aux boutiques, sur leur téléphone (app ELM Boutique) ou leur navigateur.
-        </p>
-      </div>
+      <PageHeader
+        title="Notifications"
+        description="Écrivez aux clients et aux boutiques, sur leur téléphone (app ELM Boutique) ou leur navigateur."
+      />
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-6 items-start">
         <div className="card p-5 md:p-6 space-y-5">

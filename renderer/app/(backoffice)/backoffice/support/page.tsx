@@ -1,21 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Loader2, Search, Filter, MessageSquare, 
+import {
+  Loader2, MessageSquare,
   Bug, Lightbulb, HelpCircle, CheckCircle2,
-  Clock, XCircle, ChevronRight, User, 
+  Clock, XCircle, ChevronRight, User,
   Building2, Calendar, Paperclip, ExternalLink,
-  RefreshCw, MoreVertical, ShieldAlert, Activity as ActivityIcon
+  ShieldAlert, Activity as ActivityIcon
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { 
-  getAllTicketsAdmin, updateTicketAdmin, 
-  type SupportTicket, type TicketStatus, type TicketPriority 
+import {
+  getAllTicketsAdmin, updateTicketAdmin,
+  type SupportTicket, type TicketStatus,
 } from '@services/supabase/support';
 import { useNotificationStore } from '@/store/notifications';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { AccountDeletionRequests } from './AccountDeletionRequests';
+import { PageHeader, RefreshButton, SearchField } from '../components/PageHeader';
 
 const STATUS_CONFIG: Record<TicketStatus, { label: string; color: string; icon: any }> = {
   open:        { label: 'Ouvert',      color: 'text-status-info bg-badge-info border-status-info/20', icon: Clock },
@@ -87,29 +88,11 @@ export default function SupportAdminPage() {
   }
 
   return (
-    <div className="p-8 space-y-8 pb-32">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Support Client</h1>
-          <p className="text-content-muted text-sm mt-1">Gérez les retours, bugs et suggestions des utilisateurs.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-content-muted" />
-            <input 
-              type="text" 
-              placeholder="Rechercher un ticket..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="bg-surface-card border border-surface-border rounded-xl pl-10 pr-4 h-11 text-sm focus:ring-1 focus:ring-brand-500 w-64 transition-all"
-            />
-          </div>
-          <button onClick={() => { load(); setRefreshKey((k) => k + 1); }} className="btn-secondary h-11 px-4 flex items-center gap-2">
-            <RefreshCw className={loading ? 'animate-spin' : ''} size={16} />
-            <span>Actualiser</span>
-          </button>
-        </div>
-      </div>
+    <div className="p-4 md:p-8 space-y-8 pb-32">
+      <PageHeader title="Support Client" description="Gérez les retours, bugs et suggestions des utilisateurs.">
+        <SearchField value={search} onChange={setSearch} placeholder="Rechercher un ticket…" />
+        <RefreshButton loading={loading} onClick={() => { load(); setRefreshKey((k) => k + 1); }} />
+      </PageHeader>
 
       <AccountDeletionRequests refreshKey={refreshKey} />
 

@@ -1,3 +1,4 @@
+import { adminRequest } from './admin-api';
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from './client';
 import type { User, UserRole } from '../../types';
@@ -139,18 +140,11 @@ export async function createBusinessAdmin(data: {
   business_id: string;
   role?:     UserRole;
 }): Promise<string> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch('/api/admin/create-business-admin', {
-    method:  'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': `Bearer ${session?.access_token ?? ''}`,
-    },
-    body: JSON.stringify(data),
-  });
-  const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw new Error(body.error ?? 'Erreur lors de la création du compte');
-  return body.userId as string;
+  const { userId } = await adminRequest<{ userId: string }>(
+    '/api/admin/create-business-admin',
+    { body: data, fallback: 'Erreur lors de la création du compte' },
+  );
+  return userId;
 }
 
 // ─── Création de compte membre ────────────────────────────────────────────────

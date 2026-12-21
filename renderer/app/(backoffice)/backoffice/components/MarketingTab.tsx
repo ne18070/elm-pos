@@ -1,16 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Loader2, Send, Users, Mail, AlertTriangle, CheckCircle } from 'lucide-react';
 import { getAllSubscriptions, type SubscriptionRow } from '@services/supabase/subscriptions';
 import { sendEmail } from '@services/resend';
 import { toUserError } from '@/lib/user-error';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
+import { subscriptionStatus } from '@domain/subscription.service';
+import { LoadingSkeleton } from '@/components/ui';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
+import { LoadError } from './LoadError';
 
 export function MarketingTab() {
   const { askConfirm, ConfirmDialog } = useConfirm();
   const [subs, setSubs] = useState<SubscriptionRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,26 +28,16 @@ export function MarketingTab() {
     selectedOwnerEmail: '',
   });
 
-  useEffect(() => {
-    getAllSubscriptions()
-      .then(setSubs)
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, []);
-
-  function effectiveStatus(s: SubscriptionRow): string {
-    const now = Date.now();
-    if (s.status === 'active' && s.expires_at && new Date(s.expires_at).getTime() < now) return 'expired';
-    if (s.status === 'trial' && s.trial_ends_at && new Date(s.trial_ends_at).getTime() < now) return 'expired';
-    return s.status;
-  }
+  const { loading, failed, refreshing, reload } = useAdminLoad(
+    async () => setSubs(await getAllSubscriptions()),
+  );
 
   const getTargetEmails = () => {
     const target = form.target;
     if (target === 'individual') return form.selectedOwnerEmail ? [form.selectedOwnerEmail] : [];
     
     return subs
-      .filter(s => target === 'all' || effectiveStatus(s) === target)
+      .filter(s => target === 'all' || subscriptionStatus(s) === target)
       .map(s => s.owner_email)
       .filter(Boolean) as string[];
   };
@@ -111,7 +104,8 @@ export function MarketingTab() {
     }
   }
 
-  if (loading) return <div className="flex justify-center py-12"><Loader2 className="w-6 h-6 animate-spin text-content-brand" /></div>;
+  if (failed) return <LoadError onRetry={reload} retrying={refreshing} />;
+  if (loading) return <LoadingSkeleton rows={6} />;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -132,9 +126,9 @@ export function MarketingTab() {
                 className="input"
               >
                 <option value="all">Tous ({subs.length})</option>
-                <option value="active">Actifs ({subs.filter(s => effectiveStatus(s) === 'active').length})</option>
-                <option value="trial">En essai ({subs.filter(s => effectiveStatus(s) === 'trial').length})</option>
-                <option value="expired">Expirés ({subs.filter(s => effectiveStatus(s) === 'expired').length})</option>
+                <option value="active">Actifs ({subs.filter(s => subscriptionStatus(s) === 'active').length})</option>
+                <option value="trial">En essai ({subs.filter(s => subscriptionStatus(s) === 'trial').length})</option>
+                <option value="expired">Expirés ({subs.filter(s => subscriptionStatus(s) === 'expired').length})</option>
                 <option value="individual">Un propriétaire spécifique</option>
               </select>
             </div>
@@ -275,7 +269,7 @@ export function MarketingTab() {
             
             {form.buttonLabel && form.buttonUrl && (
               <div className="py-4 text-center">
-                <div className="inline-block bg-brand-600 text-content-primary text-sm font-bold px-8 py-3 rounded-xl shadow-lg">
+                <div className="inline-block bg-brand-600 text-white text-sm font-bold px-8 py-3 rounded-xl shadow-lg">
                   {form.buttonLabel}
                 </div>
               </div>

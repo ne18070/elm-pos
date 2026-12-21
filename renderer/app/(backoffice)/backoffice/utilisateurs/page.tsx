@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, BellOff, History, RefreshCw, ShieldCheck, Smartphone, Store } from 'lucide-react';
+import { Bell, BellOff, History, ShieldCheck, Smartphone, Store } from 'lucide-react';
 import { Badge, Button, EmptyState, Input, Select, SkeletonCard, Tabs } from '@/components/ui';
 import { SideDrawer } from '@/components/ui/SideDrawer';
 import { formatDate } from '@/lib/utils';
@@ -11,6 +11,7 @@ import {
   APP_USERS_PAGE_SIZE, getAppClient, getAppStats, listAppClients, listAppPartners,
   type AppClientDetail, type AppClientFilter, type AppClientRow, type AppPartnerRow, type AppStats, type Page,
 } from '@services/supabase/app-users';
+import { PageHeader, RefreshButton } from '../components/PageHeader';
 
 type Tab = 'clients' | 'partners';
 const TABS: readonly Tab[] = ['clients', 'partners'];
@@ -67,17 +68,9 @@ export default function AppUsersPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 pb-32">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Utilisateurs de l’app</h1>
-          <p className="text-content-muted text-sm mt-1">
-            Clients et équipes des boutiques qui utilisent l’app mobile ELM Boutique.
-          </p>
-        </div>
-        <Button variant="secondary" size="lg" icon={<RefreshCw className="w-4 h-4" />} onClick={() => setRefreshKey((k) => k + 1)}>
-          Actualiser
-        </Button>
-      </div>
+      <PageHeader title="Utilisateurs de l’app" description="Clients et équipes des boutiques qui utilisent l’app mobile ELM Boutique.">
+        <RefreshButton onClick={() => setRefreshKey((k) => k + 1)} />
+      </PageHeader>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {kpis.map((k) => (

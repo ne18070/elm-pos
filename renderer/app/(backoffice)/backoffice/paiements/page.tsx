@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, RefreshCw, Search, Smartphone } from 'lucide-react';
+import { AlertTriangle, Search, Smartphone } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
 import { loovOperatorLabel } from '@/lib/loov-operators';
 import { useNotificationStore } from '@/store/notifications';
@@ -11,6 +11,7 @@ import {
   getMobilePayment, getSubscriptionPaymentsAdmin,
   type AdminSubscriptionPayment, type SubscriptionPaymentStatus,
 } from '@services/supabase/subscriptions';
+import { PageHeader, RefreshButton } from '../components/PageHeader';
 
 // Paiements d'abonnement par mobile money (Loov) : chaque tentative avance par le
 // webhook /api/webhooks/loov ou par le polling de /billing. Cette page sert au support :
@@ -146,27 +147,20 @@ export default function PaiementsPage() {
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-content-primary">Paiements Mobile Money</h1>
-          <p className="text-sm text-content-secondary mt-1">
-            Abonnements payés par Orange Money, Wave, Free Money et Expresso (Loov). Mis à jour par le webhook Loov.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            aria-label="Période"
-            value={periodDays}
-            onChange={(e) => setPeriodDays(Number(e.target.value))}
-            className="input h-10 py-0"
-          >
-            {PERIODS.map((p) => <option key={p.days} value={p.days}>{p.label}</option>)}
-          </select>
-          <Button variant="secondary" onClick={() => load()} loading={loading} icon={<RefreshCw className="w-4 h-4" />}>
-            Actualiser
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Paiements Mobile Money"
+        description="Abonnements payés par Orange Money, Wave, Free Money et Expresso (Loov). Mis à jour par le webhook Loov."
+      >
+        <select
+          aria-label="Période"
+          value={periodDays}
+          onChange={(e) => setPeriodDays(Number(e.target.value))}
+          className="input h-11 py-0"
+        >
+          {PERIODS.map((p) => <option key={p.days} value={p.days}>{p.label}</option>)}
+        </select>
+        <RefreshButton loading={loading} onClick={() => load()} />
+      </PageHeader>
 
       {/* Chiffres sur les paiements réels uniquement (les essais en clés de test sont exclus) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

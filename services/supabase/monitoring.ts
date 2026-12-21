@@ -1,5 +1,6 @@
 import { supabase } from './client';
 import { getAllSubscriptions, type SubscriptionRow } from './subscriptions';
+import { monthlyRecurringRevenue, subscriptionStatus } from '../../domain/subscription.service';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase;
@@ -30,6 +31,12 @@ export async function updateBusinessConfig(
   if (error) throw new Error(error.message);
 }
 
+/** Une lecture en échec ne doit jamais s'afficher comme des zéros : l'onglet propose de réessayer. */
+function throwIfFailed(results: { error: unknown }[]): void {
+  const failed = results.find((r) => r.error);
+  if (failed) throw failed.error;
+}
+
 export async function getBusinessMonitoring(): Promise<BusinessMonitorRow[]> {
   const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -42,6 +49,8 @@ export async function getBusinessMonitoring(): Promise<BusinessMonitorRow[]> {
     db.from('orders').select('business_id'),
     db.from('businesses').select('id, features, type, types, public_slug'),
   ]);
+
+  throwIfFailed([ordersRaw, membersRaw, productsRaw, ordersTotalRaw, bizRaw]);
 
   // Aggregate orders per business
   const ordersByBiz = new Map<string, { count: number; last: string | null }>();
@@ -225,16 +234,19 @@ export async function getCEOStats(): Promise<CEOStats> {
   const since24h = new Date(Date.now() - 1  * 24 * 60 * 60 * 1000).toISOString();
   const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
-  const [subs, events7d, events24h, orders30d] = await Promise.all([
-    getAllSubscriptions(),
+  const [subsRes, events7d, events24h, orders30d] = await Promise.all([
+    db.from('subscriptions').select('status, expires_at, trial_ends_at, plans(price, currency, duration_days)'),
     db.from('analytics_events').select('event_name, created_at').gte('created_at', since7d),
     db.from('analytics_events').select('event_name').gte('created_at', since24h),
     db.from('orders').select('total').gte('created_at', since30d),
   ]);
 
-  const activeSubs = subs.filter((s: any) => s.status === 'active');
-  const trialSubs  = subs.filter((s: any) => s.status === 'trial');
-  const mrr        = activeSubs.reduce((acc: number, s: any) => acc + (Number(s.plan_price) || 0), 0);
+  throwIfFailed([subsRes, events7d, events24h, orders30d]);
+
+  const subs       = subsRes.data ?? [];
+  const activeSubs = subs.filter((s) => subscriptionStatus(s) === 'active');
+  const trialSubs  = subs.filter((s) => subscriptionStatus(s) === 'trial');
+  const mrr        = monthlyRecurringRevenue(subs);
   const revenue30d = (orders30d.data ?? []).reduce((acc: number, o: any) => acc + (Number(o.total) || 0), 0);
 
   const funnel = { signup_started: 0, signup_completed: 0, provisioning_success: 0, first_sale: 0 };
@@ -295,94 +307,80 @@ export interface CTOStats {
   total_errors_24h:  number;
   errors_by_category: Record<string, number>;
   top_errors:        { message: string; count: number }[];
-  alert_log:         AlertLogEntry[];
+  /** null = historique illisible, à ne pas confondre avec « aucune alerte » */
+  alert_log:         AlertLogEntry[] | null;
   db_health:         DbHealth | null;
   slow_queries:      SlowQuery[];
 }
-
-const EMPTY_CTO_STATS: CTOStats = {
-  latency:            { p50: 0, p95: 0 },
-  error_rate_1h:      0,
-  total_events_24h:   0,
-  total_errors_24h:   0,
-  errors_by_category: {},
-  top_errors:         [],
-  alert_log:          [],
-  db_health:          null,
-  slow_queries:       [],
-};
 
 export async function getCTOStats(): Promise<CTOStats> {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const since1h  = new Date(Date.now() - 60 * 60 * 1000).toISOString();
 
-  try {
-    const [vitals24hRes, alertLogRes, dbHealthRes] = await Promise.allSettled([
-      db.from('monitoring_vitals')
-        .select('category, level, latency_ms, message, created_at')
-        .gte('created_at', since24h)
-        .limit(2000),
-      db.from('monitoring_alert_log')
-        .select('rule_code, value, fired_at')
-        .order('fired_at', { ascending: false })
-        .limit(10),
-      db.rpc('get_db_health'),
-      // get_slow_queries omitted — requires pg_stat_statements extension (not available)
-    ]);
+  const [vitals24hRes, alertLogRes, dbHealthRes] = await Promise.all([
+    db.from('monitoring_vitals')
+      .select('category, level, latency_ms, message, created_at')
+      .gte('created_at', since24h)
+      .limit(2000),
+    db.from('monitoring_alert_log')
+      .select('rule_code, value, fired_at')
+      .order('fired_at', { ascending: false })
+      .limit(10),
+    db.rpc('get_db_health'),
+    // get_slow_queries omitted — requires pg_stat_statements extension (not available)
+  ]);
 
-    const vitals: any[] = vitals24hRes.status === 'fulfilled' ? (vitals24hRes.value.data ?? []) : [];
+  // Alertes et santé de la base sont secondaires : elles s'affichent « indisponibles » si elles échouent
+  throwIfFailed([vitals24hRes]);
+  const vitals: any[] = vitals24hRes.data ?? [];
 
-    // Latency percentiles (API calls only)
-    const apiLatencies = vitals
-      .filter((v: any) => v.category === 'api' && v.latency_ms != null)
-      .map((v: any) => v.latency_ms as number)
-      .sort((a: number, b: number) => a - b);
+  // Latency percentiles (API calls only)
+  const apiLatencies = vitals
+    .filter((v: any) => v.category === 'api' && v.latency_ms != null)
+    .map((v: any) => v.latency_ms as number)
+    .sort((a: number, b: number) => a - b);
 
-    const p50 = apiLatencies.length ? apiLatencies[Math.floor(apiLatencies.length * 0.50)] ?? 0 : 0;
-    const p95 = apiLatencies.length ? apiLatencies[Math.floor(apiLatencies.length * 0.95)] ?? 0 : 0;
+  const p50 = apiLatencies.length ? apiLatencies[Math.floor(apiLatencies.length * 0.50)] ?? 0 : 0;
+  const p95 = apiLatencies.length ? apiLatencies[Math.floor(apiLatencies.length * 0.95)] ?? 0 : 0;
 
-    // Error breakdown
-    const errorsByCategory: Record<string, number> = {};
-    const messageCounts: Record<string, number>    = {};
+  // Error breakdown
+  const errorsByCategory: Record<string, number> = {};
+  const messageCounts: Record<string, number>    = {};
 
-    for (const v of vitals) {
-      if (v.level === 'error') {
-        errorsByCategory[v.category] = (errorsByCategory[v.category] ?? 0) + 1;
-        const key = (v.message ?? 'Unknown').slice(0, 100);
-        messageCounts[key] = (messageCounts[key] ?? 0) + 1;
-      }
+  for (const v of vitals) {
+    if (v.level === 'error') {
+      errorsByCategory[v.category] = (errorsByCategory[v.category] ?? 0) + 1;
+      const key = (v.message ?? 'Unknown').slice(0, 100);
+      messageCounts[key] = (messageCounts[key] ?? 0) + 1;
     }
-
-    const topErrors = Object.entries(messageCounts)
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 5)
-      .map(([message, count]) => ({ message, count }));
-
-    // Error rate last 1h
-    const recent      = vitals.filter((v: any) => v.created_at >= since1h);
-    const errorRate1h = recent.length > 0
-      ? Math.round((recent.filter((v: any) => v.level === 'error').length / recent.length) * 100)
-      : 0;
-
-    // db_health: RPC may return a single object or an array with one row
-    const rawDbHealth = dbHealthRes.status === 'fulfilled' ? (dbHealthRes.value.data ?? null) : null;
-    const dbHealth: DbHealth | null = Array.isArray(rawDbHealth) ? ((rawDbHealth[0] ?? null) as unknown as DbHealth | null) : rawDbHealth as unknown as DbHealth | null;
-
-    return {
-      latency:            { p50, p95 },
-      error_rate_1h:      errorRate1h,
-      total_events_24h:   vitals.length,
-      total_errors_24h:   vitals.filter((v: any) => v.level === 'error').length,
-      errors_by_category: errorsByCategory,
-      top_errors:         topErrors,
-      alert_log:          alertLogRes.status === 'fulfilled' ? ((alertLogRes.value.data ?? []) as unknown as import('./monitoring').AlertLogEntry[]) : [],
-      db_health:          dbHealth,
-      slow_queries:       [],
-    };
-  } catch (err) {
-    console.error('[getCTOStats]', err);
-    return EMPTY_CTO_STATS;
   }
+
+  const topErrors = Object.entries(messageCounts)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, 5)
+    .map(([message, count]) => ({ message, count }));
+
+  // Error rate last 1h
+  const recent      = vitals.filter((v: any) => v.created_at >= since1h);
+  const errorRate1h = recent.length > 0
+    ? Math.round((recent.filter((v: any) => v.level === 'error').length / recent.length) * 100)
+    : 0;
+
+  // db_health: RPC may return a single object or an array with one row
+  const rawDbHealth = dbHealthRes.error ? null : (dbHealthRes.data ?? null);
+  const dbHealth: DbHealth | null = Array.isArray(rawDbHealth) ? ((rawDbHealth[0] ?? null) as unknown as DbHealth | null) : rawDbHealth as unknown as DbHealth | null;
+
+  return {
+    latency:            { p50, p95 },
+    error_rate_1h:      errorRate1h,
+    total_events_24h:   vitals.length,
+    total_errors_24h:   vitals.filter((v: any) => v.level === 'error').length,
+    errors_by_category: errorsByCategory,
+    top_errors:         topErrors,
+    alert_log:          alertLogRes.error ? null : ((alertLogRes.data ?? []) as unknown as AlertLogEntry[]),
+    db_health:          dbHealth,
+    slow_queries:       [],
+  };
 }
 
 // --- Sécurité ------------------------------------------------------------
@@ -408,7 +406,7 @@ export interface SecurityStats {
 export async function getSecurityStats(): Promise<SecurityStats> {
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  const [authRes, apiRes] = await Promise.allSettled([
+  const [authRes, apiRes] = await Promise.all([
     // Tous les événements auth (login, logout, login_failed)
     db.from('monitoring_vitals')
       .select('id, message, level, context, created_at, businesses(name)')
@@ -426,8 +424,9 @@ export async function getSecurityStats(): Promise<SecurityStats> {
       .limit(500),
   ]);
 
-  const allAuthEvents: any[] = authRes.status === 'fulfilled' ? (authRes.value.data ?? []) : [];
-  const apiErrors:     any[] = apiRes.status  === 'fulfilled' ? (apiRes.value.data  ?? []) : [];
+  throwIfFailed([authRes, apiRes]);
+  const allAuthEvents: any[] = authRes.data ?? [];
+  const apiErrors:     any[] = apiRes.data ?? [];
 
   // Separate client events (non-superadmin) for KPI counts
   const clientAuthEvents = allAuthEvents.filter((e: any) => !e.context?.is_superadmin);

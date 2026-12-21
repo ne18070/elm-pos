@@ -12,6 +12,8 @@ import {
 import { BusinessPicker } from '../components/BusinessPicker';
 import { CaseDrawer, type CaseRef } from './CaseDrawer';
 import { ACTOR_LABEL, CASE_TYPE_LABEL, caseStatus, describeEvent } from './case-labels';
+import { LoadError } from '../components/LoadError';
+import { PageHeader } from '../components/PageHeader';
 
 type Tab = 'search' | 'activity' | 'errors';
 const TABS: readonly Tab[] = ['search', 'activity', 'errors'];
@@ -53,12 +55,10 @@ export default function SupportTrackingPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 pb-32">
-      <div>
-        <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Suivi & litiges</h1>
-        <p className="text-content-muted text-sm mt-1">
-          Retrouvez une commande, un ordre de travail ou un rendez-vous, et qui a fait quoi dessus.
-        </p>
-      </div>
+      <PageHeader
+        title="Suivi & litiges"
+        description="Retrouvez une commande, un ordre de travail ou un rendez-vous, et qui a fait quoi dessus."
+      />
 
       <Tabs
         tabs={[
@@ -85,16 +85,6 @@ export default function SupportTrackingPage() {
 
       <CaseDrawer target={opened} onClose={() => setOpened(null)} />
     </div>
-  );
-}
-
-function LoadError({ onRetry }: { onRetry: () => void }) {
-  return (
-    <EmptyState
-      icon={AlertTriangle} title="Chargement impossible"
-      description="Vérifiez la connexion, puis réessayez."
-      action={<Button onClick={onRetry}>Réessayer</Button>}
-    />
   );
 }
 

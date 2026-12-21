@@ -1,46 +1,24 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   TrendingUp, Users, DollarSign, Target,
-  ShoppingCart, RefreshCw, ArrowUpRight, Zap,
+  ShoppingCart, RefreshCw, Zap,
 } from 'lucide-react';
 import { getCEOStats, type CEOStats } from '@services/supabase/monitoring';
 import { cn, formatCurrency } from '@/lib/utils';
 import { format, subDays } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { LoadingSkeleton } from '@/components/ui';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
+import { LoadError } from './LoadError';
 
 export function CEOTab() {
   const [stats, setStats]     = useState<CEOStats | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { loading, failed, refreshing, reload } = useAdminLoad(async () => setStats(await getCEOStats()));
 
-  async function loadData() {
-    setRefreshing(true);
-    try {
-      setStats(await getCEOStats());
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
-
-  useEffect(() => { loadData(); }, []);
-
-  if (loading) return (
-    <div className="h-64 flex flex-col items-center justify-center gap-4">
-      <RefreshCw className="w-8 h-8 animate-spin text-content-brand" />
-      <p className="text-content-secondary text-sm font-medium">Chargement des métriques business...</p>
-    </div>
-  );
-
-  if (!stats) return (
-    <div className="h-64 flex items-center justify-center">
-      <p className="text-content-muted text-sm">Données indisponibles</p>
-    </div>
-  );
+  if (failed) return <LoadError onRetry={reload} retrying={refreshing} />;
+  if (loading || !stats) return <LoadingSkeleton rows={6} />;
 
   const conversionOk = stats.conversion_rate >= 50;
   const last7days    = Array.from({ length: 7 }, (_, i) => {
@@ -62,11 +40,11 @@ export function CEOTab() {
             <div className="p-3 rounded-2xl bg-badge-success text-status-success">
               <DollarSign size={22} />
             </div>
-            <button onClick={loadData} className="text-content-muted hover:text-content-primary">
+            <button onClick={reload} aria-label="Actualiser" className="text-content-muted hover:text-content-primary">
               <RefreshCw size={14} className={cn(refreshing && 'animate-spin')} />
             </button>
           </div>
-          <p className="text-[10px] font-black text-content-muted uppercase tracking-widest">MRR</p>
+          <p className="text-[10px] font-black text-content-muted uppercase tracking-widest">Revenu mensuel (MRR)</p>
           <p className="text-2xl font-black text-content-primary mt-1">{formatCurrency(stats.mrr, 'XOF')}</p>
           <p className="text-[10px] text-status-success font-bold uppercase tracking-tight mt-1">
             {stats.active_businesses} abonnés actifs

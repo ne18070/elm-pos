@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { TrendingUp, Layers, Activity, Users, Sun, Moon, SunMoon } from 'lucide-react';
 import { cn, formatCurrency } from '@/lib/utils';
-import { getAllSubscriptions, getInvoiceTotalsSince, type SubscriptionRow } from '@services/supabase/subscriptions';
+import { getAllSubscriptions, getInvoiceTotalsSince } from '@services/supabase/subscriptions';
 import { getAllOrganizationsAdmin } from '@services/supabase/business';
 import { getTechnicalVitals } from '@services/supabase/monitoring';
 import { MonitoringTab } from './components/MonitoringTab';
@@ -14,17 +14,11 @@ import { CTOTab } from './components/CTOTab';
 import { SecurityTab } from './components/SecurityTab';
 import { useThemeStore } from '@/store/theme';
 import { useUrlTab } from '@/hooks/useUrlTab';
+import { subscriptionStatus } from '@domain/subscription.service';
+import { PageHeader } from './components/PageHeader';
 
 type Tab = 'monitoring' | 'vitals' | 'whatsapp' | 'ceo' | 'cto' | 'security';
 const TABS: readonly Tab[] = ['monitoring', 'vitals', 'whatsapp', 'ceo', 'cto', 'security'];
-
-// Un abonnement « active » dont l'échéance est passée est expiré (même règle que /backoffice/abonnements)
-function effectiveStatus(s: SubscriptionRow): string {
-  const now = Date.now();
-  if (s.status === 'active' && s.expires_at && new Date(s.expires_at).getTime() < now) return 'expired';
-  if (s.status === 'trial' && s.trial_ends_at && new Date(s.trial_ends_at).getTime() < now) return 'expired';
-  return s.status;
-}
 
 export default function BackofficeDashboard() {
   const [activeTab, setActiveTab] = useUrlTab<Tab>('monitoring', TABS);
@@ -51,8 +45,8 @@ export default function BackofficeDashboard() {
           payments:   invoices.length,
           orgs:       orgs.length,
           businesses: orgs.reduce((acc, o) => acc + o.businesses.length, 0),
-          activeSubs: subs.filter((s) => effectiveStatus(s) === 'active').length,
-          trialSubs:  subs.filter((s) => effectiveStatus(s) === 'trial').length,
+          activeSubs: subs.filter((s) => subscriptionStatus(s) === 'active').length,
+          trialSubs:  subs.filter((s) => subscriptionStatus(s) === 'trial').length,
           errorCount: vitals.reduce((acc, v) => acc + v.error_count, 0),
         });
       } catch (e) {
@@ -91,24 +85,18 @@ export default function BackofficeDashboard() {
   ];
 
   return (
-    <div className="p-8 space-y-8 pb-20 no-scrollbar">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Vue d'ensemble</h1>
-          <p className="text-content-muted text-sm mt-1">État de santé global de la plateforme ELM.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <button 
-            onClick={cycleTheme}
-            className="p-2.5 rounded-xl bg-surface-card border border-surface-border text-content-secondary hover:text-content-primary transition-all group shadow-sm"
-            title="Changer de thème"
-          >
-            {theme === 'light' ? <Sun size={18} className="group-hover:rotate-45 transition-transform" /> : 
-             theme === 'dark'  ? <Moon size={18} className="group-hover:-rotate-12 transition-transform" /> : 
-             <SunMoon size={18} />}
-          </button>
-        </div>
-      </div>
+    <div className="p-4 md:p-8 space-y-8 pb-20 no-scrollbar">
+      <PageHeader title="Vue d'ensemble" description="État de santé global de la plateforme ELM.">
+        <button 
+          onClick={cycleTheme}
+          className="p-2.5 rounded-xl bg-surface-card border border-surface-border text-content-secondary hover:text-content-primary transition-all group shadow-sm"
+          title="Changer de thème"
+        >
+          {theme === 'light' ? <Sun size={18} className="group-hover:rotate-45 transition-transform" /> : 
+           theme === 'dark'  ? <Moon size={18} className="group-hover:-rotate-12 transition-transform" /> : 
+           <SunMoon size={18} />}
+        </button>
+      </PageHeader>
 
       {statsError && (
         <p className="text-sm text-status-error bg-badge-error border border-status-error/30 rounded-xl px-4 py-3">

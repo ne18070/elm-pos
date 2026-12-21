@@ -1,20 +1,20 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { 
-  Loader2, Save, Upload, Smartphone, 
-  Mail, Grid3X3, CreditCard, ShieldCheck, FileText
+import {
+  Loader2, Save, Upload, Smartphone,
+  Mail, Grid3X3, CreditCard, FileText
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
 import { 
   getPaymentSettings, upsertPaymentSettings, uploadQrCode,
-  type PaymentSettings 
 } from '@services/supabase/subscriptions';
 import { ModulesTab } from '../components/ModulesTab';
 import { EmailTemplatesTab } from '../components/EmailTemplatesTab';
 import { useUrlTab } from '@/hooks/useUrlTab';
+import { PageHeader } from '../components/PageHeader';
 
 type SettingsTab = 'paiement' | 'modules' | 'emails';
 const SETTINGS_TABS: readonly SettingsTab[] = ['paiement', 'modules', 'emails'];
@@ -76,21 +76,21 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="p-8 space-y-8">
-      <div>
-        <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Paramètres Système</h1>
-        <p className="text-content-muted text-sm mt-1">Configurez les aspects techniques et transactionnels de la plateforme.</p>
-      </div>
+    <div className="p-4 md:p-8 space-y-8">
+      <PageHeader
+        title="Paramètres Système"
+        description="Configurez les aspects techniques et transactionnels de la plateforme."
+      />
 
-      <div className="flex gap-1 bg-surface-card border border-surface-border p-1 rounded-2xl w-fit">
+      <div className="flex gap-1 bg-surface-card border border-surface-border p-1 rounded-2xl w-fit max-w-full overflow-x-auto">
         {TABS.map(tab => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as SettingsTab)}
             className={cn(
-              "flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all",
+              "flex items-center gap-2 px-4 md:px-6 py-2.5 whitespace-nowrap rounded-xl text-xs font-black uppercase tracking-widest transition-all",
               activeTab === tab.id 
-                ? "bg-brand-600 text-content-primary shadow-lg" 
+                ? "bg-brand-600 text-white shadow-lg" 
                 : "text-content-muted hover:text-content-primary hover:bg-surface-input"
             )}
           >

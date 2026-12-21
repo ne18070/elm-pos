@@ -2,9 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import {
-  Loader2, CheckCircle, Clock, XCircle, RefreshCw,
-  Search, Eye, X, Copy, Check as CheckIcon,
-  ChevronLeft, ChevronRight, Check, Send, Trash2
+  Loader2, XCircle,
+  Eye, X, Send, Trash2,
 } from 'lucide-react';
 import { useNotificationStore } from '@/store/notifications';
 import { toUserError } from '@/lib/user-error';
@@ -17,8 +16,14 @@ import {
   type Plan 
 } from '@services/supabase/subscriptions';
 import { type SubscriptionRequest, type PublicSubscriptionRequest } from '@pos-types';
-import { supabase } from '@/lib/supabase';
+import { adminRequest } from '@services/supabase/admin-api';
 import { SideDrawer } from '@/components/ui/SideDrawer';
+import { LoadingSkeleton } from '@/components/ui';
+import { PageHeader, RefreshButton, SearchField } from '../components/PageHeader';
+import { Pagination } from '../components/Pagination';
+import { DrawerActions } from '../components/DrawerActions';
+import { FIELD_LABEL, periodDays, PlanPeriodFields, type PlanPeriod } from '../components/PlanPeriodFields';
+import { CopyButton } from '../components/CopyButton';
 
 const PAGE_SIZE = 25;
 
@@ -28,40 +33,11 @@ const REQ_STATUS: Record<string, { label: string; color: string }> = {
   rejected: { label: 'Rejetée',    color: 'text-status-error bg-badge-error border-status-error'       },
 };
 
-function CopyButton({ text, className = "" }: { text: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = () => {
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-  return (
-    <button onClick={handleCopy} className={cn("p-1 hover:bg-surface-input rounded transition-colors", className)} title="Copier">
-      {copied ? <CheckIcon className="w-3 h-3 text-status-success" /> : <Copy className="w-3 h-3" />}
-    </button>
-  );
-}
+type RequestRow =
+  | (SubscriptionRequest & { isPublic: false })
+  | (PublicSubscriptionRequest & { isPublic: true });
 
-function Pagination({ total, page, onChange }: { total: number; page: number; onChange: (p: number) => void }) {
-  const pages = Math.ceil(total / PAGE_SIZE);
-  if (pages <= 1) return null;
-  return (
-    <div className="flex items-center justify-between px-6 py-4 border-t border-surface-border text-sm text-content-muted font-bold uppercase tracking-widest">
-      <span>{total} demandes</span>
-      <div className="flex items-center gap-2">
-        <button onClick={() => onChange(page - 1)} disabled={page === 1}
-          className="p-2 rounded-xl bg-surface-card border border-surface-border disabled:opacity-20 transition-all hover:text-content-primary">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <span className="text-content-primary px-4">Page {page} / {pages}</span>
-        <button onClick={() => onChange(page + 1)} disabled={page === pages}
-          className="p-2 rounded-xl bg-surface-card border border-surface-border disabled:opacity-20 transition-all hover:text-content-primary">
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  );
-}
+type ApproveForm = PlanPeriod & { req: RequestRow; note: string };
 
 export default function RequestsPage() {
   const { success, warning, error: notifError } = useNotificationStore();
@@ -74,14 +50,8 @@ export default function RequestsPage() {
   const [processing, setProcessing] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [rejectId, setRejectId]   = useState<{ id: string; isPublic: boolean } | null>(null);
-  const [approveForm, setApproveForm] = useState<{
-    requestId: string; businessId: string; planId: string;
-    days: string; mode: 'jours' | 'mois'; note: string;
-  } | null>(null);
-  const [approvePublicForm, setApprovePublicForm] = useState<{
-    req: any; planId: string;
-    days: string; mode: 'jours' | 'mois'; note: string;
-  } | null>(null);
+  const [approveForm, setApproveForm] = useState<ApproveForm | null>(null);
+  const patchApprove = (patch: Partial<ApproveForm>) => setApproveForm((f) => (f ? { ...f, ...patch } : f));
   const [page, setPage]       = useState(1);
   const [resending, setResending] = useState<string | null>(null);
   const [deleteId, setDeleteId]   = useState<{ id: string; isPublic: boolean } | null>(null);
@@ -107,15 +77,30 @@ export default function RequestsPage() {
 
   const onApprove = async () => {
     if (!approveForm) return;
-    setProcessing(approveForm.requestId);
-    const totalDays = approveForm.mode === 'mois'
-      ? (parseInt(approveForm.days) || 1) * 30
-      : parseInt(approveForm.days) || 30;
+    const { req, planId, note } = approveForm;
+    setProcessing(req.id);
     try {
-      await approveSubscriptionRequest(
-        approveForm.requestId, approveForm.businessId,
-        approveForm.planId, totalDays, approveForm.note || undefined,
-      );
+      if (req.isPublic) {
+        // Prospect : le compte est créé, le client reçoit un lien pour choisir son mot de passe
+        const { emailError } = await adminRequest<{ emailError?: string }>('/api/admin/approve-business', {
+          body: {
+            requestId:    req.id,
+            email:        req.email,
+            fullName:     req.full_name,
+            businessName: req.business_name,
+            denomination: req.denomination,
+            planId,
+            days:         periodDays(approveForm),
+            note:         note || undefined,
+            planLabel:    req.plan_label ?? 'Pro',
+          },
+        });
+        if (emailError) {
+          warning(`Compte créé, mais l'email d'activation n'a pas pu être envoyé (${emailError}). Utilisez « Renvoyer l'email d'accès ».`);
+        }
+      } else {
+        await approveSubscriptionRequest(req.id, req.business_id, planId, periodDays(approveForm), note || undefined);
+      }
       setApproveForm(null);
       await load();
     } catch (e) {
@@ -129,57 +114,13 @@ export default function RequestsPage() {
     finally { setProcessing(null); }
   };
 
-  const onApprovePublic = async () => {
-    if (!approvePublicForm) return;
-    setProcessing(approvePublicForm.req.id);
-    const totalDays = approvePublicForm.mode === 'mois'
-      ? (parseInt(approvePublicForm.days) || 1) * 30
-      : parseInt(approvePublicForm.days) || 30;
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch('/api/admin/approve-business', {
-        method:  'POST',
-        headers: {
-          'Content-Type':  'application/json',
-          'Authorization': `Bearer ${session?.access_token ?? ''}`,
-        },
-        body: JSON.stringify({
-          requestId:    approvePublicForm.req.id,
-          email:        approvePublicForm.req.email,
-          fullName:     (approvePublicForm.req as any).full_name,
-          businessName: approvePublicForm.req.business_name,
-          denomination: (approvePublicForm.req as any).denomination,
-          planId:       approvePublicForm.planId,
-          days:         totalDays,
-          note:         approvePublicForm.note || undefined,
-          planLabel:    approvePublicForm.req.plan_label ?? 'Pro',
-          // Note: Le mot de passe n'est plus envoyé, l'API doit déclencher une invitation
-        }),
-      });
-      const result = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      if (!res.ok) throw new Error(result.error ?? 'Erreur serveur');
-      if (result.emailError) {
-        warning(`Compte créé, mais l'email d'activation n'a pas pu être envoyé (${result.emailError}). Utilisez « Renvoyer l'email d'accès ».`);
-      }
-      setApprovePublicForm(null);
-      await load();
-    } catch (e) { notifError(toUserError(e)); }
-    finally { setProcessing(null); }
-  };
-
   const onResendEmail = async (req: PublicSubscriptionRequest) => {
     setResending(req.id);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const res = await fetch('/api/admin/resend-approvals', {
-        method:  'POST',
-        headers: {
-          'Content-Type':  'application/json',
-          'Authorization': `Bearer ${session?.access_token ?? ''}`,
-        },
-        body: JSON.stringify({ email: req.email, business_name: req.business_name, plan_label: req.plan_label }),
+      await adminRequest('/api/admin/resend-approvals', {
+        body: { email: req.email, business_name: req.business_name, plan_label: req.plan_label },
+        fallback: 'Erreur lors du renvoi',
       });
-      if (!res.ok) throw new Error('Erreur lors du renvoi');
       success(`Email renvoyé à ${req.email}`);
     } catch (e) { notifError(toUserError(e)); }
     finally { setResending(null); }
@@ -226,16 +167,15 @@ export default function RequestsPage() {
   };
 
   const allRequests = useMemo(() => {
-    const merged = [
+    const merged: RequestRow[] = [
       ...rows.map((r) => ({ ...r, isPublic: false as const })),
-      ...publicRows.map((r) => ({ ...r, isPublic: true as const, business_id: '' })),
+      ...publicRows.map((r) => ({ ...r, isPublic: true as const })),
     ];
     const q = search.toLowerCase();
     return merged.filter(r => 
       !search || 
       r.business_name.toLowerCase().includes(q) || 
-      ('email' in r && (r as PublicSubscriptionRequest).email.toLowerCase().includes(q)) ||
-      ('full_name' in r && ((r as PublicSubscriptionRequest).full_name || '').toLowerCase().includes(q))
+      (r.isPublic && (r.email.toLowerCase().includes(q) || (r.full_name ?? '').toLowerCase().includes(q)))
     ).sort((a, b) => {
       if (a.status === 'pending' && b.status !== 'pending') return -1;
       if (a.status !== 'pending' && b.status === 'pending') return 1;
@@ -243,34 +183,17 @@ export default function RequestsPage() {
     });
   }, [rows, publicRows, search]);
 
+  const prospect = approveForm?.req.isPublic ? approveForm.req : null;
   const pendingCount = allRequests.filter((r) => r.status === 'pending').length;
   const pageRows = allRequests.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   return (
     <>
-      <div className="p-8 space-y-8 pb-32">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Demandes Clients</h1>
-          <p className="text-content-secondary text-sm mt-1">Gérez les inscriptions et les validations de paiement.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-content-muted" />
-            <input 
-              type="text" 
-              placeholder="Rechercher une demande..."
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              className="bg-surface-card border border-surface-border rounded-xl pl-10 pr-4 h-11 text-sm focus:ring-1 focus:ring-brand-500 w-64 transition-all"
-            />
-          </div>
-          <button onClick={load} className="btn-secondary h-11 px-4 flex items-center gap-2">
-            <RefreshCw className={loading ? 'animate-spin' : ''} size={16} />
-            <span>Actualiser</span>
-          </button>
-        </div>
-      </div>
+      <div className="p-4 md:p-8 space-y-8 pb-32">
+      <PageHeader title="Demandes Clients" description="Gérez les inscriptions et les validations de paiement.">
+        <SearchField value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder="Rechercher une demande…" />
+        <RefreshButton loading={loading} onClick={load} />
+      </PageHeader>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="card p-6 border-l-4 border-l-status-warning bg-badge-warning/50">
@@ -284,7 +207,7 @@ export default function RequestsPage() {
       </div>
 
       {loading ? (
-        <div className="flex justify-center py-20"><Loader2 className="w-10 h-10 animate-spin text-brand-500" /></div>
+        <LoadingSkeleton rows={8} />
       ) : (
         <div className="card overflow-hidden shadow-2xl bg-surface-card border border-surface-border">
           <div className="overflow-x-auto">
@@ -313,18 +236,18 @@ export default function RequestsPage() {
                     >
                       <td className="px-6 py-4">
                         <p className="font-black text-content-primary leading-tight">{req.business_name}</p>
-                        {'denomination' in req && (req as PublicSubscriptionRequest).denomination && (
-                          <p className="text-[9px] text-content-muted font-bold uppercase mt-1 tracking-tighter italic">{ (req as PublicSubscriptionRequest).denomination }</p>
+                        {req.isPublic && req.denomination && (
+                          <p className="text-[9px] text-content-muted font-bold uppercase mt-1 tracking-tighter italic">{req.denomination}</p>
                         )}
                         {req.note && <p className="text-[10px] text-content-brand italic mt-1">&ldquo;{req.note}&rdquo;</p>}
                       </td>
                       <td className="px-6 py-4">
-                        {'email' in req ? (
+                        {req.isPublic ? (
                           <div className="space-y-0.5 group">
-                            <p className="font-bold text-content-primary">{(req as PublicSubscriptionRequest).full_name || '-'}</p>
+                            <p className="font-bold text-content-primary">{req.full_name || '-'}</p>
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs text-content-secondary font-medium">{(req as PublicSubscriptionRequest).email}</span>
-                              <CopyButton text={(req as PublicSubscriptionRequest).email} className="opacity-0 group-hover:opacity-100 scale-75" />
+                              <span className="text-xs text-content-secondary font-medium">{req.email}</span>
+                              <CopyButton text={req.email} className="can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" />
                             </div>
                           </div>
                         ) : '-'}
@@ -357,7 +280,7 @@ export default function RequestsPage() {
                           )}
                           {req.status === 'approved' && req.isPublic && (
                             <button
-                              onClick={() => onResendEmail(req as PublicSubscriptionRequest)}
+                              onClick={() => onResendEmail(req)}
                               disabled={resending === req.id}
                               className="p-2 rounded-xl bg-surface-card text-content-secondary hover:text-brand-500 transition-all border border-surface-border shadow-sm disabled:opacity-40"
                               title="Renvoyer l'email d'accès"
@@ -368,7 +291,7 @@ export default function RequestsPage() {
                           {req.status === 'pending' ? (
                             <div className="flex items-center gap-1">
                               <button
-                                onClick={() => req.isPublic ? setApprovePublicForm({ req, planId: req.plan_id ?? plans[0]?.id ?? '', days: '1', mode: 'mois', note: '' }) : setApproveForm({ requestId: req.id, businessId: req.business_id, planId: req.plan_id ?? plans[0]?.id ?? '', days: '1', mode: 'mois', note: '' })}
+                                onClick={() => setApproveForm({ req, planId: req.plan_id ?? plans[0]?.id ?? '', days: '1', mode: 'mois', note: '' })}
                                 className="bg-badge-success text-status-success hover:bg-status-success hover:text-white px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all shadow-sm active:scale-95"
                               >
                                 Approuver
@@ -397,108 +320,42 @@ export default function RequestsPage() {
               </tbody>
             </table>
           </div>
-          <Pagination total={allRequests.length} page={page} onChange={setPage} />
+          <Pagination total={allRequests.length} page={page} pageSize={PAGE_SIZE} label="demandes" onChange={setPage} />
         </div>
       )}
 
       {/* SideDrawers */}
       
-      {/* Approbation Compte Existant */}
+      {/* Approbation : compte existant, ou prospect dont le compte est créé */}
       <SideDrawer
         isOpen={!!approveForm}
         onClose={() => setApproveForm(null)}
-        title="Approuver la demande"
-        subtitle="Activation d'un compte client existant"
+        title={prospect ? 'Créer Nouveau Compte' : 'Approuver la demande'}
+        subtitle={prospect ? "Validation d'un nouveau prospect" : "Activation d'un compte client existant"}
         footer={
-          <div className="flex gap-4">
-            <button onClick={() => setApproveForm(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={onApprove} disabled={!!processing} className="btn-primary flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-xl shadow-brand-500/20">
-              {processing && <Loader2 size={16} className="animate-spin" />} Activer l'accès
-            </button>
-          </div>
+          <DrawerActions
+            confirmLabel={prospect ? 'Créer & Envoyer Accès' : "Activer l'accès"}
+            loading={!!processing}
+            onCancel={() => setApproveForm(null)}
+            onConfirm={onApprove}
+          />
         }
       >
         <div className="space-y-6">
-          <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Choix du Plan</label>
-            <select value={approveForm?.planId} onChange={(e) => setApproveForm((f: any) => ({ ...f, planId: e.target.value }))} className="input h-12">
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>{p.label} ({p.price.toLocaleString()} {displayCurrency(p.currency)})</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Durée</label>
-              <input type="number" value={approveForm?.days} onChange={(e) => setApproveForm((f: any) => ({ ...f, days: e.target.value }))} className="input h-12" min={1} />
+          {prospect && (
+            <div className="p-5 rounded-2xl bg-brand-500/5 border border-brand-500/10">
+              <p className="text-[10px] font-black text-content-muted uppercase tracking-widest mb-1">Prospect</p>
+              <p className="text-sm font-bold text-content-primary">{prospect.email}</p>
+              <p className="text-xs text-content-muted mt-2 italic">
+                Un compte sera créé pour cet email. Le client recevra un lien pour choisir son mot de passe.
+              </p>
             </div>
-            <div>
-               <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Unité</label>
-               <div className="flex bg-surface-input rounded-xl p-1 h-12">
-                  {(['jours', 'mois'] as const).map(m => (
-                    <button key={m} onClick={() => setApproveForm((f: any) => ({ ...f, mode: m }))} className={cn("flex-1 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all", approveForm?.mode === m ? "bg-brand-600 text-white shadow-lg" : "text-content-muted hover:text-content-secondary")}>{m}</button>
-                  ))}
-               </div>
-            </div>
-          </div>
-          <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Note interne (Optionnel)</label>
-            <textarea value={approveForm?.note} onChange={(e) => setApproveForm((f: any) => ({ ...f, note: e.target.value }))} className="input min-h-[100px] py-4" placeholder="Ex: Paiement Wave reçu le 21/04..." />
-          </div>
-        </div>
-      </SideDrawer>
-
-      {/* Approbation Prospect (Nouveau Compte) */}
-      <SideDrawer
-        isOpen={!!approvePublicForm}
-        onClose={() => setApprovePublicForm(null)}
-        title="Créer Nouveau Compte"
-        subtitle="Validation d'un nouveau prospect"
-        footer={
-          <div className="flex gap-4">
-            <button onClick={() => setApprovePublicForm(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={onApprovePublic} disabled={!!processing} className="btn-primary flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2 shadow-xl shadow-brand-500/20">
-              {processing && <Loader2 size={16} className="animate-spin" />} Créer & Envoyer Accès
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-6">
-          <div className="p-5 rounded-2xl bg-brand-500/5 border border-brand-500/10">
-            <p className="text-[10px] font-black text-content-muted uppercase tracking-widest mb-1">Prospect</p>
-            <p className="text-sm font-bold text-content-primary">{approvePublicForm?.req.email}</p>
-            <p className="text-xs text-content-muted mt-2 italic">
-               Un compte sera créé pour cet email. Le client recevra un lien pour choisir son mot de passe.
-            </p>
-          </div>
-
-          <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Plan</label>
-            <select value={approvePublicForm?.planId} onChange={(e) => setApprovePublicForm((f: any) => ({ ...f, planId: e.target.value }))} className="input h-12">
-              {plans.map((p) => (
-                <option key={p.id} value={p.id}>{p.label} ({p.price.toLocaleString()} {displayCurrency(p.currency)})</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Durée</label>
-              <input type="number" value={approvePublicForm?.days} onChange={(e) => setApprovePublicForm((f: any) => ({ ...f, days: e.target.value }))} className="input h-12" min={1} />
-            </div>
-            <div>
-               <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Unité</label>
-               <div className="flex bg-surface-input rounded-xl p-1 h-12">
-                  {(['jours', 'mois'] as const).map(m => (
-                    <button key={m} onClick={() => setApprovePublicForm((f: any) => ({ ...f, mode: m }))} className={cn("flex-1 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all", approvePublicForm?.mode === m ? "bg-brand-600 text-white shadow-lg" : "text-content-muted hover:text-content-secondary")}>{m}</button>
-                  ))}
-               </div>
-            </div>
-          </div>
-          <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Note interne (Optionnel)</label>
-            <textarea value={approvePublicForm?.note} onChange={(e) => setApprovePublicForm((f: any) => ({ ...f, note: e.target.value }))} className="input min-h-[100px] py-4" placeholder="Ex: Paiement Wave reçu le 21/04..." />
-          </div>
+          )}
+          <PlanPeriodFields value={approveForm} plans={plans} onChange={patchApprove} />
+          <label className="block">
+            <span className={FIELD_LABEL}>Note interne (Optionnel)</span>
+            <textarea value={approveForm?.note ?? ''} onChange={(e) => patchApprove({ note: e.target.value })} className="input min-h-[100px] py-4" placeholder="Ex: Paiement Wave reçu le 21/04..." />
+          </label>
         </div>
       </SideDrawer>
 
@@ -509,12 +366,7 @@ export default function RequestsPage() {
         title="Rejeter la demande"
         subtitle="Action irréversible"
         footer={
-          <div className="flex gap-4">
-            <button onClick={() => setRejectId(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={onReject} disabled={!!processing} className="btn-danger flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2">
-              {processing && <Loader2 size={16} className="animate-spin" />} Confirmer Rejet
-            </button>
-          </div>
+          <DrawerActions danger confirmLabel="Confirmer Rejet" loading={!!processing} onCancel={() => setRejectId(null)} onConfirm={onReject} />
         }
       >
         <div className="space-y-4">
@@ -523,7 +375,7 @@ export default function RequestsPage() {
              <p className="text-sm font-bold leading-tight">La demande sera marquée comme rejetée et ne pourra plus être modifiée.</p>
           </div>
           <div>
-            <label className="label text-[10px] font-black uppercase tracking-widest text-content-muted">Motif du rejet (Optionnel)</label>
+            <label className={FIELD_LABEL}>Motif du rejet (Optionnel)</label>
             <textarea value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} className="input min-h-[120px] py-4" placeholder="Ex: Reçu illisible ou non valide..." autoFocus />
           </div>
         </div>
@@ -536,12 +388,7 @@ export default function RequestsPage() {
         title="Supprimer la demande"
         subtitle="Cette action est définitive"
         footer={
-          <div className="flex gap-4">
-            <button onClick={() => setDeleteId(null)} className="btn-secondary flex-1 h-12 font-black uppercase tracking-widest text-xs">Annuler</button>
-            <button onClick={onDelete} disabled={!!processing} className="btn-danger flex-1 h-12 font-black uppercase tracking-widest text-xs flex items-center justify-center gap-2">
-              {processing && <Loader2 size={16} className="animate-spin" />} Supprimer définitivement
-            </button>
-          </div>
+          <DrawerActions danger confirmLabel="Supprimer définitivement" loading={!!processing} onCancel={() => setDeleteId(null)} onConfirm={onDelete} />
         }
       >
         <div className="space-y-4">

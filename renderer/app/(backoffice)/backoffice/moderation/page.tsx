@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, CheckCircle2, Flag, Loader2, RefreshCw, RotateCcw, ShieldAlert, Store } from 'lucide-react';
+import { Ban, CheckCircle2, Flag, Loader2, RotateCcw, ShieldAlert, Store } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
@@ -15,6 +15,7 @@ import {
 import { countReviewsToModerate } from '@services/supabase/reviews';
 import { ReviewModeration } from './ReviewModeration';
 import { refreshBackofficeCounts } from '@/lib/backoffice-counts';
+import { PageHeader, RefreshButton } from '../components/PageHeader';
 
 // Signalements de l'app ELM Boutique (App Store, règle 1.2) : à traiter sous 24 h.
 const SLA_HOURS = 24;
@@ -165,18 +166,12 @@ export default function ModerationPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 pb-32">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-content-primary tracking-tight uppercase">Modération</h1>
-          <p className="text-content-muted text-sm mt-1">
-            Signalements et blocages envoyés depuis l’app ELM Boutique, avis signalés par les établissements. À traiter sous {SLA_HOURS} h.
-          </p>
-        </div>
-        <button onClick={load} className="btn-secondary h-11 px-4 flex items-center gap-2 self-start">
-          <RefreshCw className={loading ? 'animate-spin' : ''} size={16} />
-          <span>Actualiser</span>
-        </button>
-      </div>
+      <PageHeader
+        title="Modération"
+        description={`Signalements et blocages envoyés depuis l’app ELM Boutique, avis signalés par les établissements. À traiter sous ${SLA_HOURS} h.`}
+      >
+        <RefreshButton loading={loading} onClick={load} />
+      </PageHeader>
 
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         {tabs.map((t) => (

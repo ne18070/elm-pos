@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Activity, Zap, Terminal, ShieldAlert, TrendingUp,
   RefreshCw, Search, ChevronDown, ChevronUp,
@@ -12,6 +12,9 @@ import {
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+import { LoadingSkeleton } from '@/components/ui';
+import { useAdminLoad } from '@/hooks/useAdminLoad';
+import { LoadError } from './LoadError';
 
 type LevelFilter = 'all' | 'error' | 'perf' | 'info';
 
@@ -21,40 +24,24 @@ export function VitalsTab() {
   const [vitals, setVitals]       = useState<TechnicalVital[]>([]);
   const [logs, setRecentLogs]     = useState<TechnicalLog[]>([]);
   const [funnel, setFunnel]       = useState<any>(null);
-  const [loading, setLoading]     = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter]       = useState<LevelFilter>('all');
   const [search, setSearch]       = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [page, setPage]           = useState(1);
 
-  async function loadData() {
-    setRefreshing(true);
-    try {
-      const [v, l, f] = await Promise.all([
-        getTechnicalVitals(),
-        getRecentLogs(100),
-        getConversionStats(),
-      ]);
-      setVitals(v);
-      setRecentLogs(l);
-      setFunnel(f);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }
+  const { loading, failed, refreshing, reload } = useAdminLoad(async () => {
+    const [v, l, f] = await Promise.all([
+      getTechnicalVitals(),
+      getRecentLogs(100),
+      getConversionStats(),
+    ]);
+    setVitals(v);
+    setRecentLogs(l);
+    setFunnel(f);
+  });
 
-  useEffect(() => { loadData(); }, []);
-
-  if (loading) return (
-    <div className="h-64 flex flex-col items-center justify-center gap-4">
-      <RefreshCw className="w-8 h-8 animate-spin text-content-brand" />
-      <p className="text-content-secondary text-sm font-medium">Diagnostic des systèmes en cours...</p>
-    </div>
-  );
+  if (failed) return <LoadError onRetry={reload} retrying={refreshing} />;
+  if (loading) return <LoadingSkeleton rows={6} />;
 
   const totalErrors = vitals.reduce((acc, v) => acc + v.error_count, 0);
 
@@ -91,7 +78,7 @@ export function VitalsTab() {
             )}>
               <ShieldAlert size={24} />
             </div>
-            <button onClick={loadData} className="text-content-muted hover:text-content-primary transition-colors">
+            <button onClick={reload} aria-label="Actualiser" className="text-content-muted hover:text-content-primary transition-colors">
               <RefreshCw size={16} className={cn(refreshing && 'animate-spin')} />
             </button>
           </div>

@@ -1,3 +1,4 @@
+import { adminRequest } from './admin-api';
 import { supabase } from './client';
 
 // Notifications envoyées par ELM depuis le backoffice (migration 210).
@@ -97,19 +98,14 @@ export async function cancelBroadcast(id: string): Promise<void> {
  */
 export async function runBroadcast(id: string, onProgress: (p: BroadcastProgress) => void): Promise<BroadcastProgress> {
   for (;;) {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch('/api/admin/broadcast', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token ?? ''}` },
-      body:    JSON.stringify({ id }),
-    });
-    const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-    if (!res.ok) throw new Error(body.error ?? 'Envoi interrompu');
-    const progress = body.progress as BroadcastProgress;
+    const { progress, batch } = await adminRequest<{ progress: BroadcastProgress; batch: { size: number; sent: number } }>(
+      '/api/admin/broadcast',
+      { body: { id }, fallback: 'Envoi interrompu' },
+    );
     onProgress(progress);
     if (progress.status !== 'sending') return progress;
     // Tout un lot refusé : panne du service de notifications, inutile de brûler le reste
-    if (body.batch.size >= 10 && body.batch.sent === 0) {
+    if (batch.size >= 10 && batch.sent === 0) {
       throw new Error('Le service de notifications refuse les envois. Vérifiez la configuration Firebase, puis reprenez.');
     }
   }
