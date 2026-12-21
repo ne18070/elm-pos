@@ -325,6 +325,11 @@ VoidCallback closeDrawerThen(BuildContext context, VoidCallback action) => () {
       action();
     };
 
+/// Un écran est-il ouvert derrière celui-ci ? Jamais Navigator.canPop() pour le décider :
+/// il répond aussi « oui » quand le menu latéral est ouvert (le fermer est un retour).
+/// L'espace servant d'accueil affichait alors « Retour à l'annuaire », sans effet.
+bool hasScreenBehind(BuildContext context) => !(ModalRoute.of(context)?.isFirst ?? true);
+
 /// Menu latéral commun aux espaces professionnels (boutique, gestion, livreur) :
 /// même en-tête, mêmes groupes, et en bas, toujours visibles, le retour (s'il y a un
 /// écran derrière) et la déconnexion.

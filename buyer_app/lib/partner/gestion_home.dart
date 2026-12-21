@@ -122,7 +122,7 @@ class _GestionHomeState extends State<GestionHome> {
 
   /// Même menu latéral que l'espace boutique et l'espace livreur
   Widget _buildDrawer(BuildContext context, GestionAccess access) {
-    final canPop = Navigator.of(context).canPop();
+    final canPop = hasScreenBehind(context);
     return PartnerDrawerShell(
       header: PartnerDrawerHeader(
         name: widget.displayName,

@@ -364,7 +364,7 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
   /// Même menu latéral que l'espace boutique et l'espace gestion
   Widget _buildDrawer(BuildContext context) {
     final onExit = widget.onExit;
-    final canPop = Navigator.of(context).canPop();
+    final canPop = hasScreenBehind(context);
     final scheme = Theme.of(context).colorScheme;
     return PartnerDrawerShell(
       header: PartnerDrawerHeader(

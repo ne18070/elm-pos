@@ -178,7 +178,7 @@ class _RestoreFailedViewState extends State<_RestoreFailedView> {
                   : const Text('Réessayer'),
             ),
             // Espace partenaire = accueil de l'app : l'annuaire (en cache) reste accessible
-            if (PartnerSession.partnerHome && !Navigator.of(context).canPop()) ...[
+            if (PartnerSession.partnerHome && !hasScreenBehind(context)) ...[
               const SizedBox(height: 12),
               TextButton(
                 onPressed: () => PartnerSession.partnerBrowsing.value = true,
@@ -1113,9 +1113,8 @@ class _ProductsHomeState extends State<_ProductsHome> {
     if (picked != null && picked.id != _business?.id) await _selectBusiness(picked);
   }
 
-  /// « Mes livraisons » (menu) : boutiques où ce compte est livreur
   /// Cet espace est l'accueil de l'app (rien derrière lui)
-  bool get _isAppHome => PartnerSession.partnerHome && !Navigator.of(context).canPop();
+  bool get _isAppHome => PartnerSession.partnerHome && !hasScreenBehind(context);
 
   /// Accueil de l'app : l'annuaire s'affiche à sa place jusqu'au retour (HomeScreen)
   void _openShops() {
@@ -1123,6 +1122,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
     PartnerSession.partnerBrowsing.value = true;
   }
 
+  /// « Mes livraisons » (menu) : boutiques où ce compte est livreur
   void _openDeliveries() {
     setState(() {
       _livreurMode = true;
@@ -1313,7 +1313,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         onContact: () => showContactSheet(context),
         onDeleteAccount: _openAccountDeletion,
         onSignOut: _signOut,
-        onLeave: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
+        onLeave: hasScreenBehind(context) ? () => Navigator.of(context).maybePop() : null,
         onOpenShops: _isAppHome ? _openShops : null,
         onShowAllTabs: _ready && _navPhase == PartnerNavPhase.onboarding
             ? () => unawaited(_unlockFullNav(announce: true))
