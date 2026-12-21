@@ -1,4 +1,13 @@
 import dynamic from 'next/dynamic';
+import type { Metadata } from 'next';
+import { appShare } from '@/lib/share/metadata';
+
+// Page personnelle (jeton du client dans l'adresse) : jamais dans Google
+export const metadata: Metadata = {
+  title: { absolute: 'Votre commande — ELM Boutique' },
+  robots: { index: false, follow: false },
+  ...appShare('/boutique'),
+};
 
 const ConfirmationClient = dynamic(() => import('./ConfirmationClient'), { ssr: false });
 

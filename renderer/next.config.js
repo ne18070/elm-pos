@@ -50,6 +50,17 @@ const nextConfig = {
       return [
         { source: '/.well-known/apple-app-site-association', destination: '/api/well-known/apple-app-site-association' },
         { source: '/.well-known/assetlinks.json',            destination: '/api/well-known/assetlinks' },
+        // Lien direct d'un article : page jumelle dont l'aperçu montre l'article (lib/share)
+        {
+          source: '/boutique/:ref',
+          has: [{ type: 'query', key: 'produit', value: '(?<item>[0-9a-fA-F-]{36})' }],
+          destination: '/boutique/:ref/produit/:item',
+        },
+        {
+          source: '/services/:ref',
+          has: [{ type: 'query', key: 'prestation', value: '(?<item>[0-9a-fA-F-]{36})' }],
+          destination: '/services/:ref/prestation/:item',
+        },
       ];
     },
     async headers() {

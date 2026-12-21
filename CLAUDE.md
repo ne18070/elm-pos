@@ -349,6 +349,13 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 - `orders.status` is the PAYMENT status only (`pending` / `paid` / `cancelled` / `refunded`, CHECK). Preparation = `orders.ready_at` (`mark_order_ready`), handover = `delivery_status` (`confirm_order_delivery`). `orders` has no `items` nor `order_number` column: embed `order_items`, reference = first 8 characters of the id. The page shows today's orders + yesterday's not handed over yet (late-night restaurants).
 
+### Link previews and Google (`renderer/lib/share/`)
+
+- Every public page that people share sets `openGraph` AND `twitter` through `shareMetadata` / `appShare` / `shopMetadata` (`lib/share/metadata.ts`): Next replaces the parent's whole object, so a page giving only a title loses its image. Merchant pages use `ELM_CARD`, buyer pages `APP_CARD`. Personal pages (`/track`, confirmation) are `noindex` and show nothing of the order.
+- Images = `/apercu/<kind>/<id>/<version>.jpg` (`app/apercu`, drawn by `lib/share/card.tsx`), outside `/api` because `robots.txt` blocks it. The version is a hash of what the card shows (new price = new URL, so WhatsApp fetches it again); raise `DESIGN` after changing the drawing. JPEG on purpose (heavy PNG = no preview on WhatsApp); photos only from our Supabase storage, PNG/JPEG (webp → logo). `next/og` fails on Windows (« Invalid URL »): cards can't be seen in local dev, only on Vercel.
+- A direct link (`?produit=` / `?prestation=`) is rewritten by `next.config.js` to a twin page (`boutique/[businessId]/produit/[productId]`, `services/[businessId]/prestation/[serviceId]`) for its own preview; the browser URL doesn't change. Never read `searchParams` in these pages (breaks the static export).
+- `sitemap.ts` lists the directory's shops; a shop out of the directory is `noindex`.
+
 ### Service layer pattern
 
 All Supabase queries live in `services/supabase/*.ts`. These files use the browser-side supabase client with RLS applying to all queries.

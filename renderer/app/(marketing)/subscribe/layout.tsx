@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { ELM_CARD, shareMetadata } from '@/lib/share/metadata';
 
 export const metadata: Metadata = {
   title: 'Essai gratuit 7 jours — Démarrez votre espace',
@@ -7,12 +8,11 @@ export const metadata: Metadata = {
   alternates: {
     canonical: 'https://www.elm-app.click/subscribe',
   },
-  openGraph: {
-    title: 'Essai gratuit 7 jours — ELM APP',
-    description:
-      'Démarrez gratuitement. Caisse, stocks, comptabilité OHADA pour votre business au Sénégal.',
-    url: 'https://www.elm-app.click/subscribe',
-  },
+  ...shareMetadata({
+    title: 'Essai gratuit 7 jours — ELM',
+    description: 'Démarrez gratuitement. Caisse, stocks, comptabilité OHADA pour votre commerce au Sénégal.',
+    path: '/subscribe', image: ELM_CARD, alt: 'ELM — essai gratuit 7 jours',
+  }),
 };
 
 export default function SubscribeLayout({ children }: { children: React.ReactNode }) {

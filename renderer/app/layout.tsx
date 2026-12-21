@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { ELM_CARD, shareMetadata } from '@/lib/share/metadata';
 import { AuthProvider } from './providers/auth-provider';
 import { ThemeProvider } from './providers/theme-provider';
 import { NotificationContainer } from '@/components/ui/NotificationContainer';
@@ -74,32 +75,11 @@ export const metadata: Metadata = {
     googleBot: { index: true, follow: true, 'max-snippet': -1, 'max-image-preview': 'large' },
   },
 
-  openGraph: {
-    type: 'website',
-    locale: 'fr_SN',
-    url: BASE_URL,
-    siteName: 'ELM Sénégal',
-    title: 'ELM — Logiciel de gestion tout-en-un pour PME au Sénégal',
-    description:
-      'Caisse, stocks, comptabilité OHADA, RH & paie, location, hôtellerie, cabinet juridique et gestion scolaire. Reçus WhatsApp et boutique en ligne. Essayez ELM gratuitement pendant 7 jours.',
-    images: [
-      {
-        url: '/og-image.png',
-        width: 1200,
-        height: 630,
-        alt: 'ELM Sénégal - Logiciel de gestion Entreprise Lifecycle Management pour PME sénégalaises',
-      },
-    ],
-  },
-
-  twitter: {
-    card: 'summary_large_image',
-    title: 'ELM — Logiciel de gestion tout-en-un pour PME au Sénégal',
-    description:
-      'Caisse, stocks, comptabilité OHADA, location, hôtellerie, juridique et école au Sénégal. Reçus WhatsApp et boutique en ligne.',
-    images: ['/og-image.png'],
-    creator: '@elmapp',
-  },
+  ...shareMetadata({
+    title: 'ELM — Gérez votre commerce simplement',
+    description: 'Caisse, stocks, comptabilité OHADA, livraisons et boutique en ligne pour les PME du Sénégal. Essai gratuit 7 jours.',
+    path: '/', image: ELM_CARD, alt: 'ELM — logiciel de gestion pour les PME du Sénégal',
+  }),
 
   icons: {
     icon: [
