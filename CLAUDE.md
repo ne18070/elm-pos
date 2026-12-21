@@ -245,6 +245,13 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 
 - Web client: same button on the confirmation page (`ClientOrderProblem.tsx`, token RPCs in `services/supabase/order-problems.ts`, client wording `PROBLEM_REASONS_CLIENT`). That page shows the order's real step (`clientOrderStatus`, same wording as `MyOrder.stageLabel`) and re-reads it when it becomes visible again.
 
+### An order sent again is never created twice (migration 255)
+
+- The app and the web send `order_data.request_id`, kept on the device per shop until the server answers (`LocalStore.orderRequestId`, web `renderer/lib/order-request.ts`, 1 h at most): after a network cut, the same id returns the order already created (`boutique_order_requests`, RLS without policy) instead of a second one. Clear it only on success, never on a refusal or a network error. `changed: true` = the client edited the order before resending: the FIRST version stands, and the confirmation says so.
+- Copy `create_boutique_order` and `get_boutique_order` from 255 for the next change.
+- With the client's own livreur (232/233), the shop is paid BEFORE handing the order over: never write « à la livraison » for these orders. `get_boutique_order` returns `own_livreur` (false once the shop delivers itself) and `payment_method`; the web must not look for the method in `notes`.
+- `SmsCodeScreen(onPhoneChanged:)` lets a client fix a mistyped number at checkout, only while the number was never verified and no shop is linked (otherwise « Mon compte client »).
+
 ### Unanswered appointment reminders (migration 252)
 
 - `send_appointment_reminders()` (pg_cron, every 15 min): two reminders at most to the SHOP for a `requested` appointment, `reminder` 3 h after the request and `last_call` 3 h before the requested moment (18:00 the day before if that falls before 8:00), only between 8:00 and 20:00 shop time, never after the moment has passed. Sent state in `appointment_reminders`, never on `appointments` (`updated_at`, triggers). Same tag `shop-rdv-<id>`, with `renotify` so the browser rings again.

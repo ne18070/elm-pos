@@ -19,6 +19,7 @@ import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../state/cart.dart';
 import '../utils/format.dart';
+import '../utils/server_message.dart';
 import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import '../widgets/delivery_map.dart';
@@ -170,6 +171,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   /// le numéro saisis. Non vérifié : code par SMS ou WhatsApp. Renvoie false si
   /// le client a renoncé ; les erreurs remontent à [_submit].
   Future<bool> _ensureVerified() async {
+    var canFixPhone = true;
     if (_ownShop) throw const ClientCodeException(ownShopMessage);
     if (_partnerConnected) throw const ClientCodeException(_partnerMessage);
     if (!_account.hasAccount) {
@@ -183,29 +185,54 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         if (mounted) setState(() => _phoneVerified = true);
         return true;
       }
+      canFixPhone = !status.verified && await _hasNoLinkedShop();
     }
     if (!mounted) return false;
-    final phone = _account.profile!.phone;
-    _phone.text = phone;
+    _phone.text = _account.profile!.phone;
     final result = await Navigator.of(context).push<PhoneVerifyResult>(
       MaterialPageRoute(
         builder: (_) => SmsCodeScreen<PhoneVerifyResult>(
           title: 'Vérifier mon numéro',
-          phone: phone,
-          intro: 'Pour commander, confirmez votre numéro $phone avec un code reçu par SMS ou WhatsApp. '
+          phone: _account.profile!.phone,
+          intro: 'Pour commander, confirmez votre numéro avec un code reçu par SMS ou WhatsApp. '
               'Une seule fois : ensuite, vous commandez directement.',
           submitLabel: 'Vérifier et commander',
           onCode: (_, code) => verifyAccountPhone(code),
+          onPhoneChanged: canFixPhone ? _fixPhone : null,
         ),
       ),
     );
     if (!mounted) return false;
+    // Peut-être corrigé sur l'écran du code
+    final phone = _account.profile?.phone ?? _phone.text;
+    _phone.text = phone;
     if (result == PhoneVerifyResult.inUse) {
       await _joinExistingAccount(phone);
       return false;
     }
     if (result == PhoneVerifyResult.verified) setState(() => _phoneVerified = true);
     return result == PhoneVerifyResult.verified;
+  }
+
+  /// Numéro jamais prouvé et aucune boutique liée : le corriger ne fait rien perdre.
+  /// Sinon il se change dans « Mon compte client », qui dit ce que cela délie.
+  Future<bool> _hasNoLinkedShop() async {
+    try {
+      return (await _account.overview()).links.isEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Faute de frappe corrigée depuis l'écran du code, sans repasser par le compte
+  Future<void> _fixPhone(String phone) async {
+    try {
+      await _account.register(_name.text.trim(), phone);
+    } on PostgrestException catch (e) {
+      throw ClientCodeException(
+        clientServerMessage(e, fallback: 'Numéro non modifié. Vérifiez votre connexion et réessayez.'),
+      );
+    }
   }
 
   /// Numéro déjà vérifié sur un compte d'un autre téléphone (téléphone changé,
@@ -349,8 +376,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     final deliveryFee = _deliveryFee ?? 0;
     final total = _total;
     final String token;
+    final bool alreadySent;
     try {
-      token = await widget.repository.createOrder(
+      final sent = await widget.repository.createOrder(
+        // Même identifiant si le client renvoie après une coupure : une seule commande
+        requestId: await widget.store.orderRequestId(widget.info.id),
         businessId: widget.info.id,
         customerName: _name.text.trim(),
         // Numéro vérifié du compte, jamais un autre
@@ -369,6 +399,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         items: items,
       );
+      token = sent.token;
+      alreadySent = sent.changed;
     } on PostgrestException catch (e) {
       var message = orderErrorMessage(e.message);
       if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES') || e.message.startsWith('PRIX_MODIFIES')) {
@@ -405,7 +437,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _submitError = 'La commande n’a pas pu être envoyée. Vérifiez votre connexion et réessayez.';
+          _submitError = 'Pas de réponse de la boutique. Vérifiez votre connexion et réessayez : '
+              'votre commande ne sera pas envoyée deux fois.';
           _submitting = false;
         });
       }
@@ -416,6 +449,14 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // doit jamais être présentée comme un échec d'envoi : l'acheteur réessaierait
     // et passerait une seconde commande.
     try {
+      await widget.store.clearOrderRequest(widget.info.id);
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Envoi de commande non oublié');
+    }
+    // Déjà reçue puis modifiée ici : ce formulaire n'est pas la commande de la boutique,
+    // son détail est relu par jeton
+    final invites = _invitesLivreur && !alreadySent;
+    try {
       // Retrouvable ensuite dans « Mon espace », statut relu par son jeton
       await widget.store.saveMyOrder(
         MyOrder(
@@ -425,13 +466,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           logoUrl: widget.info.logoUrl,
           currency: widget.info.currency,
           createdAt: DateTime.now(),
-          total: total,
+          total: alreadySent ? null : total,
           status: 'pending',
           source: 'boutique',
-          deliveryType: _delivery.apiValue,
+          deliveryType: alreadySent ? null : _delivery.apiValue,
           deliveryStatus: 'pending',
           items: [
-            for (final line in items)
+            for (final line in alreadySent ? const <Map<String, Object?>>[] : items)
               MyOrderItem(
                 productId: line['product_id'] as String?,
                 variantId: line['variant_id'] as String?,
@@ -442,7 +483,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           ],
           placedInApp: true,
           // Consigne de paiement du détail de la commande (« Mon espace »)
-          paymentMethod: _payment.apiValue,
+          paymentMethod: alreadySent ? null : _payment.apiValue,
+          ownLivreur: alreadySent ? null : _withOwnLivreur,
         ),
       );
       // Passée sur ce téléphone : sa livraison sera une réussite « vue ici » (AppRating)
@@ -475,7 +517,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     setState(() => _ordered = true);
     // Son livreur sans l'appli : invité depuis le WhatsApp du client (lien de
     // téléchargement, se connecter avec CE numéro) ; la commande l'attend 7 jours
-    if (_invitesLivreur) {
+    if (invites) {
       unawaited(launchUrl(
         Uri.parse('https://wa.me/${whatsAppNumber(_livreurPhone.text)}?text=${Uri.encodeComponent(
           livreurInviteMessage(
@@ -495,6 +537,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           paymentMethod: _payment,
           repository: widget.repository,
           store: widget.store,
+          ownLivreur: _withOwnLivreur,
+          alreadySent: alreadySent,
         ),
       ),
     );
@@ -703,6 +747,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                   ],
                   const SizedBox(height: 24),
                   const SectionTitle('Paiement'),
+                  if (_withOwnLivreur) ...[
+                    Text(
+                      'À régler avant la livraison : la boutique confie la commande à votre livreur une fois payée.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   for (final option in _paymentOptions(_delivery))
                     if (!(_withOwnLivreur && option.method == PaymentMethod.cash))
                       _ChoiceTile(

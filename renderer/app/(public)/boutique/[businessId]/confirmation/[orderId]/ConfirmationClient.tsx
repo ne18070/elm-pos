@@ -14,6 +14,7 @@ import { getClientProblem, type ClientProblemState } from '@services/supabase/or
 import { ClientOrderProblem } from '@/components/orders/ClientOrderProblem';
 import { Badge } from '@/components/ui';
 import { readLivreurInvite, sendLivreurInvite, type LivreurInvite } from '@/lib/delivery-share';
+import { wasAlreadySent } from '@/lib/order-request';
 
 export default function ConfirmationPage() {
   const { businessId, orderToken: token } = useBoutiqueParams();
@@ -24,9 +25,13 @@ export default function ConfirmationPage() {
   const [error,   setError]   = useState<string | null>(null);
   // Livreur sans l'appli choisi au checkout (migration 233) : invitation à lui envoyer
   const [invite,  setInvite]  = useState<LivreurInvite | null>(null);
+  // Déjà reçue puis modifiée avant d'être renvoyée (migration 255)
+  const [alreadySent, setAlreadySent] = useState(false);
 
   useEffect(() => {
-    if (token) setInvite(readLivreurInvite(token));
+    if (!token) return;
+    setInvite(readLivreurInvite(token));
+    setAlreadySent(wasAlreadySent(token));
   }, [token]);
 
   // Problème signalé par le client (migration 251) ; illisible : rien n'est affiché
@@ -95,6 +100,9 @@ export default function ConfirmationPage() {
 
   const currency     = info?.currency ?? 'XOF';
   const isDelivery   = order.delivery_type === 'delivery';
+  const payment      = order.payment_method;
+  // Son livreur : la boutique ne lui confie la commande qu'une fois payée
+  const prepaid      = isDelivery && !!order.own_livreur;
   const shortId      = order.id.slice(0, 8).toUpperCase();
   const status       = clientOrderStatus(order);
   const isClosed     = order.status === 'cancelled' || order.status === 'refunded';
@@ -143,6 +151,16 @@ export default function ConfirmationPage() {
             <span className="font-mono font-bold text-slate-800 text-sm">#{shortId}</span>
           </div>
         </div>
+
+        {alreadySent && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 flex gap-3 text-sm text-amber-900">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <p>
+              Votre premier envoi était bien arrivé : voici la commande que la boutique a reçue. Vos changements
+              faits ensuite n&apos;y sont pas. Pour la modifier, contactez la boutique.
+            </p>
+          </div>
+        )}
 
         {isDelivery && invite && (
           <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 space-y-3">
@@ -258,37 +276,42 @@ export default function ConfirmationPage() {
 
         {/* Instructions paiement : seulement tant qu'il reste à payer */}
         {order.status === 'pending' && <div className={`rounded-2xl border p-5 space-y-2 ${
-          order.notes?.includes('lien_paiement')
+          payment === 'lien_paiement'
             ? 'bg-emerald-50 border-emerald-200'
-            : order.notes?.includes('mobile_money')
+            : payment === 'mobile_money'
             ? 'bg-blue-50 border-blue-200'
             : 'bg-green-50 border-green-200'
         }`}>
           <div className="flex items-center gap-2">
-            {order.notes?.includes('lien_paiement') ? (
+            {payment === 'lien_paiement' ? (
               <MessageCircle className="w-5 h-5 text-emerald-600" />
-            ) : order.notes?.includes('mobile_money') ? (
+            ) : payment === 'mobile_money' ? (
               <CreditCard className="w-5 h-5 text-blue-600" />
             ) : (
               <Banknote className="w-5 h-5 text-green-600" />
             )}
             <p className="font-semibold text-sm text-slate-800">
-              {order.notes?.includes('lien_paiement')
+              {payment === 'lien_paiement'
                 ? 'Lien de paiement en route'
-                : order.notes?.includes('mobile_money')
+                : payment === 'mobile_money'
                 ? 'Paiement Mobile Money'
+                : prepaid ? 'Paiement avant la livraison'
                 : isDelivery ? 'Paiement à la livraison' : 'Paiement sur place'}
             </p>
           </div>
           <p className="text-sm text-content-muted">
-            {order.notes?.includes('lien_paiement')
+            {prepaid
+              ? payment === 'lien_paiement'
+                ? 'Vous recevrez un lien de paiement sur votre WhatsApp. Réglez-le avant la livraison : la boutique confie la commande à votre livreur une fois payée.'
+                : 'Réglez la boutique par Mobile Money (Wave, Orange Money…) avant la livraison : elle confie la commande à votre livreur une fois payée. Contactez-la pour savoir où envoyer le paiement.'
+              : payment === 'lien_paiement'
               ? 'Vous recevrez un lien de paiement sécurisé sur votre numéro WhatsApp très prochainement.'
               : isDelivery && order.delivery_fee_pending
               // Frais à fixer par la boutique : le total va changer
-              ? order.notes?.includes('mobile_money')
+              ? payment === 'mobile_money'
                 ? 'Vous réglerez par Mobile Money (Wave, Orange Money…) à la livraison. La boutique vous communiquera le montant exact avec les frais de livraison.'
                 : 'Vous réglerez en espèces à la livraison. La boutique vous communiquera le montant exact avec les frais de livraison.'
-              : order.notes?.includes('mobile_money')
+              : payment === 'mobile_money'
               ? isDelivery
                 ? 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler à la livraison.'
                 : 'Préparez votre Mobile Money (Wave, Orange Money…) pour régler en boutique.'

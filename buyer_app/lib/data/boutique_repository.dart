@@ -213,7 +213,12 @@ class BoutiqueRepository {
   }
 
   /// Retourne le payment_token de la commande (sert à afficher la confirmation).
-  Future<String> createOrder({
+  /// [requestId] : identifiant de cet envoi (LocalStore.orderRequestId). Renvoyé tel quel
+  /// après une coupure, il retrouve la commande déjà créée au lieu d'en créer une
+  /// seconde (migration 255). `changed` : le contenu renvoyé n'est plus celui de la
+  /// commande déjà enregistrée, qui fait foi.
+  Future<({String token, bool changed})> createOrder({
+    required String requestId,
     required String businessId,
     required String customerName,
     required String customerPhone,
@@ -234,6 +239,7 @@ class BoutiqueRepository {
       'create_boutique_order',
       params: {
         'order_data': {
+          'request_id': requestId,
           'business_id': businessId,
           'customer_name': customerName,
           'customer_phone': customerPhone,
@@ -264,7 +270,8 @@ class BoutiqueRepository {
         },
       },
     );
-    return '${(data as Map)['payment_token']}';
+    final result = data as Map;
+    return (token: '${result['payment_token']}', changed: result['changed'] == true);
   }
 
   Future<List<ServiceItem>> serviceCatalog(String businessId) async {

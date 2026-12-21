@@ -19,6 +19,7 @@ class SmsCodeScreen<T> extends StatefulWidget {
     required this.onCode,
     this.phone,
     this.submitLabel = 'Valider',
+    this.onPhoneChanged,
   });
 
   final String title;
@@ -27,6 +28,10 @@ class SmsCodeScreen<T> extends StatefulWidget {
   /// Numéro imposé (vérification du numéro du compte) ; null = à saisir
   final String? phone;
   final String submitLabel;
+
+  /// Numéro du compte corrigé ici (faute de frappe : le code n'arriverait jamais) :
+  /// appelé avant l'envoi du code au nouveau numéro. null = [phone] ne se change pas.
+  final Future<void> Function(String phone)? onPhoneChanged;
   final Future<T> Function(String phone, String code) onCode;
 
   @override
@@ -36,6 +41,10 @@ class SmsCodeScreen<T> extends StatefulWidget {
 class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
   late final _phone = TextEditingController(text: widget.phone ?? '');
   final _code = TextEditingController();
+
+  /// Numéro du compte, tel que [SmsCodeScreen.onPhoneChanged] l'a laissé
+  late String? _accountPhone = widget.phone;
+  bool get _canEditPhone => widget.phone == null || widget.onPhoneChanged != null;
 
   /// Numéro auquel le code a été envoyé (null = pas encore envoyé)
   String? _sentTo;
@@ -64,6 +73,15 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
       _error = null;
     });
     try {
+      final onPhoneChanged = widget.onPhoneChanged;
+      if (onPhoneChanged != null && phone != _accountPhone) {
+        if (e164Phone(phone) == null || digitsOnly(phone).length < 9) {
+          throw const ClientCodeException('Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.');
+        }
+        await onPhoneChanged(phone);
+        _accountPhone = phone;
+        if (!mounted) return;
+      }
       await ClientAccount.instance.sendSmsCode(phone, whatsapp: whatsapp);
       if (!mounted) return;
       setState(() {
@@ -128,7 +146,7 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
             if (!sent) ...[
               PhoneField(
                 controller: _phone,
-                enabled: widget.phone == null,
+                enabled: _canEditPhone,
                 autofocus: widget.phone == null,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _busy ? null : _send(),
@@ -194,11 +212,12 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
                 onPressed: _busy || _resendIn > 0 ? null : () => _send(whatsapp: !_whatsapp),
                 child: Text(_whatsapp ? 'Recevoir plutôt par SMS' : 'Recevoir plutôt sur WhatsApp'),
               ),
-              if (widget.phone == null)
+              if (_canEditPhone)
                 TextButton(
                   onPressed: _busy
                       ? null
                       : () => setState(() {
+                            _phone.text = _sentTo ?? _phone.text;
                             _sentTo = null;
                             _error = null;
                           }),

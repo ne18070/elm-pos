@@ -258,6 +258,9 @@ class LocalStore {
   static const _appointmentsKey = 'my_appointments';
   static const _nearMeKey = 'directory_near_me';
 
+  /// Envoi de commande sans réponse, par boutique (`<clé>_<businessId>`)
+  static const _orderRequestKey = 'order_request';
+
   // ── Paniers ─────────────────────────────────────────────────────────────
   // Un panier par établissement et par type de visite (produits / prestations),
   // gardé sur le téléphone : retour arrière, lien ouvert ou app fermée ne le
@@ -531,6 +534,40 @@ class LocalStore {
   Future<void> saveCustomerDetails(CustomerDetails details) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_customerKey, jsonEncode(details.toJson()));
+  }
+
+  /// Identifiant de l'envoi en cours vers cette boutique (migration 255) : gardé jusqu'à
+  /// la réponse du serveur, même si l'écran ou l'app est fermé entre-temps — renvoyer la
+  /// commande après une coupure ne la crée pas deux fois. Oublié après une heure : une
+  /// commande passée plus tard est une nouvelle commande.
+  Future<String> orderRequestId(String businessId, {DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    final key = '${_orderRequestKey}_$businessId';
+    final saved = (prefs.getString(key) ?? '').split('|');
+    if (saved.length == 2) {
+      final since = DateTime.tryParse(saved[1]);
+      if (since != null && at.difference(since).abs() < const Duration(hours: 1)) return saved[0];
+    }
+    final id = _randomUuid();
+    await prefs.setString(key, '$id|${at.toIso8601String()}');
+    return id;
+  }
+
+  /// Réponse reçue : la prochaine commande sera une nouvelle commande
+  Future<void> clearOrderRequest(String businessId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('${_orderRequestKey}_$businessId');
+  }
+
+  static String _randomUuid() {
+    final random = Random.secure();
+    final bytes = List.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+        '${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
   /// Commandes passées depuis ce téléphone (plus récentes d'abord).

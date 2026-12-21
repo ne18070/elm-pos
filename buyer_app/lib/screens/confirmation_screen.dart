@@ -4,6 +4,7 @@ import '../data/boutique_repository.dart';
 import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/my_order.dart';
+import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
@@ -20,6 +21,8 @@ class ConfirmationScreen extends StatefulWidget {
     required this.paymentMethod,
     required this.repository,
     required this.store,
+    this.ownLivreur = false,
+    this.alreadySent = false,
   });
 
   final String token;
@@ -27,6 +30,13 @@ class ConfirmationScreen extends StatefulWidget {
   final PaymentMethod paymentMethod;
   final BoutiqueRepository repository;
   final LocalStore store;
+
+  /// Livreur choisi par le client : la boutique est payée avant la livraison
+  final bool ownLivreur;
+
+  /// Commande déjà reçue lors d'un envoi précédent, puis modifiée avant d'être
+  /// renvoyée (migration 255) : c'est la première version que la boutique a
+  final bool alreadySent;
 
   @override
   State<ConfirmationScreen> createState() => _ConfirmationScreenState();
@@ -66,6 +76,12 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
     }
   }
 
+  /// Moyen de paiement de la commande enregistrée ; celui du formulaire sinon
+  PaymentMethod _payment(BoutiqueOrderDetail order) =>
+      PaymentMethod.parse(order.paymentMethod) ?? widget.paymentMethod;
+
+  bool _ownLivreur(BoutiqueOrderDetail order) => order.ownLivreur ?? widget.ownLivreur;
+
   /// La commande telle que « Mon espace » la montre (même statut, mêmes mots)
   MyOrder _asMyOrder(BoutiqueOrderDetail order) => MyOrder(
         id: order.id,
@@ -83,6 +99,8 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
         deliveryCode: order.deliveryCode,
         items: [for (final i in order.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total)],
         placedInApp: true,
+        paymentMethod: order.paymentMethod ?? (widget.alreadySent ? null : widget.paymentMethod.apiValue),
+        ownLivreur: _ownLivreur(order),
       );
 
   /// « Suivre ma commande » : son suivi remplace la confirmation (retour = la boutique).
@@ -147,6 +165,10 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium,
           ),
+          if (widget.alreadySent) ...[
+            const SizedBox(height: 16),
+            const _AlreadySentNotice(),
+          ],
           const SizedBox(height: 24),
           if (order.isDelivery && order.deliveryCode != null) ...[
             DeliveryCodeCard(code: order.deliveryCode!),
@@ -239,7 +261,11 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                widget.paymentMethod.hint(isDelivery: order.isDelivery, feePending: order.deliveryFeePending),
+                _payment(order).hint(
+                  isDelivery: order.isDelivery,
+                  feePending: order.deliveryFeePending,
+                  ownLivreur: _ownLivreur(order),
+                ),
               ),
             ),
           ),
@@ -270,6 +296,33 @@ class _ConfirmationScreenState extends State<ConfirmationScreen> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Retour à la boutique'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AlreadySentNotice extends StatelessWidget {
+  const _AlreadySentNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: scheme.warningContainer, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline_rounded, color: scheme.onWarningContainer),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Votre premier envoi était bien arrivé : voici la commande que la boutique a reçue. '
+              'Vos changements faits ensuite n’y sont pas. Pour la modifier, contactez la boutique.',
+              style: TextStyle(color: scheme.onWarningContainer),
+            ),
           ),
         ],
       ),

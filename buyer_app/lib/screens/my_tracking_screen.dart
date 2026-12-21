@@ -330,6 +330,8 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> with SingleTickerPr
               deliveryType: detail.deliveryType,
               deliveryStatus: detail.deliveryStatus,
               deliveryCode: detail.deliveryCode,
+              paymentMethod: detail.paymentMethod,
+              ownLivreur: detail.ownLivreur,
             ),
           ),
         );

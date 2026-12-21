@@ -232,7 +232,16 @@ enum PaymentMethod {
 
   /// Comment régler, dit au client après la commande (confirmation, puis détail
   /// de la commande). [feePending] : frais de livraison encore à fixer.
-  String hint({required bool isDelivery, bool feePending = false}) {
+  /// [ownLivreur] : livreur choisi par le client (migration 232), la boutique ne lui
+  /// confie la commande qu'une fois payée — jamais « à la livraison ».
+  String hint({required bool isDelivery, bool feePending = false, bool ownLivreur = false}) {
+    if (isDelivery && ownLivreur) {
+      return this == PaymentMethod.paymentLink
+          ? 'Vous recevrez un lien de paiement sur votre WhatsApp. Réglez-le avant la livraison : '
+              'la boutique confie la commande à votre livreur une fois payée.'
+          : 'Réglez la boutique par Mobile Money (Wave, Orange Money…) avant la livraison : elle confie '
+              'la commande à votre livreur une fois payée. Contactez-la pour savoir où envoyer le paiement.';
+    }
     switch (this) {
       case PaymentMethod.paymentLink:
         return 'Vous recevrez un lien de paiement sur votre WhatsApp très prochainement.';
@@ -295,6 +304,8 @@ class BoutiqueOrderDetail {
     this.deliveryCode,
     this.deliveryFailedReason,
     this.deliveryArriving = false,
+    this.ownLivreur,
+    this.paymentMethod,
   });
 
   factory BoutiqueOrderDetail.fromJson(Map<String, dynamic> json) => BoutiqueOrderDetail(
@@ -319,6 +330,8 @@ class BoutiqueOrderDetail {
         deliveryCode: json['delivery_code'] as String?,
         deliveryFailedReason: json['delivery_failed_reason'] as String?,
         deliveryArriving: json['delivery_arriving'] == true,
+        ownLivreur: json['own_livreur'] as bool?,
+        paymentMethod: json['payment_method'] as String?,
       );
 
   final String id;
@@ -349,6 +362,13 @@ class BoutiqueOrderDetail {
 
   /// Le livreur a annoncé « J'arrive »
   final bool deliveryArriving;
+
+  /// Livré par le livreur du client (faux dès que la boutique livre avec les siens) ;
+  /// null : serveur sans migration 255
+  final bool? ownLivreur;
+
+  /// Moyen de paiement choisi (PaymentMethod.apiValue) ; null : inconnu ou migration 255 absente
+  final String? paymentMethod;
 
   /// Mêmes phrases que la notification (/api/client-push/order-notify)
   String? get deliveryFailedText => deliveryFailedReason == null

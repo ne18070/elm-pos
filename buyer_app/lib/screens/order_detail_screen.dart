@@ -120,6 +120,8 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           deliveryType: detail.deliveryType,
           deliveryStatus: detail.deliveryStatus,
           deliveryCode: detail.deliveryCode,
+          paymentMethod: detail.paymentMethod,
+          ownLivreur: detail.ownLivreur,
           items: [
             for (final i in detail.items) MyOrderItem(name: i.name, quantity: i.quantity, total: i.total),
           ],
@@ -419,7 +421,12 @@ class OrderStageCard extends StatelessWidget {
           order.isOutForDelivery
               ? 'Votre commande est en route : vous réglez le livreur à la remise.'
               : order.isOnline
-                  ? payment?.hint(isDelivery: order.isDelivery, feePending: feePending) ??
+                  // Son livreur : payée d'avance, même si le moyen choisi n'est pas connu
+                  ? (payment ?? (order.ownLivreur == true ? PaymentMethod.mobileMoney : null))?.hint(
+                        isDelivery: order.isDelivery,
+                        feePending: feePending,
+                        ownLivreur: order.ownLivreur ?? false,
+                      ) ??
                       'La boutique a reçu votre commande. Vous réglez au retrait ou à la livraison.'
                   : 'Montant restant à régler en boutique.',
         ),

@@ -113,6 +113,8 @@ export interface BoutiqueCartItem {
 }
 
 export interface CreateBoutiqueOrderInput {
+  /** Identifiant de cet envoi : renvoyé tel quel, il retrouve la commande déjà créée (migration 255) */
+  request_id?: string;
   business_id: string;
   customer_name: string;
   customer_phone: string;
@@ -137,6 +139,8 @@ export interface CreateBoutiqueOrderInput {
 export interface BoutiqueOrderResult {
   id: string;
   payment_token: string;
+  /** Commande déjà reçue, avec un autre contenu : c'est elle qui fait foi (migration 255) */
+  changed?: boolean;
 }
 
 export interface BoutiqueOrderDetail {
@@ -155,6 +159,10 @@ export interface BoutiqueOrderDetail {
   delivery_status: string;
   /** Code à donner au livreur (migration 213) ; null une fois la commande livrée */
   delivery_code?: string | null;
+  /** Livreur choisi par le client : à payer avant la livraison (migration 255) */
+  own_livreur?: boolean;
+  /** Moyen de paiement choisi à la commande (migration 255) */
+  payment_method?: 'cash' | 'mobile_money' | 'lien_paiement' | null;
   notes: string | null;
   created_at: string;
   items: Array<{
@@ -216,6 +224,7 @@ export async function createBoutiqueOrder(
 ): Promise<BoutiqueOrderResult> {
   const { data, error } = await supabase.rpc('create_boutique_order', {
     order_data: {
+      ...(input.request_id ? { request_id: input.request_id } : {}),
       business_id:      input.business_id,
       customer_name:    input.customer_name,
       customer_phone:   input.customer_phone,

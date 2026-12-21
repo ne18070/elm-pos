@@ -63,6 +63,7 @@ class MyOrder {
     this.placedInApp = false,
     this.deliveryCode,
     this.paymentMethod,
+    this.ownLivreur,
   });
 
   /// Ligne de client_app_purchases
@@ -108,6 +109,7 @@ class MyOrder {
         placedInApp: true,
         deliveryCode: json['delivery_code'] as String?,
         paymentMethod: json['payment_method'] as String?,
+        ownLivreur: json['own_livreur'] as bool?,
       );
 
   final String? id;
@@ -139,6 +141,10 @@ class MyOrder {
   /// téléphone : la consigne de paiement reste juste après l'écran de confirmation.
   /// null pour un achat en caisse ou une commande d'une ancienne version.
   final String? paymentMethod;
+
+  /// Livrée par le livreur du client : à payer à la boutique avant la livraison.
+  /// null = pas su (achat en caisse, commande d'une ancienne version)
+  final bool? ownLivreur;
 
   /// Code à afficher : une livraison encore attendue
   String? get codeToShow => isDelivery && isOpen && deliveryStatus != 'delivered' ? deliveryCode : null;
@@ -253,6 +259,7 @@ class MyOrder {
         placedInApp: placedInApp || other.placedInApp,
         deliveryCode: other.deliveryCode ?? deliveryCode,
         paymentMethod: other.paymentMethod ?? paymentMethod,
+        ownLivreur: other.ownLivreur ?? ownLivreur,
       );
 
   Map<String, Object?> toJson() => {
@@ -272,6 +279,7 @@ class MyOrder {
         'item_count': itemCount,
         'delivery_code': deliveryCode,
         if (paymentMethod != null) 'payment_method': paymentMethod,
+        if (ownLivreur != null) 'own_livreur': ownLivreur,
       };
 }
 

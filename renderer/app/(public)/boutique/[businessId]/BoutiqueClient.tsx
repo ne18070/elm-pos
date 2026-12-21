@@ -14,6 +14,7 @@ import {
   deliveryDistance, deliveryZoneFor, hasDeliveryZones, normalizeLivreurCode, offersDelivery, type DeliveryLocation,
   type BoutiqueInfo, type BoutiqueProduct, type BoutiqueVariant, type BoutiqueCartItem,
 } from '@services/supabase/boutique';
+import { clearOrderRequest, orderRequestId, rememberAlreadySent } from '@/lib/order-request';
 import { shopDirectionsUrl } from '@/lib/shop-location';
 import { readCurrentPosition } from '@/lib/current-position';
 import { distanceLabel } from '@/lib/order-delivery';
@@ -563,6 +564,8 @@ export default function BoutiquePage() {
     setSubmitting(true);
     try {
       const result = await createBoutiqueOrder({
+        // Même identifiant si le client renvoie après une coupure : une seule commande
+        request_id:       orderRequestId(info.id),
         business_id:      info.id,
         customer_name:    customerName.trim(),
         customer_phone:   customerPhone.trim(),
@@ -579,8 +582,10 @@ export default function BoutiquePage() {
         items:            cart.map((i) => ({ product_id: i.product_id, variant_id: i.variant_id, name: i.name, price: i.price, quantity: i.quantity })),
         notes:            notes.trim() || undefined,
       });
+      clearOrderRequest(info.id);
+      if (result.changed) rememberAlreadySent(result.payment_token);
       // Invitation proposée sur la confirmation (bouton : un clic n'est jamais bloqué)
-      if (invitesLivreur) {
+      if (invitesLivreur && !result.changed) {
         rememberLivreurInvite(result.payment_token, {
           name: livreurName.trim(), phone: livreurPhone.trim(), shop: info.name,
         });
@@ -611,6 +616,10 @@ export default function BoutiquePage() {
             message = ['Des prix ont changé dans la boutique :', ...changes, 'Vérifiez le nouveau total avant de commander.'].join('\n');
           }
         }
+      }
+      // Coupure réseau (« Failed to fetch », « Load failed »… selon le navigateur)
+      if (/failed to fetch|load failed|networkerror|network request failed/i.test(message)) {
+        message = 'Pas de réponse de la boutique. Vérifiez votre connexion et réessayez : votre commande ne sera pas envoyée deux fois.';
       }
       setSubmitError(message.replace(/^[A-Z][A-Z_]+:\s*/, ''));
     } finally {
