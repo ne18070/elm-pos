@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import '../data/secure_values.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import 'business_header_client.dart';
@@ -57,8 +58,17 @@ class PartnerSession extends ChangeNotifier {
   /// d'un client.
   static Future<bool> hasSavedSession() async {
     if (_instance?.isSignedIn ?? false) return true;
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_storageKey) != null;
+    return _savedSessionExists();
+  }
+
+  /// Session enregistrée (trousseau / Keystore, jamais dans les sauvegardes). Illisible
+  /// pour le moment : supposée présente, comme une session qu'on n'a pas pu rafraîchir.
+  static Future<bool> _savedSessionExists() async {
+    try {
+      return await SecureValues.read(_storageKey) != null;
+    } on SecureValueUnavailable {
+      return true;
+    }
   }
 
   /// L'espace partenaire connecté empêche-t-il le compte client ? Pas pour un compte
@@ -116,8 +126,8 @@ class PartnerSession extends ChangeNotifier {
   static final partnerBrowsing = ValueNotifier<bool>(false);
 
   static Future<void> loadLivreurOnly() async {
+    final signedIn = await _savedSessionExists();
     final prefs = await SharedPreferences.getInstance();
-    final signedIn = prefs.getString(_storageKey) != null;
     livreurOnly.value = (prefs.getBool(_livreurOnlyKey) ?? false) && signedIn;
     teamHome.value = !livreurOnly.value && (prefs.getBool(_teamHomeKey) ?? false) && signedIn;
   }
@@ -140,7 +150,7 @@ class PartnerSession extends ChangeNotifier {
 
   /// Plus de session : l'annuaire redevient l'accueil
   static Future<void> _forget(SharedPreferences prefs) async {
-    await prefs.remove(_storageKey);
+    await SecureValues.delete(_storageKey);
     await prefs.remove(_livreurOnlyKey);
     await prefs.remove(_teamHomeKey);
     await prefs.remove(_teamBusinessesKey);
@@ -167,7 +177,15 @@ class PartnerSession extends ChangeNotifier {
 
   Future<void> _restore() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_storageKey);
+    final String? saved;
+    try {
+      saved = await SecureValues.read(_storageKey);
+    } on SecureValueUnavailable {
+      // Trousseau / Keystore indisponible : comme un échec réseau, la session reste
+      // enregistrée et la restauration est retentée à la prochaine ouverture
+      notifyListeners();
+      return;
+    }
     if (saved == null) {
       _restored = true;
       return;
@@ -214,7 +232,7 @@ class PartnerSession extends ChangeNotifier {
     if (state.event == AuthChangeEvent.signedOut) {
       await _forget(prefs);
     } else if (session != null) {
-      await prefs.setString(_storageKey, jsonEncode(session.toJson()));
+      await SecureValues.write(_storageKey, jsonEncode(session.toJson()));
     }
     notifyListeners();
   }

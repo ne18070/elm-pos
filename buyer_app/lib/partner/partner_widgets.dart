@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../services/crash_reporting.dart';
 import '../utils/format.dart';
 import 'partner_repository.dart';
+import '../widgets/open_external.dart';
+
+// Commun à toute l'app (lib/widgets/open_external.dart), gardé ici pour l'espace partenaire
+export '../widgets/open_external.dart' show openExternal;
 
 /// Formulaire modifié et pas enregistré : le retour (bouton, geste, flèche de la
 /// barre) demande « Quitter sans enregistrer ? ». Une sortie par Navigator.pop
@@ -100,20 +103,6 @@ void showPartnerToast(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// Renvoie false (et le dit) si aucune application n'a ouvert le lien
-Future<bool> openExternal(BuildContext context, Uri uri) async {
-  final messenger = ScaffoldMessenger.of(context);
-  bool opened;
-  try {
-    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  } catch (_) {
-    opened = false;
-  }
-  if (!opened) {
-    messenger.showSnackBar(const SnackBar(content: Text('Aucune application disponible pour ouvrir ce lien.')));
-  }
-  return opened;
-}
 
 /// Pastille de statut (couleurs du thème : lisible en clair comme en sombre).
 enum StatusTone { neutral, info, warning, success, danger }

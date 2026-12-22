@@ -35,6 +35,10 @@ name: Mobile Boutique — Android (APK)
 #   FIREBASE_API_KEY, FIREBASE_PROJECT_ID, FIREBASE_MESSAGING_SENDER_ID, FIREBASE_ANDROID_APP_ID
 #   (Console Firebase → Paramètres du projet → Vos applications → app Android com.elmapp.mobile).
 #   Absentes ou invalides : la build échoue (FIREBASE_OPTIONAL=true pour publier sans notifications).
+#
+# Variable ou secret MAPTILER_KEY (cartes et adresses du point de livraison) : clé MapTiler
+# dédiée à l'appli (console MapTiler → API keys). Absente : tuiles et adresses des serveurs
+# publics d'OpenStreetMap, interdits à une appli à fort trafic — ne publier qu'avec la clé.
 
 on:
   push:
@@ -243,6 +247,7 @@ jobs:
             echo "FIREBASE_PROJECT_ID=${{ vars.FIREBASE_PROJECT_ID || secrets.FIREBASE_PROJECT_ID }}"
             echo "FIREBASE_MESSAGING_SENDER_ID=${{ vars.FIREBASE_MESSAGING_SENDER_ID || secrets.FIREBASE_MESSAGING_SENDER_ID }}"
             echo "FIREBASE_ANDROID_APP_ID=${{ vars.FIREBASE_ANDROID_APP_ID || secrets.FIREBASE_ANDROID_APP_ID }}"
+            echo "MAPTILER_KEY=${{ vars.MAPTILER_KEY || secrets.MAPTILER_KEY }}"
           } > "$RUNNER_TEMP/dart-defines.env"
 
       # Un APK par architecture (~20 Mo chacun) : un APK universel dépasse la limite de

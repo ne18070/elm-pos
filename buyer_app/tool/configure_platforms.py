@@ -235,7 +235,44 @@ def configure_android() -> None:
         if '</application>' not in xml:
             fail('</application> introuvable dans AndroidManifest.xml')
         xml = xml.replace('</application>', provider + '    </application>', 1)
+    # Aucune sauvegarde des données de l'app (Google Drive, transfert vers un nouveau
+    # téléphone) : le secret du compte client et la session partenaire y étaient copiés,
+    # et un téléphone restauré devenait un clone du compte (sans code de transfert ni
+    # avis aux autres téléphones). Ils sont maintenant dans le Keystore
+    # (lib/data/secure_values.dart), dont les clés ne se restaurent pas : une copie
+    # restaurée serait de toute façon illisible (« Failed to unwrap key »).
+    # allowBackup="false" ne coupe que la sauvegarde cloud à partir d'Android 12 : le
+    # transfert d'appareil à appareil est exclu par dataExtractionRules.
+    # Le compte client se retrouve sur un nouveau téléphone par code de transfert, code
+    # de secours, clé d'accès ou SMS ; « Mon espace » revient avec le compte.
+    backup_attributes = {
+        'android:allowBackup': 'false',
+        'android:fullBackupContent': 'false',
+        'android:dataExtractionRules': '@xml/data_extraction_rules',
+    }
+    for name, value in backup_attributes.items():
+        if f'{name}=' in xml:
+            xml = re.sub(rf'{re.escape(name)}="[^"]*"', f'{name}="{value}"', xml, count=1)
+        else:
+            xml, n = re.subn(r'<application\b', f'<application\n        {name}="{value}"', xml, count=1)
+            if n != 1:
+                fail('balise <application> introuvable dans AndroidManifest.xml')
     manifest.write_text(xml, encoding='utf-8')
+    xml_dir = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'xml'
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    excluded = ''.join(
+        f'        <exclude domain="{domain}" path="."/>\n'
+        for domain in ('root', 'file', 'database', 'sharedpref', 'external')
+    )
+    (xml_dir / 'data_extraction_rules.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- Généré par tool/configure_platforms.py : aucune donnée de l\'app ne quitte le téléphone -->\n'
+        '<data-extraction-rules>\n'
+        f'    <cloud-backup>\n{excluded}    </cloud-backup>\n'
+        f'    <device-transfer>\n{excluded}    </device-transfer>\n'
+        '</data-extraction-rules>\n',
+        encoding='utf-8',
+    )
     filepaths = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'xml' / 'filepaths.xml'
     filepaths.parent.mkdir(parents=True, exist_ok=True)
     filepaths.write_text(
@@ -246,7 +283,7 @@ def configure_android() -> None:
         encoding='utf-8',
     )
     print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, POST_NOTIFICATIONS, '
-          'location, contacts, app links, in-app update (ota_update)')
+          'location, contacts, app links, in-app update (ota_update), no backup')
 
 
 def configure_ios() -> None:

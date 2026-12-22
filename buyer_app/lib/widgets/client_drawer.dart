@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../data/client_account.dart';
@@ -9,6 +8,7 @@ import '../partner/partner_session.dart';
 import '../services/app_rating.dart';
 import 'drawer_items.dart';
 import 'update_banner.dart';
+import 'open_external.dart';
 
 /// Menu latéral du client, sur le modèle de celui de l'espace partenaire :
 /// en-tête du compte, groupes Compte / Paramètres / Aide, déconnexion de ce
@@ -192,7 +192,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                       DrawerItem(
                         icon: Icons.privacy_tip_outlined,
                         label: 'Confidentialité',
-                        onTap: () => launchUrl(Uri.parse(AppConfig.privacyUrl), mode: LaunchMode.externalApplication),
+                        onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
                       ),
                     ],
                   ),

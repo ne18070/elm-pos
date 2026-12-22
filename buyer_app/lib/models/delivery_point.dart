@@ -96,3 +96,44 @@ String? shortAddressFromNominatim(Object? address) {
   }
   return parts.isEmpty ? null : parts.join(', ');
 }
+
+/// Même adresse courte (« rue, quartier, ville ») depuis le géocodage inverse MapTiler :
+/// une FeatureCollection, du plus précis au plus large, chaque élément typé
+/// (`place_type`) et accompagné de ses niveaux englobants (`context`).
+String? shortAddressFromMapTiler(Object? json) {
+  if (json is! Map) return null;
+  final features = json['features'];
+  if (features is! List) return null;
+  const streetTypes = {'address', 'road', 'street'};
+  const areaTypes = {'neighbourhood', 'neighborhood', 'locality', 'suburb', 'municipal_district'};
+  const cityTypes = {'place', 'municipality', 'city', 'town', 'village'};
+  String? street;
+  String? area;
+  String? city;
+
+  void consider(Iterable<String> types, String text, String number) {
+    if (text.isEmpty) return;
+    if (street == null && types.any(streetTypes.contains)) {
+      street = number.isEmpty ? text : '$number $text';
+    } else if (area == null && types.any(areaTypes.contains)) {
+      area = text;
+    } else if (city == null && types.any(cityTypes.contains)) {
+      city = text;
+    }
+  }
+
+  for (final feature in features.whereType<Map>()) {
+    final types = [for (final t in (feature['place_type'] as List?) ?? const []) '$t'];
+    consider(types, '${feature['text'] ?? ''}'.trim(), '${feature['address'] ?? ''}'.trim());
+    // Niveaux englobants : id « neighbourhood.123 », « municipality.456 »…
+    for (final level in ((feature['context'] as List?) ?? const []).whereType<Map>()) {
+      final type = '${level['id'] ?? ''}'.split('.').first;
+      consider([type], '${level['text'] ?? ''}'.trim(), '');
+    }
+  }
+  final parts = <String>[];
+  for (final part in [street, area, city]) {
+    if (part != null && !parts.contains(part)) parts.add(part);
+  }
+  return parts.isEmpty ? null : parts.join(', ');
+}

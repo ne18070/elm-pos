@@ -53,6 +53,12 @@ dependencies:
   in_app_review: ^2.0.12
   # Empreinte des jetons dans les clés de note de l'app (jamais le jeton lui-même)
   crypto: ^3.0.6
+  # Secret du compte client et session partenaire : trousseau iOS / Keystore Android,
+  # jamais dans les sauvegardes du téléphone (lib/data/secure_values.dart)
+  flutter_secure_storage: ^11.2.0
+  # Miniature (640 px) envoyée avec chaque photo produit : les listes n'en chargent
+  # pas la version entière (lib/utils/product_thumbnail.dart)
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

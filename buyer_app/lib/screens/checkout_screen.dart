@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../data/boutique_repository.dart';
@@ -29,6 +28,7 @@ import 'confirmation_screen.dart';
 import 'join_account_screen.dart';
 import 'location_picker_screen.dart';
 import 'sms_code_screen.dart';
+import '../widgets/open_external.dart';
 
 /// Panier + coordonnées + réception + paiement → create_boutique_order.
 ///
@@ -356,7 +356,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     } on PostgrestException catch (e) {
       if (mounted) {
         setState(() {
-          _submitError = e.message;
+          _submitError = clientServerMessage(
+            e,
+            fallback: 'Vérification du numéro impossible pour le moment. Réessayez dans un instant.',
+          );
           _submitting = false;
         });
       }
@@ -402,7 +405,12 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       token = sent.token;
       alreadySent = sent.changed;
     } on PostgrestException catch (e) {
-      var message = orderErrorMessage(e.message);
+      // Erreur technique : jamais montrée telle quelle. Rien n'est créé deux fois en
+      // réessayant (même identifiant d'envoi, migration 255).
+      var message = isTechnicalServerError(e)
+          ? 'La boutique n’a pas pu enregistrer la commande pour le moment. Réessayez dans un instant : '
+              'elle ne sera pas envoyée deux fois.'
+          : orderErrorMessage(e.message);
       if (e.message.startsWith('FRAIS_LIVRAISON_MODIFIES') || e.message.startsWith('PRIX_MODIFIES')) {
         // Nouveau total affiché : le client le revoit avant de commander. Les prix aussi
         // sont relus : les frais dépendent du sous-total (gratuits dès un montant).
@@ -517,7 +525,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
     // Son livreur sans l'appli : invité depuis le WhatsApp du client (lien de
     // téléchargement, se connecter avec CE numéro) ; la commande l'attend 7 jours
     if (invites) {
-      unawaited(launchUrl(
+      // Échec (pas de WhatsApp) : dit tout de suite, sinon le livreur n'est jamais invité
+      unawaited(openExternal(
+        context,
+        failureMessage: 'WhatsApp ne s’est pas ouvert. Prévenez votre livreur : il installe '
+            'ELM Boutique et se connecte avec son numéro, la commande l’attend 7 jours.',
         Uri.parse('https://wa.me/${whatsAppNumber(_livreurPhone.text)}?text=${Uri.encodeComponent(
           livreurInviteMessage(
             livreurName: _livreurName.text.trim(),
@@ -525,8 +537,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             livreurPhone: withCountryCode(_livreurPhone.text),
           ),
         )}'),
-        mode: LaunchMode.externalApplication,
-      ).catchError((Object _) => false));
+      ));
     }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(

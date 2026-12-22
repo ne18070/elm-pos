@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../utils/format.dart';
+import 'open_external.dart';
 
 /// Appelle la boutique : directement si elle n'a qu'un numéro, sinon le client choisit.
 Future<void> callShop(BuildContext context, String? phone, String? phone2) async {
@@ -31,7 +32,7 @@ Future<void> callShop(BuildContext context, String? phone, String? phone2) async
             ),
           ),
         );
-  if (chosen != null) await launchUrl(Uri(scheme: 'tel', path: chosen.replaceAll(' ', '')));
+  if (chosen != null && context.mounted) await openExternal(context, Uri(scheme: 'tel', path: chosen.replaceAll(' ', '')));
 }
 
 /// Ouvre une discussion WhatsApp avec la boutique (numéro local complété de +221)

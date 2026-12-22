@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 
+import '../config.dart';
 import '../models/delivery_point.dart';
 
 /// Position impossible à obtenir, avec un message pour le client et, le cas
@@ -150,11 +151,13 @@ class LocationService {
     }
   }
 
-  /// Adresse approximative d'un point (Nominatim, OpenStreetMap) pour préremplir
-  /// le champ « Adresse » quand le client ne l'a pas encore saisie. Un appel par
-  /// point confirmé, avec l'identifiant de l'appli exigé par la politique
-  /// d'usage de Nominatim. null en cas d'échec : le client tape son adresse.
+  /// Adresse approximative d'un point pour préremplir le champ « Adresse » quand le
+  /// client ne l'a pas encore saisie. Un appel par point confirmé. MapTiler en
+  /// production (AppConfig.mapTilerKey) ; sans clé (dev), Nominatim d'OpenStreetMap,
+  /// avec l'identifiant de l'appli exigé par sa politique d'usage. null en cas
+  /// d'échec : le client tape son adresse.
   static Future<String?> addressOf(double latitude, double longitude) async {
+    if (AppConfig.mapTilerKey.isNotEmpty) return _mapTilerAddressOf(latitude, longitude);
     try {
       final uri = Uri.https('nominatim.openstreetmap.org', '/reverse', {
         'format': 'jsonv2',
@@ -170,6 +173,22 @@ class LocationService {
       if (response.statusCode != 200) return null;
       final json = jsonDecode(utf8.decode(response.bodyBytes));
       return json is Map ? shortAddressFromNominatim(json['address']) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Géocodage inverse MapTiler (`/geocoding/{lng},{lat}.json`, longitude d'abord)
+  static Future<String?> _mapTilerAddressOf(double latitude, double longitude) async {
+    try {
+      final uri = Uri.https(
+        'api.maptiler.com',
+        '/geocoding/${longitude.toStringAsFixed(6)},${latitude.toStringAsFixed(6)}.json',
+        {'key': AppConfig.mapTilerKey, 'language': 'fr'},
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) return null;
+      return shortAddressFromMapTiler(jsonDecode(utf8.decode(response.bodyBytes)));
     } catch (_) {
       return null;
     }

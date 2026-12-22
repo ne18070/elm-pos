@@ -74,4 +74,56 @@ void main() {
       expect(shortAddressFromNominatim({'country': 'Sénégal'}), isNull);
     });
   });
+
+  group('shortAddressFromMapTiler', () {
+    test('rue, quartier et ville lus dans les éléments et leurs niveaux englobants', () {
+      expect(
+        shortAddressFromMapTiler({
+          'type': 'FeatureCollection',
+          'features': [
+            {
+              'place_type': ['address'],
+              'text': 'Rue 10',
+              'address': '12',
+              'context': [
+                {'id': 'neighbourhood.1', 'text': 'Médina'},
+                {'id': 'municipality.2', 'text': 'Dakar'},
+                {'id': 'country.3', 'text': 'Sénégal'},
+              ],
+            },
+            {'place_type': ['neighbourhood'], 'text': 'Médina'},
+            {'place_type': ['country'], 'text': 'Sénégal'},
+          ],
+        }),
+        '12 Rue 10, Médina, Dakar',
+      );
+    });
+
+    test('sans rue : quartier et ville ; doublons retirés', () {
+      expect(
+        shortAddressFromMapTiler({
+          'features': [
+            {'place_type': ['neighbourhood'], 'text': 'Ouakam'},
+            {'place_type': ['municipality'], 'text': 'Dakar'},
+            {'place_type': ['place'], 'text': 'Dakar'},
+          ],
+        }),
+        'Ouakam, Dakar',
+      );
+    });
+
+    test('réponse vide ou inattendue : null (le client tape son adresse)', () {
+      expect(shortAddressFromMapTiler(null), isNull);
+      expect(shortAddressFromMapTiler({'features': []}), isNull);
+      expect(shortAddressFromMapTiler({'message': 'Invalid key'}), isNull);
+      expect(
+        shortAddressFromMapTiler({
+          'features': [
+            {'place_type': ['country'], 'text': 'Sénégal'},
+          ],
+        }),
+        isNull,
+      );
+    });
+  });
 }

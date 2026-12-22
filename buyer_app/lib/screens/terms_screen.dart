@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../widgets/open_external.dart';
 
 /// Conditions d'utilisation (EULA) — résumé de renderer/app/(marketing)/conditions.
 ///
@@ -20,7 +20,7 @@ class TermsScreen extends StatefulWidget {
 class _TermsScreenState extends State<TermsScreen> {
   bool _agreed = false;
 
-  void _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  void _open(String url) => openExternal(context, Uri.parse(url));
 
   @override
   Widget build(BuildContext context) {

@@ -14,6 +14,7 @@ import '../models/my_order.dart';
 import '../partner/partner_session.dart';
 import '../utils/format.dart';
 import 'local_store.dart';
+import 'secure_values.dart';
 
 /// Compte client de cette installation (migration 178), sans mot de passe ni OTP.
 ///
@@ -77,7 +78,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     final prefs = await SharedPreferences.getInstance();
     _disconnected = prefs.getString(_disconnectedKey) != null;
     final raw = prefs.getString(_profileKey);
-    if (raw == null || prefs.getString(_secretKey) == null) {
+    if (raw == null || !await _hasSecret()) {
       if (_disconnected) notifyListeners();
       return;
     }
@@ -101,14 +102,26 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
     }
   }
 
+  /// Secret de ce téléphone, dans le trousseau / Keystore (jamais dans les sauvegardes).
+  /// Illisible pour le moment : [SecureValueUnavailable], et surtout pas un nouveau
+  /// secret, qui ferait perdre le compte de ce téléphone.
   Future<String> _secret() async {
-    final prefs = await SharedPreferences.getInstance();
-    final existing = prefs.getString(_secretKey);
+    final existing = await SecureValues.read(_secretKey);
     if (existing != null) return existing;
     final random = Random.secure();
     final secret = List.generate(32, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
-    await prefs.setString(_secretKey, secret);
+    await SecureValues.write(_secretKey, secret);
     return secret;
+  }
+
+  /// Un secret existe sur ce téléphone. Illisible pour le moment : supposé présent
+  /// (une panne passagère du trousseau ne doit pas faire oublier le compte).
+  Future<bool> _hasSecret() async {
+    try {
+      return await SecureValues.read(_secretKey) != null;
+    } on SecureValueUnavailable {
+      return true;
+    }
   }
 
   /// Crée le compte ou met à jour le profil. [fcmToken] null = jeton inchangé.
@@ -359,7 +372,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// téléphone. Les boutiques gardent leurs propres données.
   Future<void> deleteAccount() async {
     final prefs = await SharedPreferences.getInstance();
-    final secret = prefs.getString(_secretKey);
+    final secret = await SecureValues.read(_secretKey);
     if (secret != null) {
       await _db.rpc('client_app_delete', params: {'p_secret': secret});
     }
@@ -395,7 +408,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
       // Hors ligne : la déconnexion échouera plus bas de toute façon
     }
     final prefs = await SharedPreferences.getInstance();
-    final secret = prefs.getString(_secretKey);
+    final secret = await SecureValues.read(_secretKey);
     var deleted = false;
     if (secret != null) {
       final data = await _db.rpc('client_app_sign_out', params: {'p_secret': secret});
@@ -418,7 +431,8 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
               if (id.contains('|')) id.substring(id.indexOf('|') + 1),
           }
         : const <String>{};
-    for (final key in [_secretKey, _profileKey, _sentTokenKey, _sentAtKey, _itemsUploadedKey, _itemsPendingKey]) {
+    await SecureValues.delete(_secretKey);
+    for (final key in [_profileKey, _sentTokenKey, _sentAtKey, _itemsUploadedKey, _itemsPendingKey]) {
       await prefs.remove(key);
     }
     await _store.clearAccountData(keepTokens: keep);
@@ -613,8 +627,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   /// Récupération par SMS demandée depuis ce téléphone : en attente (délai
   /// restant), annulée par le compte, ou aucune
   Future<({String status, Duration wait})> recoveryStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (prefs.getString(_secretKey) == null) return (status: 'none', wait: Duration.zero);
+    if (!await _hasSecret()) return (status: 'none', wait: Duration.zero);
     try {
       final data = await _db.rpc('client_app_recovery_status', params: {'p_secret': await _secret()});
       final map = data is Map ? data : const {};

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, PostgrestException;
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/local_store.dart';
 import '../services/location_service.dart';
@@ -630,9 +629,10 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
     }
     final text = arrivingWhatsAppMessage(order, shopName: shop.name, currency: shop.currency);
     showPartnerToast(context, 'Ce client n’a pas l’appli : envoyez le message WhatsApp');
-    await launchUrl(
+    await openExternal(
+      context,
       Uri.parse('https://wa.me/${whatsAppNumber(phone)}?text=${Uri.encodeComponent(text)}'),
-      mode: LaunchMode.externalApplication,
+      failureMessage: 'Impossible d’ouvrir WhatsApp sur ce téléphone.',
     );
   }
 
@@ -1404,7 +1404,7 @@ class _DeliveryCard extends StatelessWidget {
                     ),
                     if (directions != null)
                       TextButton(
-                        onPressed: () => launchUrl(directions, mode: LaunchMode.externalApplication),
+                        onPressed: () => openExternal(context, directions),
                         child: const Text('Itinéraire'),
                       ),
                   ],

@@ -9,9 +9,9 @@ import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
+import '../widgets/open_external.dart';
 
 /// Deux canaux Android, jamais mélangés :
 ///  * installée depuis Google Play (build ELM_DISTRIBUTION=play, ou installateur
@@ -288,7 +288,7 @@ class UpdateService {
         _lastCheck = null;
         if (retry == true) return _install(context, release, mandatory: mandatory);
         if (retry == false) {
-          await launchUrl(Uri.parse(AppConfig.downloadPageUrl), mode: LaunchMode.externalApplication);
+          await openExternal(context, Uri.parse(AppConfig.downloadPageUrl));
         }
         return false;
     }

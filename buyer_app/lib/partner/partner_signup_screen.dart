@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
@@ -8,6 +7,7 @@ import '../data/local_store.dart';
 import '../widgets/contact_sheet.dart';
 import 'partner_repository.dart';
 import 'partner_session.dart';
+import '../widgets/open_external.dart';
 
 /// Nom de boutique saisi à l'inscription, repris à la première connexion si l'email
 /// devait d'abord être confirmé (pas de session pour créer la boutique tout de suite).
@@ -331,11 +331,11 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
                 alignment: WrapAlignment.center,
                 children: [
                   TextButton(
-                    onPressed: () => launchUrl(Uri.parse(AppConfig.termsUrl), mode: LaunchMode.externalApplication),
+                    onPressed: () => openExternal(context, Uri.parse(AppConfig.termsUrl)),
                     child: const Text('Conditions'),
                   ),
                   TextButton(
-                    onPressed: () => launchUrl(Uri.parse(AppConfig.privacyUrl), mode: LaunchMode.externalApplication),
+                    onPressed: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
                     child: const Text('Confidentialité'),
                   ),
                   TextButton(

@@ -3,26 +3,38 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../models/delivery_point.dart';
 
-/// Fond de carte commun (choix du point de livraison, aperçu) : tuiles
-/// OpenStreetMap, attribution obligatoire. `--dart-define=MAP_TILE_URL=…`
-/// remplace le serveur de tuiles (ex. un fournisseur avec clé, si l'usage
-/// dépasse ce que permet la politique d'OpenStreetMap).
+/// Fond de carte commun (choix du point de livraison, aperçu, position de la boutique).
+///
+/// Production : tuiles MapTiler (`--dart-define=MAPTILER_KEY=…`, variable de CI). Les
+/// serveurs publics d'OpenStreetMap interdisent l'usage par une appli à fort trafic :
+/// ils ne servent qu'en développement, sans clé. `--dart-define=MAP_TILE_URL=…` remplace
+/// le serveur de tuiles dans tous les cas. Attribution obligatoire dans les deux cas.
 class ElmMap {
   ElmMap._();
 
-  static const tileUrl = String.fromEnvironment(
-    'MAP_TILE_URL',
-    defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  );
+  static const mapTilerKey = AppConfig.mapTilerKey;
+  static const _customTileUrl = String.fromEnvironment('MAP_TILE_URL');
+
+  static bool get usesMapTiler => _customTileUrl.isEmpty && mapTilerKey.isNotEmpty;
+
+  /// Tuiles 256 px non « retina » : moins de données mobiles, lisible au zoom de rue
+  static String get tileUrl {
+    if (_customTileUrl.isNotEmpty) return _customTileUrl;
+    if (mapTilerKey.isNotEmpty) {
+      return 'https://api.maptiler.com/maps/streets-v2/256/{z}/{x}/{y}.png?key=$mapTilerKey';
+    }
+    return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  }
 
   /// Dakar : centre de la carte quand on ne connaît encore aucune position
   static const defaultCenter = LatLng(14.6928, -17.4467);
 
   static TileLayer tiles() => TileLayer(
         urlTemplate: tileUrl,
-        // Exigé par la politique d'usage des tuiles OpenStreetMap
+        // Identifie l'appli auprès du serveur de tuiles (exigé par OpenStreetMap)
         userAgentPackageName: 'com.elmapp.mobile',
         maxNativeZoom: 19,
       );
@@ -30,11 +42,14 @@ class ElmMap {
   // En bas à gauche : le bas à droite accueille le bouton « Ma position »
   static Widget attribution() => SimpleAttributionWidget(
         alignment: Alignment.bottomLeft,
-        source: const Text('OpenStreetMap'),
+        // MapTiler exige « © MapTiler © OpenStreetMap contributors »
+        source: Text(usesMapTiler ? '© MapTiler © OpenStreetMap' : 'OpenStreetMap'),
         onTap: () => launchUrl(
-          Uri.parse('https://www.openstreetmap.org/copyright'),
+          Uri.parse(
+            usesMapTiler ? 'https://www.maptiler.com/copyright/' : 'https://www.openstreetmap.org/copyright',
+          ),
           mode: LaunchMode.externalApplication,
-        ),
+        ).then((_) {}, onError: (Object _) {}),
       );
 }
 

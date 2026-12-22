@@ -22,6 +22,12 @@ class AppConfig {
 
   static bool get isConfigured => supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
 
+  /// Cartes et adresses (tuiles + géocodage inverse) : MapTiler en production
+  /// (variable de CI MAPTILER_KEY). Clé publique par nature, embarquée dans l'appli :
+  /// une clé dédiée à l'appli mobile, suivie dans la console MapTiler. Vide (dev) :
+  /// serveurs publics d'OpenStreetMap, interdits à une appli à fort trafic.
+  static const mapTilerKey = String.fromEnvironment('MAPTILER_KEY');
+
   /// Canal de distribution Android : « play » pour l'AAB envoyé sur Google Play
   /// (--dart-define=ELM_DISTRIBUTION=play), « apk » pour l'APK du site. Décide du
   /// mécanisme de mise à jour (UpdateService).

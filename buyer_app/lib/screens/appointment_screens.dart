@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
@@ -18,6 +17,7 @@ import '../widgets/common.dart';
 import '../utils/format.dart';
 import '../utils/server_message.dart';
 import '../widgets/phone_field.dart';
+import '../widgets/open_external.dart';
 
 /// Demande de rendez-vous : prestation (facultative), jour, créneau souhaité, coordonnées.
 /// La boutique confirme, propose une autre heure ou refuse ; le client est prévenu.
@@ -584,7 +584,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
             if ((a.businessPhone ?? '').isNotEmpty) ...[
               const SizedBox(height: 20),
               OutlinedButton.icon(
-                onPressed: () => launchUrl(Uri(scheme: 'tel', path: a.businessPhone)),
+                onPressed: () => openExternal(context, Uri(scheme: 'tel', path: a.businessPhone!.replaceAll(' ', ''))),
                 icon: const Icon(Icons.call_outlined, size: 18),
                 label: const Text('Appeler l’établissement'),
               ),

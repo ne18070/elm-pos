@@ -83,7 +83,9 @@ class PushService {
         // Ce téléphone vient d'être déconnecté de son compte (récupération sur un
         // autre téléphone) : l'avis s'affiche tout de suite, pas au prochain appel
         if (message.data['kind'] == 'signed_out') unawaited(ClientAccount.instance.checkConnection());
-        _showInApp(message);
+        // iOS affiche déjà la bannière système (setForegroundNotificationPresentationOptions
+        // ci-dessus) : le bandeau de l'app la doublait. Android n'affiche rien app ouverte.
+        if (defaultTargetPlatform != TargetPlatform.iOS) _showInApp(message);
         // App ouverte : la notification est vue, pas de pastille
         unawaited(clearBadge());
       });
@@ -144,7 +146,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
       if (!_isAuthorized(settings.authorizationStatus)) return false;
-      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final token = await _token();
       if (token == null) return false;
       await _repository.registerPushDevice(trackingToken, token, _platform);
       return true;
@@ -162,7 +164,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.getNotificationSettings();
       if (!_isAuthorized(settings.authorizationStatus)) return false;
-      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final token = await _token();
       if (token == null) return false;
       await _repository.registerPushDevice(trackingToken, token, _platform);
       return true;
@@ -180,7 +182,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
       if (!_isAuthorized(settings.authorizationStatus)) return false;
-      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final token = await _token();
       if (token == null) return false;
       await _repository.registerOrderPushDevice(orderToken, token, _platform);
       return true;
@@ -196,7 +198,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
       if (!_isAuthorized(settings.authorizationStatus)) return false;
-      final fcm = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final fcm = await _token();
       if (fcm == null) return false;
       await _repository.registerAppointmentPushDevice(token, fcm, _platform);
       return true;
@@ -210,7 +212,7 @@ class PushService {
   Future<void> unsubscribe(String trackingToken) async {
     if (!_ready) return;
     try {
-      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final token = await _token();
       if (token != null) await _repository.unregisterPushDevice(trackingToken, token);
     } catch (error) {
       debugPrint('Désabonnement impossible : $error');
@@ -224,7 +226,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
       if (!_isAuthorized(settings.authorizationStatus)) return null;
-      return _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      return await _token();
     } catch (error) {
       debugPrint('Jeton de notification indisponible : $error');
       return null;
@@ -232,6 +234,38 @@ class PushService {
   }
 
   String get platform => _platform;
+
+  Future<String?>? _tokenRequest;
+
+  /// Attente du jeton APNs sur iOS (il arrive peu après l'acceptation de la permission)
+  static const _apnsRetries = 5;
+  static const _apnsDelay = Duration(seconds: 1);
+
+  /// Jeton FCM de ce téléphone. Sur iOS, Firebase ne le donne qu'une fois reçu le jeton
+  /// APNs d'Apple, qui arrive peu APRÈS l'acceptation de la permission : appelé tout de
+  /// suite, getToken() échouait (apns-token-not-set) et la première commande ou le
+  /// premier suivi n'était pas abonné. Null : toujours pas de jeton APNs (rattrapé par
+  /// onTokenRefresh et au lancement suivant). Appels simultanés : une seule attente.
+  Future<String?> _token() async {
+    final cached = _deviceToken;
+    if (cached != null) return cached;
+    return _tokenRequest ??= _fetchToken().whenComplete(() => _tokenRequest = null);
+  }
+
+  Future<String?> _fetchToken() async {
+    final messaging = FirebaseMessaging.instance;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      var apns = await messaging.getAPNSToken();
+      for (var i = 0; apns == null && i < _apnsRetries; i++) {
+        await Future<void>.delayed(_apnsDelay);
+        apns = await messaging.getAPNSToken();
+      }
+      if (apns == null) return null;
+    }
+    final token = await messaging.getToken();
+    if (token != null) _deviceToken = token;
+    return token;
+  }
 
   /// Jeton FCM déjà obtenu sur ce téléphone, sans demander la permission
   /// (désinscription de l'espace partenaire à la déconnexion)
@@ -253,7 +287,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.getNotificationSettings();
       if (!_isAuthorized(settings.authorizationStatus)) return;
-      final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      final token = await _token();
       if (token != null) await _repository.clearPushBadge(token);
     } catch (error) {
       debugPrint('Compteur de notifications non remis à zéro : $error');
@@ -274,7 +308,7 @@ class PushService {
   }
 
   Future<void> _registerAllTracked() async {
-    final token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+    final token = await _token();
     if (token == null) return;
     // Les ordres synchronisés (boutique liée) ne sont pas abonnés : le serveur les
     // notifie via la liaison et revérifie le numéro de l'ordre à chaque envoi. Un
@@ -330,7 +364,12 @@ class PushService {
       error = '$e';
     }
     try {
-      token = _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      token = await _token();
+      // Permission accordée mais rien d'Apple : capability Push absente du build
+      // (IOS_PUSH_ENABLED) ou réseau Apple injoignable
+      if (token == null && defaultTargetPlatform == TargetPlatform.iOS && status != null && _isAuthorized(status)) {
+        error ??= 'Jeton Apple (APNs) non reçu';
+      }
     } catch (e) {
       error ??= '$e';
     }
@@ -350,7 +389,7 @@ class PushService {
     try {
       final settings = await FirebaseMessaging.instance.requestPermission();
       if (!_isAuthorized(settings.authorizationStatus)) return false;
-      _deviceToken ??= await FirebaseMessaging.instance.getToken();
+      await _token();
       await _refreshRegistrations(FirebaseMessaging.instance);
       return true;
     } catch (error) {

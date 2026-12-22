@@ -312,6 +312,20 @@ class PartnerRepository {
           bytes,
           fileOptions: FileOptions(upsert: true, contentType: ext == 'png' ? 'image/png' : 'image/jpeg'),
         );
+    // Miniature pour les listes : un plus, son échec ne bloque jamais l'enregistrement
+    // (les listes chargent alors la photo entière ; le script de rattrapage la crée)
+    try {
+      final thumb = await makeProductThumbnail(bytes);
+      if (thumb != null) {
+        await _db.storage.from('product-images').uploadBinary(
+              productThumbPath(path),
+              thumb,
+              fileOptions: const FileOptions(upsert: true, contentType: 'image/jpeg'),
+            );
+      }
+    } catch (error, stack) {
+      CrashReporting.record(error, stack, reason: 'Miniature produit');
+    }
     return _db.storage.from('product-images').getPublicUrl(path);
   }
 
