@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   Building2, Printer, Wifi, ChevronDown, MessageCircle,
   UserCircle, Package, Archive, ShieldCheck,
-  Briefcase, Globe, Settings2, Wrench, UtensilsCrossed, Gift, Code2, Star
+  Briefcase, Globe, Settings2, Wrench, UtensilsCrossed, Gift, Code2, Star, Sun
 } from 'lucide-react';
 
 import { useAuthStore } from '@/store/auth';
@@ -32,6 +32,7 @@ import { RestaurantSettingsSection } from './RestaurantSettingsSection';
 import { LoyaltySettingsSection } from './LoyaltySettingsSection';
 import { ApiKeysSection } from './ApiKeysSection';
 import { ReviewsSection } from './ReviewsSection';
+import { MorningSummarySection } from './MorningSummarySection';
 import { hasFeature } from '@/lib/permissions';
 
 /** WhatsApp Business (Meta) : en attente de validation de l'app — voir le commentaire de S_ADMIN dans nav-config. */
@@ -294,6 +295,14 @@ export default function SettingsPage() {
             <UserCircle className="w-4 h-4 text-content-muted" />
             <h3 className="text-[11px] font-black uppercase tracking-[0.2em] text-content-muted">Compte Utilisateur</h3>
           </div>
+
+          {/* Résumé du matin de l'app (migration 260) : envoyé au propriétaire, à l'admin et
+              au manager — réglage personnel, aussi dans l'app (Notifications) */}
+          {hasRole(user?.role, 'manager') && (
+            <SettingsSection id="notifications" title="Résumé du matin (app mobile)" icon={Sun} isOpen={openSections.notifications} onToggle={toggle}>
+              <MorningSummarySection />
+            </SettingsSection>
+          )}
 
           <div className="card p-6 bg-surface-card border-surface-border">
             <AccountSection />

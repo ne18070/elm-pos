@@ -168,7 +168,10 @@ class ProductShare {
 
   /// Ouvre la feuille de partage. [context] : celui du bouton touché (iPad : la feuille
   /// s'y ancre, sinon le partage échoue).
-  static Future<void> share(BuildContext context, ShareItem item) async {
+  ///
+  /// false : feuille fermée sans partager, ou partage impossible. true sinon — y compris
+  /// quand le téléphone ne dit pas ce qui a été choisi (ShareResultStatus.unavailable).
+  static Future<bool> share(BuildContext context, ShareItem item) async {
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -183,7 +186,7 @@ class ProductShare {
     final text = image != null && image.isCard ? buildCaption(item) : buildText(item);
 
     try {
-      await SharePlus.instance.share(
+      final result = await SharePlus.instance.share(
         ShareParams(
           text: text,
           subject: item.name.trim(),
@@ -191,11 +194,13 @@ class ProductShare {
           sharePositionOrigin: origin,
         ),
       );
+      return result.status != ShareResultStatus.dismissed;
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'product_share');
       messenger?.showSnackBar(
         const SnackBar(content: Text('Le partage n’a pas pu s’ouvrir. Réessayez.')),
       );
+      return false;
     }
   }
 

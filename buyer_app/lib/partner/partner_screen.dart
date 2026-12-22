@@ -24,6 +24,7 @@ import 'livreur_cash.dart';
 import 'livreur_home.dart';
 import 'livreur_phone_login_screen.dart';
 import 'orders_tab.dart';
+import 'daily_pick.dart';
 import 'partner_alert_cleanup.dart';
 import 'partner_drawer.dart';
 import 'partner_login_screen.dart';
@@ -49,7 +50,9 @@ import 'shop_settings_screen.dart';
 import '../services/crash_reporting.dart';
 
 /// Onglet ouvert par une alerte push de la boutique (/api/client-push/shop-alert)
-enum PartnerAlertTarget { appointments, orders, workshop, deliveries }
+/// Migration 260 (résumé du matin) : [dailyPick] carte « À la une », [offers] produits /
+/// prestations, [shop] « Ma boutique », [invite] « Inviter mes contacts ».
+enum PartnerAlertTarget { appointments, orders, workshop, deliveries, dailyPick, offers, shop, invite }
 
 /// Alerte push touchée : lien `/partenaire/<cible>?business=<id>[&commande=<id>]`
 class PartnerAlert {
@@ -61,16 +64,38 @@ class PartnerAlert {
   /// Commande en ligne à ouvrir directement (nouvelle commande)
   final String? orderId;
 
-  /// null : ce n'est pas un lien de l'espace partenaire
+  /// null : ce n'est pas un lien de l'espace partenaire.
+  ///
+  /// Résumé du matin (migration 260), liens que la version 1.3.0 comprend aussi :
+  /// - « À la une » = lien direct de l'élément + `a_la_une=1`
+  ///   (`/boutique/<id boutique>?produit=<id>&a_la_une=1`) : 1.3.0 ouvre la fiche publique
+  ///   (bouton « Partager ») ; ici, la carte « À la une » de l'espace partenaire ;
+  /// - conseils = `/partenaire/livraisons?business=<id>&ecran=<écran>` : 1.3.0 ouvre
+  ///   l'espace sans changer d'onglet ; ici, [ecran] désigne l'écran.
   static PartnerAlert? fromUri(Uri uri) {
     final segments = uri.pathSegments;
-    if (segments.isEmpty || segments.first != 'partenaire') return null;
-    final target = switch (segments.length > 1 ? segments[1] : '') {
-      'commandes' => PartnerAlertTarget.orders,
-      'atelier' => PartnerAlertTarget.workshop,
-      'livraisons' => PartnerAlertTarget.deliveries,
-      _ => PartnerAlertTarget.appointments,
+    if (segments.isEmpty) return null;
+    if ((segments.first == 'boutique' || segments.first == 'services') &&
+        segments.length > 1 &&
+        uri.queryParameters['a_la_une'] == '1' &&
+        isUuid(segments[1])) {
+      return PartnerAlert(businessId: segments[1].toLowerCase(), target: PartnerAlertTarget.dailyPick);
+    }
+    if (segments.first != 'partenaire') return null;
+    final screen = switch (uri.queryParameters['ecran']) {
+      'a-la-une' => PartnerAlertTarget.dailyPick,
+      'catalogue' => PartnerAlertTarget.offers,
+      'ma-boutique' => PartnerAlertTarget.shop,
+      'inviter' => PartnerAlertTarget.invite,
+      _ => null,
     };
+    final target = screen ??
+        switch (segments.length > 1 ? segments[1] : '') {
+          'commandes' => PartnerAlertTarget.orders,
+          'atelier' => PartnerAlertTarget.workshop,
+          'livraisons' => PartnerAlertTarget.deliveries,
+          _ => PartnerAlertTarget.appointments,
+        };
     final business = uri.queryParameters['business'];
     final order = uri.queryParameters['commande'];
     return PartnerAlert(
@@ -590,6 +615,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsScreen(
+          // Résumé du matin : responsables de la boutique (migration 260)
+          extra: business != null && const {'owner', 'admin', 'manager'}.contains(business.role)
+              ? MorningSummarySwitch(repository: _repository, business: business)
+              : null,
           enabledMessage: business == null
               ? 'Ce téléphone peut recevoir les notifications d’ELM Boutique.'
               : business.hasServices && !business.sellsProducts
@@ -916,10 +945,28 @@ class _ProductsHomeState extends State<_ProductsHome> {
   /// Alerte touchée : l'onglet concerné (une commande ou une demande arrive : la
   /// boutique reçoit déjà des clients, la navigation complète s'affiche)
   Future<void> _openAlert(PartnerAlert alert) async {
+    // Résumé du matin (migration 260) : l'écran du conseil, sans changer la navigation
+    switch (alert.target) {
+      case PartnerAlertTarget.dailyPick || PartnerAlertTarget.offers:
+        final business = _business;
+        // Carte « À la une » : en haut de la liste des produits en ligne (des
+        // prestations pour un établissement sans produits)
+        if (alert.target == PartnerAlertTarget.dailyPick) setState(() => _visibility = _Visibility.online);
+        _openSetupTarget(business == null || business.sellsProducts ? SetupTarget.products : SetupTarget.catalog);
+        return;
+      case PartnerAlertTarget.shop:
+        _openSetupTarget(SetupTarget.shop);
+        return;
+      case PartnerAlertTarget.invite:
+        await _openInviteClients();
+        return;
+      default:
+        break;
+    }
     final tab = switch (alert.target) {
       PartnerAlertTarget.orders => PartnerTab.orders,
       PartnerAlertTarget.appointments || PartnerAlertTarget.workshop => PartnerTab.workshop,
-      PartnerAlertTarget.deliveries => null,
+      _ => null,
     };
     if (tab == null) return;
     if (_navPhase == PartnerNavPhase.onboarding) await _unlockFullNav(announce: false);
@@ -1557,6 +1604,16 @@ class _ProductsHomeState extends State<_ProductsHome> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          // « À la une » à partager en statut (migration 260) : liste en ligne, sans recherche
+          if (_visibility == _Visibility.online && _search.trim().isEmpty && onlineCount > 0)
+            SliverToBoxAdapter(
+              child: DailyPickCard(
+                key: ValueKey('daily-pick-${_business!.id}'),
+                repository: _repository,
+                business: _business!,
+                products: _products,
+              ),
+            ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -1615,7 +1672,14 @@ class _ProductsHomeState extends State<_ProductsHome> {
                   onTap: () => _openForm(products[index]),
                   // Un produit masqué n'est pas visible en boutique : rien à partager
                   onShare: products[index].isActive
-                      ? (shareContext) => shareProductOf(shareContext, _business!, products[index])
+                      ? (shareContext) async {
+                          final business = _business!;
+                          final product = products[index];
+                          // Noté pour la rotation de « À la une » (migration 260)
+                          if (await shareProductOf(shareContext, business, product)) {
+                            unawaited(_repository.recordOfferShare(business.id, OfferKind.product, product.id));
+                          }
+                        }
                       : null,
                 ),
               ),

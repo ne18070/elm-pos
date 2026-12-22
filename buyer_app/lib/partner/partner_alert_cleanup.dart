@@ -115,6 +115,21 @@ class PartnerAlertCleanup {
     }
   }
 
+  /// « À la une » partagé : le résumé du matin (tag `shop-matin-<boutique>`,
+  /// migration 260) a servi
+  static Future<void> dismissMorningSummary(String businessId) async {
+    if (!_supported) return;
+    try {
+      if (!await _ready()) return;
+      final tag = 'shop-matin-$businessId';
+      for (final n in await _plugin.getActiveNotifications()) {
+        if (n.tag == tag) await _plugin.cancel(id: n.id ?? 0, tag: n.tag);
+      }
+    } catch (error) {
+      debugPrint('Notification non retirée : $error');
+    }
+  }
+
   /// Relit l'état des commandes / rendez-vous des alertes affichées et retire celles
   /// déjà traitées. Sans réseau : rien n'est retiré.
   static Future<void> sweep(PartnerRepository repository) async {

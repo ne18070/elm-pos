@@ -5,7 +5,8 @@ import 'partner_models.dart';
 
 /// Partage d'un produit de l'espace partenaire : visuel + description + lien direct du
 /// produit (sur le lien public de « Ma boutique »), vers le Statut WhatsApp ou un réseau social.
-Future<void> shareProductOf(BuildContext buttonContext, PartnerBusiness business, PartnerProduct product) =>
+/// false : rien n'a été partagé (feuille fermée).
+Future<bool> shareProductOf(BuildContext buttonContext, PartnerBusiness business, PartnerProduct product) =>
     ProductShare.share(
       buttonContext,
       ShareItem.product(
@@ -23,7 +24,7 @@ Future<void> shareProductOf(BuildContext buttonContext, PartnerBusiness business
 
 /// Partage d'une prestation : visuel (logo de l'établissement), prix ou « sur devis »,
 /// durée, description et lien direct de la prestation (`/services/<ref>?prestation=<id>`).
-Future<void> shareServiceOf(BuildContext buttonContext, PartnerBusiness business, PartnerServiceItem item) =>
+Future<bool> shareServiceOf(BuildContext buttonContext, PartnerBusiness business, PartnerServiceItem item) =>
     ProductShare.share(
       buttonContext,
       ShareItem.service(

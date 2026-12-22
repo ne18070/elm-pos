@@ -4,6 +4,7 @@ import { getSupabaseAdmin } from '@/lib/supabase-admin';
 import { sendFcm, isFcmConfigured } from '@/lib/fcm';
 import { deliveryFailedText } from '@/lib/order-delivery';
 import { PROBLEM_REASONS, type ProblemReason } from '@domain/order-problem';
+import { morningSummaryText, type MorningSummary } from '@/lib/morning-summary';
 import type { Order } from '@pos-types';
 
 export const runtime = 'nodejs';
@@ -22,7 +23,9 @@ export const runtime = 'nodejs';
  *   migration 218 : `delivery_failed` (non livrée → l'équipe) et `livreur_relaunch`
  *   (livraison relancée → téléphones du livreur) ; migration 219 : `livreur_cash`
  *   (argent reçu par la boutique → téléphones du livreur, c'est son reçu) ;
- *   migration 251 : `order_problem` (un client signale un problème, ou conteste la réponse).
+ *   migration 251 : `order_problem` (un client signale un problème, ou conteste la réponse) ;
+ *   migration 260 : `morning_summary` (résumé du matin, `{ businessId, day }`, téléphones
+ *   de l'espace partenaire seulement — sans les montants pour qui n'a pas view_analytics).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -405,7 +408,7 @@ export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
     appointmentId?: string; event?: string; kind?: string; orderId?: string; serviceOrderId?: string;
-    entryId?: number; requestId?: string;
+    entryId?: number; requestId?: string; businessId?: string; day?: string;
   };
   const admin = getSupabaseAdmin();
 
@@ -473,7 +476,45 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, sent: { web: sent.web, app: sent.app } });
   }
 
+  if (payload.kind === 'morning_summary') {
+    if (!payload.businessId || !payload.day) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
+    return morningSummaryAlert(admin, payload.businessId, payload.day);
+  }
+
   return appointmentAlert(admin, payload.appointmentId, payload.event);
+}
+
+/** Résumé du matin (migration 260) : relu au moment de l'envoi, deux versions du texte */
+async function morningSummaryAlert(admin: ReturnType<typeof getSupabaseAdmin>, businessId: string, day: string) {
+  const { data, error } = await admin.rpc('morning_summary_payload', { p_business_id: businessId, p_day: day });
+  if (error) {
+    console.error('[client-push/shop-alert] morning_summary', error.message);
+    return NextResponse.json({ error: 'Résumé indisponible' }, { status: 500 });
+  }
+  const payload = data as unknown as {
+    summary: MorningSummary | null; with_figures: string[]; without_figures: string[];
+  } | null;
+  const summary = payload?.summary;
+  if (!summary) return NextResponse.json({ ok: true, skipped: 'unknown business' });
+
+  const sent = { app: 0 };
+  for (const withFigures of [true, false]) {
+    const tokens = (withFigures ? payload.with_figures : payload.without_figures) ?? [];
+    const text = tokens.length ? morningSummaryText(summary, withFigures) : null;
+    if (!text) continue;
+    const res = await deliver(admin, {
+      businessId,
+      title: text.title,
+      body: text.body,
+      // Remplace le résumé de la veille s'il est encore affiché
+      tag: `shop-matin-${businessId}`,
+      webUrl: null,
+      appPath: text.appPath,
+    }, { fcm_tokens: tokens, web: [] });
+    sent.app += res.app;
+  }
+  console.info('[client-push/shop-alert] morning_summary', businessId, day, sent);
+  return NextResponse.json({ ok: true, sent });
 }
 
 /** Rendez-vous (migration 186) */

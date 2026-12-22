@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../utils/format.dart';
 import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
+import 'daily_pick.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
@@ -130,6 +133,21 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
+          // « À la une » (migration 260) : ici seulement sans produits — sinon la carte
+          // est en haut de la liste des produits (une seule par établissement)
+          if (!widget.business.sellsProducts &&
+              _visibility == _Visibility.online &&
+              _search.trim().isEmpty &&
+              onlineCount > 0)
+            SliverToBoxAdapter(
+              child: DailyPickCard(
+                key: ValueKey('daily-pick-${widget.business.id}'),
+                repository: widget.repository,
+                business: widget.business,
+                services: _items,
+                products: const [],
+              ),
+            ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -184,7 +202,13 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
                   onTap: () => _openForm(items[index]),
                   // Prestation masquée : absente de la vitrine, rien à partager
                   onShare: items[index].isActive
-                      ? (shareContext) => shareServiceOf(shareContext, widget.business, items[index])
+                      ? (shareContext) async {
+                          final item = items[index];
+                          // Noté pour la rotation de « À la une » (migration 260)
+                          if (await shareServiceOf(shareContext, widget.business, item)) {
+                            unawaited(widget.repository.recordOfferShare(widget.business.id, OfferKind.service, item.id));
+                          }
+                        }
                       : null,
                 ),
               ),

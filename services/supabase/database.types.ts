@@ -8342,6 +8342,15 @@ export type Database = {
         Returns: undefined
       }
       shop_order_problems: { Args: { p_business_id: string; p_order_id?: string }; Returns: Json }
+      // Migration 260 : résumé du matin et « À la une »
+      daily_pick: { Args: { p_business_id: string }; Returns: Json }
+      record_offer_share: {
+        Args: { p_business_id: string; p_daily?: boolean; p_item_id: string; p_kind: string }
+        Returns: undefined
+      }
+      morning_summary_enabled: { Args: { p_business_id: string }; Returns: boolean }
+      set_morning_summary: { Args: { p_business_id: string; p_enabled: boolean }; Returns: boolean }
+      morning_summary_payload: { Args: { p_business_id: string; p_day: string }; Returns: Json }
       relaunch_order_delivery: { Args: { p_order_id: string }; Returns: undefined }
       report_delivery_failed: {
         Args: { p_note?: string; p_order_id: string; p_reason: string }

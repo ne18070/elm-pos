@@ -14,11 +14,14 @@ import '../theme.dart';
 /// pas de services Google, batterie) avec l'action qui corrige, puis permet de
 /// s'envoyer une notification de test via /api/client-push/test.
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, this.enabledMessage});
+  const NotificationsScreen({super.key, this.enabledMessage, this.extra});
 
   /// Texte de la carte quand tout fonctionne (l'espace partenaire parle des alertes
   /// de la boutique, pas du suivi des commandes de l'acheteur)
   final String? enabledMessage;
+
+  /// Réglage propre à l'espace partenaire (résumé du matin), sous les actions
+  final Widget? extra;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -157,6 +160,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     _Checklist(diagnosis: diagnosis, isAndroid: _isAndroid),
                     const SizedBox(height: 16),
                     ..._actions(diagnosis),
+                    if (widget.extra != null) ...[
+                      const SizedBox(height: 16),
+                      widget.extra!,
+                    ],
                     if (_news != null) ...[
                       const SizedBox(height: 16),
                       Card(

@@ -1045,6 +1045,51 @@ class PartnerRepository {
         params: {'p_business_id': businessId, 'p_fcm_token': fcmToken, 'p_platform': platform},
       );
 
+  // ── Résumé du matin et « À la une » (migration 260) ─────────────────────
+
+  /// « À la une » proposé par le serveur (_daily_pick_candidates : même choix pour
+  /// toute l'équipe et dans le résumé du matin). null : migration 260 absente.
+  Future<DailyPick?> dailyPick(String businessId) async {
+    try {
+      final data = await _db.rpc('daily_pick', params: {'p_business_id': businessId});
+      return data is Map ? DailyPick.fromJson(Map<String, dynamic>.from(data)) : null;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return null;
+      rethrow;
+    }
+  }
+
+  /// Partage fait depuis l'app ([daily] : depuis la carte « À la une »). Sert la
+  /// rotation ; ne bloque jamais le partage (erreurs ignorées).
+  Future<void> recordOfferShare(String businessId, OfferKind kind, String id, {bool daily = false}) async {
+    try {
+      await _db.rpc('record_offer_share', params: {
+        'p_business_id': businessId,
+        'p_kind': kind.apiValue,
+        'p_item_id': id,
+        'p_daily': daily,
+      });
+    } catch (_) {
+      // Hors ligne, migration absente : le partage a eu lieu, seule la rotation l'ignore
+    }
+  }
+
+  /// Résumé du matin activé pour ce compte et cette boutique. null : migration absente.
+  Future<bool?> morningSummaryEnabled(String businessId) async {
+    try {
+      final data = await _db.rpc('morning_summary_enabled', params: {'p_business_id': businessId});
+      return data is bool ? data : null;
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' || e.code == '42883') return null;
+      rethrow;
+    }
+  }
+
+  Future<bool> setMorningSummary(String businessId, bool enabled) async {
+    final data = await _db.rpc('set_morning_summary', params: {'p_business_id': businessId, 'p_enabled': enabled});
+    return data is bool ? data : enabled;
+  }
+
   /// Téléphone d'un livreur, pour son COMPTE (migration 233) : alertes de toutes ses
   /// boutiques, et des clients même sans boutique. Sans la 233 : rien (renvoie false).
   Future<bool> registerLivreurPushDevice(String fcmToken, String platform) async {

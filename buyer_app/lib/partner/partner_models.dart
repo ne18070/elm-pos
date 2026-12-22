@@ -990,3 +990,146 @@ class ClaimableOrder {
           ? 'Payée · à préparer'
           : 'Nouvelle';
 }
+
+// ── « À la une » (migration 260) ───────────────────────────────────────────
+
+/// Ce qui peut être mis à la une : un produit ou une prestation
+enum OfferKind {
+  product,
+  service;
+
+  String get apiValue => name;
+
+  static OfferKind? fromApi(Object? value) => switch (value) {
+        'product' => OfferKind.product,
+        'service' => OfferKind.service,
+        _ => null,
+      };
+}
+
+typedef OfferRef = ({OfferKind kind, String id});
+
+/// Réponse de `daily_pick` : jour local de la boutique, élément « À la une » déjà
+/// partagé aujourd'hui (la carte reste sur lui) et candidats dans l'ordre du serveur.
+class DailyPick {
+  const DailyPick({required this.day, this.sharedToday, this.candidates = const [], this.reasons = const {}});
+
+  factory DailyPick.fromJson(Map<String, dynamic> json) {
+    OfferRef? ref(Object? raw) {
+      if (raw is! Map) return null;
+      final kind = OfferKind.fromApi(raw['kind']);
+      final id = raw['id'];
+      return kind == null || id is! String ? null : (kind: kind, id: id);
+    }
+
+    final candidates = <OfferRef>[];
+    final reasons = <String, String>{};
+    for (final raw in (json['candidates'] as List?) ?? const []) {
+      final r = ref(raw);
+      if (r == null) continue;
+      candidates.add(r);
+      if ((raw as Map)['reason'] is String) reasons[r.id] = raw['reason'] as String;
+    }
+    return DailyPick(
+      day: (json['day'] as String?) ?? '',
+      sharedToday: ref(json['shared_today']),
+      candidates: candidates,
+      reasons: reasons,
+    );
+  }
+
+  /// AAAA-MM-JJ
+  final String day;
+  final OfferRef? sharedToday;
+  final List<OfferRef> candidates;
+
+  /// Par id : new · never_shared · rotation
+  final Map<String, String> reasons;
+}
+
+/// Élément « À la une » retenu : un produit OU une prestation
+class PickedOffer {
+  const PickedOffer.product(PartnerProduct this.product, {this.sharedToday = false, this.isNew = false})
+      : service = null;
+  const PickedOffer.service(PartnerServiceItem this.service, {this.sharedToday = false, this.isNew = false})
+      : product = null;
+
+  final PartnerProduct? product;
+  final PartnerServiceItem? service;
+
+  /// Déjà partagé depuis la carte aujourd'hui
+  final bool sharedToday;
+  final bool isNew;
+
+  OfferKind get kind => product != null ? OfferKind.product : OfferKind.service;
+  String get id => product?.id ?? service!.id;
+  String get name => product?.name ?? service!.name;
+}
+
+/// Produit partageable en Statut : en ligne, avec photo, pas épuisé
+bool dailyPickProductEligible(PartnerProduct p) =>
+    p.isActive && (p.imageUrl ?? '').trim().isNotEmpty && !p.outOfStock;
+
+/// Ordre local (sans réponse du serveur : migration 260 absente ou hors ligne) :
+/// produits partageables et prestations en ligne, mélangés chaque jour, même ordre
+/// toute la journée.
+List<OfferRef> localDailyPickOrder(List<PartnerProduct> products, List<PartnerServiceItem> services, String day) {
+  int hash(String s) {
+    var h = 0x811c9dc5;
+    for (final c in s.codeUnits) {
+      h ^= c;
+      h = (h * 0x01000193) & 0xffffffff;
+    }
+    return h;
+  }
+
+  final refs = <OfferRef>[
+    for (final p in products)
+      if (dailyPickProductEligible(p)) (kind: OfferKind.product, id: p.id),
+    for (final s in services)
+      if (s.isActive) (kind: OfferKind.service, id: s.id),
+  ];
+  return refs..sort((a, b) => hash('${a.id}$day').compareTo(hash('${b.id}$day')));
+}
+
+/// Élément « À la une » à proposer : celui déjà partagé aujourd'hui, sinon le premier
+/// candidat du serveur, puis de l'ordre local, que l'on n'a pas écarté (« Un autre »)
+/// sur ce téléphone. null : rien de partageable hors [skipped] (ids).
+PickedOffer? dailyPickFrom({
+  required List<PartnerProduct> products,
+  required List<PartnerServiceItem> services,
+  required String day,
+  DailyPick? pick,
+  Set<String> skipped = const {},
+}) {
+  final productsById = {for (final p in products) p.id: p};
+  final servicesById = {for (final s in services) s.id: s};
+
+  // Candidat du serveur : il a vérifié le stock (options comprises) ; on revérifie
+  // seulement ce qui a pu changer depuis sur ce téléphone (masqué, photo retirée)
+  PickedOffer? resolve(OfferRef ref, {bool sharedToday = false}) {
+    final isNew = pick?.reasons[ref.id] == 'new';
+    switch (ref.kind) {
+      case OfferKind.product:
+        final p = productsById[ref.id];
+        if (p == null || !p.isActive || (!sharedToday && (p.imageUrl ?? '').trim().isEmpty)) return null;
+        return PickedOffer.product(p, sharedToday: sharedToday, isNew: isNew);
+      case OfferKind.service:
+        final s = servicesById[ref.id];
+        if (s == null || !s.isActive) return null;
+        return PickedOffer.service(s, sharedToday: sharedToday, isNew: isNew);
+    }
+  }
+
+  final shared = pick?.sharedToday;
+  if (shared != null) {
+    final offer = resolve(shared, sharedToday: true);
+    if (offer != null) return offer;
+  }
+  for (final ref in [...?pick?.candidates, ...localDailyPickOrder(products, services, day)]) {
+    if (skipped.contains(ref.id)) continue;
+    final offer = resolve(ref);
+    if (offer != null) return offer;
+  }
+  return null;
+}
