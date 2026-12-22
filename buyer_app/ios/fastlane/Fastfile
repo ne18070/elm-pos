@@ -58,6 +58,9 @@ platform :ios do
       export_options:   { provisioningProfiles: { BUNDLE_ID => profile["Name"] } },
     )
 
+    # Avant l'envoi à Apple : les symboles partent même si la soumission échoue ensuite
+    crashlytics_symbols
+
     ipa = lane_context[SharedValues::IPA_OUTPUT_PATH]
 
     unless ENV["SUBMIT_FOR_REVIEW"] == "true"
@@ -84,5 +87,38 @@ platform :ios do
       run_precheck_before_submit: false,
       submission_information:     { add_id_info_uses_idfa: false },
     )
+  end
+
+  # dSYM de l'archive → Firebase Crashlytics. Sans eux, la console affiche « fichier dSYM
+  # manquant » et les plantages natifs iOS restent illisibles (adresses au lieu des
+  # fonctions). Une archive refaite plus tard a d'autres identifiants : seuls les dSYM de
+  # CETTE archive conviennent. Jamais bloquant pour la publication.
+  # Pas de GoogleService-Info.plist (configuration par --dart-define) : l'App ID iOS suffit.
+  private_lane :crashlytics_symbols do
+    begin
+      app_id = ENV["FIREBASE_IOS_APP_ID"].to_s.strip
+      dsym = lane_context[SharedValues::DSYM_OUTPUT_PATH]
+      if app_id.empty? || dsym.nil? || !File.exist?(dsym)
+        UI.important("dSYM non envoyés à Crashlytics : FIREBASE_IOS_APP_ID ou dSYM de l'archive absent")
+        next
+      end
+      # Outil de Crashlytics : paquets Swift (par défaut dans Flutter) ou CocoaPods.
+      # Dans une lane, le dossier courant est ios/fastlane : on cherche depuis lui et ios/.
+      checkout = "SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/upload-symbols"
+      roots = [Dir.pwd, File.expand_path("..")].uniq
+      binary = (
+        Dir.glob(File.expand_path("~/Library/Developer/Xcode/DerivedData/*/#{checkout}")) +
+        roots.flat_map do |root|
+          Dir.glob(File.join(root, "Pods/FirebaseCrashlytics/upload-symbols")) +
+            Dir.glob(File.join(root, "../build/**/#{checkout}"))
+        end
+      ).first
+      UI.message("upload-symbols : #{binary || 'recherche laissée à fastlane'}")
+      options = { dsym_path: File.expand_path(dsym), app_id: app_id, platform: "ios" }
+      options[:binary_path] = binary if binary
+      upload_symbols_to_crashlytics(options)
+    rescue => e
+      UI.important("dSYM non envoyés à Crashlytics : #{e.message}")
+    end
   end
 end

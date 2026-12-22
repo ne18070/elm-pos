@@ -62,7 +62,10 @@ IOS_ANALYTICS_PLIST = {
     'FirebaseAutomaticScreenReportingEnabled': False,
 }
 # Lu par le podspec de firebase_analytics : pod « FirebaseAnalytics/Core », sans
-# AdSupport ni IDFA (pas de demande de suivi App Tracking Transparency)
+# AdSupport ni IDFA (pas de demande de suivi App Tracking Transparency). Seulement si le
+# plugin passe par CocoaPods : avec Swift Package Manager (par défaut dans Flutter), c'est
+# la variable d'environnement FIREBASE_ANALYTICS_WITHOUT_ADID=true du build
+# (.github/workflows/mobile-ios.yml) qui choisit FirebaseAnalyticsCore.
 IOS_PODFILE_FLAG = '$FirebaseAnalyticsWithoutAdIdSupport = true'
 
 

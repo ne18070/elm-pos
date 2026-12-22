@@ -74,6 +74,13 @@ jobs:
     # le lancement manuel (Run workflow) fonctionne toujours.
     if: github.event_name == 'workflow_dispatch' || vars.IOS_RELEASE_ENABLED == 'true'
     runs-on: macos-latest
+    env:
+      # Google Analytics SANS IDFA ni AdSupport (pas de demande App Tracking Transparency).
+      # Les plugins Firebase passent par Swift Package Manager (activé par défaut dans
+      # Flutter) : le Package.swift de firebase_analytics lit cette variable et prend
+      # FirebaseAnalyticsCore. Au niveau du job : `flutter build ios` ET l'archive fastlane
+      # résolvent les paquets. (Le Podfile porte l'équivalent CocoaPods, configure_platforms.py.)
+      FIREBASE_ANALYTICS_WITHOUT_ADID: 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -222,6 +229,8 @@ jobs:
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          # dSYM de l'archive envoyés à Crashlytics (sans GoogleService-Info.plist)
+          FIREBASE_IOS_APP_ID: ${{ vars.FIREBASE_IOS_APP_ID || secrets.FIREBASE_IOS_APP_ID }}
           FASTLANE_SKIP_UPDATE_CHECK: '1'
           FASTLANE_HIDE_CHANGELOG: '1'
 
@@ -242,6 +251,18 @@ jobs:
           path: buyer_app/ios/build/Runner.ipa
           if-no-files-found: ignore
           retention-days: 30
+
+      # Copie des dSYM : si l'envoi à Crashlytics a échoué, ils restent téléchargeables
+      # pour un envoi à la main (upload-symbols --app-id …). Une archive refaite plus tard
+      # n'a PAS les mêmes identifiants : sans cette copie, les plantages restent illisibles.
+      - name: Upload dSYM artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-dsym-${{ steps.version.outputs.name }}-${{ steps.version.outputs.build }}
+          path: buyer_app/ios/build/Runner.app.dSYM.zip
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Clean up signing material
         if: always()
