@@ -17,6 +17,7 @@ import {
 import { clearOrderRequest, orderRequestId, rememberAlreadySent, rememberSentOrder } from '@/lib/order-request';
 import { availableFor, effectivePrice, fromPrice, isSoldOut, priceVaries } from '@/lib/boutique-product';
 import { ProductSheet } from '@/components/boutique/ProductSheet';
+import { ProductThumb } from '@/components/boutique/ProductThumb';
 import { shopDirectionsUrl } from '@/lib/shop-location';
 import { readCurrentPosition } from '@/lib/current-position';
 import { distanceLabel } from '@/lib/order-delivery';
@@ -104,7 +105,7 @@ function ProductCard({ product, currency, cartQty, cart, onAdd, onRemove, onOpen
         {/* Image */}
         <div className="relative aspect-square bg-surface-input flex items-center justify-center overflow-hidden">
           {product.image_url ? (
-            <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+            <ProductThumb src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
           ) : (
             <Package className="w-10 h-10 text-content-muted" />
           )}
@@ -193,7 +194,7 @@ function ProductListItem({ product, currency, cartQty, cart, onAdd, onRemove, on
         {/* Image */}
         <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-surface-input flex items-center justify-center overflow-hidden shrink-0">
           {product.image_url ? (
-            <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+            <ProductThumb src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
           ) : (
             <Package className="w-6 h-6 text-content-muted" />
           )}

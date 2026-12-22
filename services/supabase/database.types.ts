@@ -8493,6 +8493,10 @@ export type Database = {
         Args: { p_name: string; p_sector: string }
         Returns: string
       }
+      create_business_with_trial: {
+        Args: { p_name: string; p_request_id?: string; p_sector: string }
+        Returns: string
+      }
       create_order: { Args: { order_data: Json }; Returns: Json }
       create_school_fee: {
         Args: {

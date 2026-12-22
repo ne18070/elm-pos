@@ -9,6 +9,9 @@ import {
 import { supabase } from '@/lib/supabase';
 import { trackEvent } from '@/lib/analytics';
 import { getDefaultRoute } from '@/lib/getDefaultRoute';
+import { businessRequestId, clearBusinessRequest } from '@/lib/business-request';
+import { useAuthStore } from '@/store/auth';
+import { createBusinessWithTrial, switchBusiness } from '@services/supabase/business';
 
 const SECTORS = [
   {
@@ -128,28 +131,29 @@ export default function OnboardingPage() {
     try {
       trackEvent('sector_selected', { sector: sectorId });
 
-      setLoadingText('Création de votre environnement…');
-      const { data: bizId, error: bizError } = await supabase.rpc('create_business_v2', {
-        p_name: bizName, p_sector: sectorId,
-      });
-      if (bizError) throw bizError;
-      setProgress(40);
+      const { data: { session } } = await supabase.auth.getSession();
+      const userId = session?.user?.id;
+      if (!userId) throw new Error('Session expirée');
 
-      setLoadingText('Activation de votre licence…');
-      await supabase.rpc('activate_trial_v2', { p_biz_id: bizId });
+      // Création, essai gratuit et email de bienvenue en une transaction (migration 256).
+      // L'identifiant reste dans ce navigateur jusqu'au succès : un nouvel essai après une
+      // coupure retrouve l'établissement déjà créé au lieu d'en créer un second.
+      setLoadingText('Création de votre environnement…');
+      const bizId = await createBusinessWithTrial(bizName, sectorId, businessRequestId(userId));
       trackEvent('trial_started', { bizId, sector: sectorId });
-      setProgress(70);
+      setProgress(60);
 
       setLoadingText('Personnalisation de votre espace…');
       // Pas de données de démonstration pour un compte venu de l'app (comme l'app elle-même) :
-      // l'établissement est listé dans l'annuaire public, rien de fictif ne doit y apparaître
+      // l'établissement est listé dans l'annuaire public, rien de fictif ne doit y apparaître.
+      // Sans effet si l'établissement en a déjà (nouvel essai).
       if (!appSignup) {
-        await supabase.rpc('seed_demo_data', { p_biz_id: bizId, p_sector: sectorId });
+        const { error: seedError } = await supabase.rpc('seed_demo_data', { p_biz_id: bizId, p_sector: sectorId });
+        if (seedError) console.warn('[Onboarding] Données de démonstration non créées :', seedError.message);
       }
-      
-      // Finaliser l'onboarding pour déclencher les webhooks (email de bienvenue)
-      await supabase.from('businesses').update({ onboarding_done: true }).eq('id', bizId);
-      
+
+      // L'établissement existe avec son essai : la prochaine création sera une autre
+      clearBusinessRequest(userId);
       trackEvent('provisioning_success', { bizId, sector: sectorId });
       setProgress(100);
 
@@ -158,7 +162,8 @@ export default function OnboardingPage() {
       setLoadingText('Tout est prêt !');
       localStorage.removeItem('temp_biz_name');
       localStorage.removeItem('temp_sector');
-      await supabase.auth.refreshSession();
+      // Le jeton se rafraîchit de lui-même : un échec ici n'annule pas la création
+      await supabase.auth.refreshSession().catch(() => {});
 
       const { data: business }: any = await supabase
         .from('businesses')
@@ -166,13 +171,18 @@ export default function OnboardingPage() {
         .eq('id', bizId)
         .single();
 
+      // Boutique de CET appareil (onglet + session, migration 259) : le rechargement
+      // ci-dessous l'ouvre, même si le navigateur gardait une autre boutique
+      if (business) useAuthStore.getState().setBusiness(business);
+      await switchBusiness(bizId).catch(() => {});
+
       const route = getDefaultRoute('owner', business);
 
       // Navigation "dure" (pas router.push) : AuthProvider ne réagit qu'au montage/
       // focus/onAuthStateChange, pas à une navigation client-side. Sans reload complet,
       // le business/l'abonnement fraîchement créés restent absents du store (celui-ci a
-      // été peuplé au signup, avant create_business_v2/activate_trial_v2), et le dashboard
-      // layout nous renvoie vers /billing en boucle en le croyant "sans abonnement".
+      // été peuplé au signup, avant la création), et le dashboard layout nous renvoie
+      // vers /billing en boucle en le croyant "sans abonnement".
       setTimeout(() => {
         window.location.href = `${route}?first_visit=true`;
       }, 1500);

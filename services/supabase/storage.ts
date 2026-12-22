@@ -4,7 +4,8 @@ const BUCKET = 'product-images';
 
 // Photos produit : même règle que l'appli (buyer_app/lib/utils/product_thumbnail.dart,
 // envoi à 1600 px dans product_form_screen.dart) et le script de rattrapage
-// (scripts/backfill-product-thumbs.mjs). À changer ensemble.
+// (scripts/backfill-product-thumbs.mjs) ; URL de la miniature lue par les pages
+// boutique : renderer/lib/product-thumb.ts. À changer ensemble.
 const MAX_SIDE      = 1600;
 const QUALITY       = 0.82;
 const THUMB_WIDTH   = 640;

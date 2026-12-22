@@ -4,7 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
 /// Miniature des photos produit : même règle que le web (services/supabase/storage.ts)
-/// et le script de rattrapage (scripts/backfill-product-thumbs.mjs). À changer ensemble.
+/// (pages boutique : renderer/lib/product-thumb.ts) et le script de rattrapage
+/// (scripts/backfill-product-thumbs.mjs). À changer ensemble.
 ///
 /// `<établissement>/<horodatage>.<ext>` → `<établissement>/<horodatage>_thumb.jpg`, dans
 /// le même bucket public product-images. Les listes et grilles chargent la miniature

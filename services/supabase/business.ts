@@ -411,6 +411,39 @@ export function withActiveMembership<T extends { business_id?: string | null; ro
   return { ...profile, business_id: membership.business.id, role: membership.role };
 }
 
+/**
+ * Premier établissement d'un compte (onboarding) : création, essai gratuit de 7 jours
+ * et onboarding_done (email de bienvenue) en UNE transaction (migration 256) — une
+ * coupure ne laisse jamais un établissement sans essai. [requestId], gardé jusqu'au
+ * succès, renvoie l'établissement déjà créé quand la réponse s'est perdue.
+ *
+ * Serveur sans la migration 256 : l'ancien enchaînement des trois appels.
+ * Renvoie l'id de l'établissement.
+ */
+export async function createBusinessWithTrial(
+  name: string,
+  sector: string,
+  requestId: string | undefined,
+): Promise<string> {
+  const { data, error } = await supabase.rpc('create_business_with_trial', {
+    p_name: name,
+    p_sector: sector,
+    p_request_id: requestId,
+  });
+  if (!error) return data as string;
+  if (error.code !== 'PGRST202') throw error;
+
+  const { data: bizId, error: bizError } = await supabase.rpc('create_business_v2', {
+    p_name: name, p_sector: sector,
+  });
+  if (bizError) throw bizError;
+  // Erreurs ignorées comme avant : l'établissement existe, un nouvel essai en créerait
+  // un second (pas d'identifiant de requête sans la migration 256)
+  await supabase.rpc('activate_trial_v2', { p_biz_id: bizId });
+  await supabase.from('businesses').update({ onboarding_done: true }).eq('id', bizId);
+  return bizId as string;
+}
+
 /** Créer un nouvel établissement rattaché à l'org du propriétaire */
 export async function createBusiness(data: {
   name: string;

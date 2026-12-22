@@ -9,7 +9,8 @@
  * fichiers `_thumb.jpg` absents : aucune photo existante n'est modifiée ni supprimée.
  *
  * Même règle que buyer_app/lib/utils/product_thumbnail.dart et
- * services/supabase/storage.ts (productThumbPath) : à changer ensemble.
+ * services/supabase/storage.ts (productThumbPath) et renderer/lib/product-thumb.ts :
+ * à changer ensemble.
  *
  * Usage (depuis la racine du repo) :
  *   node scripts/backfill-product-thumbs.mjs             liste ce qui manque (rien n'est écrit)
