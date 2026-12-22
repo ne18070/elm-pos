@@ -186,6 +186,12 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - A new install wipes the keychain (it survives uninstall on iOS; marker `secure_values_installed` in SharedPreferences).
 - Android backups are OFF (`configure_platforms.py`: `allowBackup="false"`, `fullBackupContent="false"`, `dataExtractionRules` excluding everything, cloud AND device transfer — `allowBackup` alone no longer stops device transfer from Android 12): favorites and recents don't follow to a new phone; the client account does, through its own recovery means. Order tokens in `LocalStore` are still in `SharedPreferences` (iOS backups keep them).
 
+### Product photos and thumbnails
+
+- Every product photo is stored at most 1600 px (app: `ImagePicker` in `product_form_screen.dart`; web: `uploadProductImage` redraws it on a canvas, raw file only if the browser can't read it) WITH a 640 px JPEG thumbnail next to it: `<business>/<ts>.<ext>` → `<business>/<ts>_thumb.jpg`, same public bucket `product-images`, no database column. Same rule in `buyer_app/lib/utils/product_thumbnail.dart`, `services/supabase/storage.ts` (`productThumbPath`) and `scripts/backfill-product-thumbs.mjs`: change them together.
+- The app's lists and grids (`ProductImage`, displayed ≤ 640 physical px) load the thumbnail and fall back to the full photo when it is missing (older photos; remembered for the launch). The product sheet and zoom load the full photo. A failed thumbnail upload never blocks saving a product.
+- Thumbnails of older photos: `node scripts/backfill-product-thumbs.mjs` (dry run) then `--confirm` (writes only missing `_thumb.jpg`, never touches a photo).
+
 ### Forms in the buyer app
 
 - A form whose submit button is fixed at the bottom (`bottomNavigationBar`) scrolls in a `SingleChildScrollView` + `Column`, never a `ListView`: a `ListView` only builds the fields near the screen, and `validate()` skips the others. Validate with `validateAndReveal(formKey)` (scrolls to the first wrong field) and show refusals with `SubmitBar(notice:, button:)` above the button (`buyer_app/lib/widgets/form_feedback.dart`), not at the bottom of the form.

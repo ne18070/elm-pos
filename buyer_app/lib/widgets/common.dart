@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/tracking.dart';
 import '../theme.dart';
 import '../utils/format.dart';
+import '../utils/product_thumbnail.dart';
 
 /// Logo d'une boutique avec repli sur une icône si absent ou introuvable.
 class BoutiqueLogo extends StatelessWidget {
@@ -77,17 +78,36 @@ class ProductImage extends StatelessWidget {
         final ratio = MediaQuery.devicePixelRatioOf(context);
         final width =
             constraints.maxWidth.isFinite ? (constraints.maxWidth * ratio * (zoomable ? 2 : 1)).round() : null;
+        Widget full() => CachedNetworkImage(
+              imageUrl: url!,
+              fit: zoomable ? BoxFit.contain : BoxFit.cover,
+              memCacheWidth: width,
+              fadeInDuration: const Duration(milliseconds: 150),
+              placeholder: (_, __) => placeholder,
+              errorWidget: (_, __, ___) => placeholder,
+            );
+        // Listes et grilles : la miniature suffit (quelques dizaines de Ko au lieu de la
+        // photo entière). Fiche produit, zoom : la photo entière.
+        final thumb = zoomable || width == null || width > productThumbWidth ? null : productThumbUrl(url!);
+        if (thumb == null || _missingThumbs.contains(thumb)) return full();
         return CachedNetworkImage(
-          imageUrl: url!,
-          fit: zoomable ? BoxFit.contain : BoxFit.cover,
+          imageUrl: thumb,
+          fit: BoxFit.cover,
           memCacheWidth: width,
           fadeInDuration: const Duration(milliseconds: 150),
           placeholder: (_, __) => placeholder,
-          errorWidget: (_, __, ___) => placeholder,
+          // Photo envoyée avant les miniatures : la photo entière, sans redemander la
+          // miniature absente pendant ce lancement
+          errorWidget: (_, __, ___) {
+            _missingThumbs.add(thumb);
+            return full();
+          },
         );
       },
     );
   }
+
+  static final _missingThumbs = <String>{};
 }
 
 /// État d'erreur plein écran : dit ce qui s'est passé et propose une action.
