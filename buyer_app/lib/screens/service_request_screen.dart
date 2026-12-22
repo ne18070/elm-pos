@@ -9,6 +9,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
 import '../partner/partner_session.dart';
+import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../state/service_cart.dart';
@@ -128,6 +129,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
       return;
     }
 
+    Analytics.serviceRequestSent();
     // La demande EXISTE désormais chez l'établissement. Une erreur locale ci-dessous
     // ne doit jamais être présentée comme un échec d'envoi : le client renverrait
     // une seconde demande.

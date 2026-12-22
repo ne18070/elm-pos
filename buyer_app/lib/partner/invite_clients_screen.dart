@@ -4,6 +4,7 @@ import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../utils/format.dart';
 import 'invite_clients.dart';
@@ -143,6 +144,7 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
     );
     // WhatsApp ne s'est pas ouvert : rien n'est parti, le contact reste « à inviter »
     if (!opened) return;
+    Analytics.clientsInvited(several: false);
     await InviteHistory.markInvited(_business.id, contact.normalized);
     if (!mounted) return;
     setState(() {
@@ -169,7 +171,8 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
     final origin = box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
     final messenger = ScaffoldMessenger.maybeOf(button);
     try {
-      await SharePlus.instance.share(ShareParams(text: _message(''), sharePositionOrigin: origin));
+      final result = await SharePlus.instance.share(ShareParams(text: _message(''), sharePositionOrigin: origin));
+      if (result.status != ShareResultStatus.dismissed) Analytics.clientsInvited(several: true);
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'invite_share');
       messenger?.showSnackBar(const SnackBar(content: Text('Le partage n’a pas pu s’ouvrir. Réessayez.')));
@@ -178,6 +181,7 @@ class _InviteClientsScreenState extends State<InviteClientsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.partnerInvite);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inviter mes clients'),

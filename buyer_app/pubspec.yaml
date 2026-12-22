@@ -59,6 +59,7 @@ dependencies:
   # Miniature (640 px) envoyée avec chaque photo produit : les listes n'en chargent
   # pas la version entière (lib/utils/product_thumbnail.dart)
   image: ^4.13.1
+  firebase_analytics: ^13.2.0
 
 dev_dependencies:
   flutter_test:

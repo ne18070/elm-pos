@@ -8,6 +8,7 @@ import '../models/order_problem.dart';
 import '../models/review.dart';
 import '../models/service.dart';
 import '../models/tracking.dart';
+import '../services/analytics.dart';
 import '../utils/format.dart';
 import 'offline_cache.dart';
 
@@ -324,10 +325,13 @@ class BoutiqueRepository {
     return TrackingData.fromJson(json);
   }
 
-  Future<void> submitFeedback(String token, int rating, String? feedback) => _db.rpc(
-        'submit_service_order_feedback',
-        params: {'p_token': token, 'p_rating': rating, 'p_feedback': feedback},
-      );
+  Future<void> submitFeedback(String token, int rating, String? feedback) async {
+    await _db.rpc(
+      'submit_service_order_feedback',
+      params: {'p_token': token, 'p_rating': rating, 'p_feedback': feedback},
+    );
+    Analytics.reviewSent(service: true);
+  }
 
   /// Abonne ce téléphone aux notifications du suivi (table client_push_devices).
   Future<void> registerPushDevice(String trackingToken, String fcmToken, String platform) => _db.rpc(
@@ -478,6 +482,7 @@ class BoutiqueRepository {
     if (data is Map && data['error'] != null) {
       throw ReviewException('${data['message'] ?? 'Avis refusé.'}', code: '${data['error']}');
     }
+    Analytics.reviewSent(service: false);
   }
 
   /// Problème signalé sur la commande et motifs possibles (migration 251)

@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
 import '../data/secure_values.dart';
+import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import 'business_header_client.dart';
@@ -136,6 +137,7 @@ class PartnerSession extends ChangeNotifier {
   /// lancement (jamais en cours d'utilisation : l'écran ouvert ne se ferme pas sous
   /// les doigts, à la première connexion comme à la création de la boutique)
   static Future<void> setTeamHome(bool value) async {
+    if (value) Analytics.setSpace(AnalyticsSpace.partenaire);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_teamHomeKey, value);
   }
@@ -143,7 +145,10 @@ class PartnerSession extends ChangeNotifier {
   /// Rôles du compte relus. Devenu gérant : compte au prochain lancement seulement, pour
   /// ne pas fermer l'espace en cours d'utilisation.
   static Future<void> setLivreurOnly(bool value) async {
-    if (value) livreurOnly.value = true;
+    if (value) {
+      livreurOnly.value = true;
+      Analytics.setSpace(AnalyticsSpace.livreur);
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_livreurOnlyKey, value);
   }
@@ -157,6 +162,7 @@ class PartnerSession extends ChangeNotifier {
     livreurOnly.value = false;
     teamHome.value = false;
     partnerBrowsing.value = false;
+    Analytics.setSpace(AnalyticsSpace.client);
   }
 
   Future<void>? _restoring;

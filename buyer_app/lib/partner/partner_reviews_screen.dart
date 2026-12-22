@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/review.dart';
+import '../services/analytics.dart';
 import '../widgets/common.dart';
 import '../widgets/review_widgets.dart';
 import 'partner_models.dart';
@@ -126,6 +127,7 @@ class _PartnerReviewsScreenState extends State<PartnerReviewsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.partnerReviews);
     return Scaffold(
       appBar: AppBar(title: const Text('Avis clients')),
       body: _buildBody(),

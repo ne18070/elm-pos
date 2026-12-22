@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/analytics.dart';
 import '../theme.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
@@ -108,6 +109,7 @@ class _DailyPickCardState extends State<DailyPickCard> {
       );
 
   Future<void> _skip(String id) async {
+    Analytics.dailyPickSkipped();
     var skipped = {..._skipped, id};
     // Tous écartés : on recommence le tour
     if (_current(skipped) == null) skipped = {};
@@ -119,8 +121,8 @@ class _DailyPickCardState extends State<DailyPickCard> {
   Future<bool> _shareOffer(BuildContext buttonContext, PickedOffer offer) {
     final product = offer.product;
     return product != null
-        ? shareProductOf(buttonContext, widget.business, product)
-        : shareServiceOf(buttonContext, widget.business, offer.service!);
+        ? shareProductOf(buttonContext, widget.business, product, source: ShareSource.dailyPick)
+        : shareServiceOf(buttonContext, widget.business, offer.service!, source: ShareSource.dailyPick);
   }
 
   Future<void> _share(BuildContext buttonContext, PickedOffer offer) async {
@@ -361,6 +363,7 @@ class _MorningSummarySwitchState extends State<MorningSummarySwitch> {
     });
     try {
       final saved = await widget.repository.setMorningSummary(widget.business.id, value);
+      Analytics.morningSummaryToggled(saved);
       if (mounted) setState(() => _enabled = saved);
     } catch (_) {
       if (!mounted) return;

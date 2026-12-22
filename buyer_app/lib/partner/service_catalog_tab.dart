@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services/analytics.dart';
 import '../utils/format.dart';
 import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
@@ -205,7 +206,7 @@ class _PartnerServiceCatalogTabState extends State<PartnerServiceCatalogTab> {
                       ? (shareContext) async {
                           final item = items[index];
                           // Noté pour la rotation de « À la une » (migration 260)
-                          if (await shareServiceOf(shareContext, widget.business, item)) {
+                          if (await shareServiceOf(shareContext, widget.business, item, source: ShareSource.partnerList)) {
                             unawaited(widget.repository.recordOfferShare(widget.business.id, OfferKind.service, item.id));
                           }
                         }
@@ -470,7 +471,7 @@ class _ServiceItemFormScreenState extends State<ServiceItemFormScreen> {
                 builder: (buttonContext) => IconButton(
                   tooltip: 'Partager (WhatsApp, Statut…)',
                   icon: const Icon(Icons.share_outlined),
-                  onPressed: _saving ? null : () => shareServiceOf(buttonContext, widget.business, item),
+                  onPressed: _saving ? null : () => shareServiceOf(buttonContext, widget.business, item, source: ShareSource.partnerForm),
                 ),
               ),
           ],

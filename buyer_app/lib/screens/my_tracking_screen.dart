@@ -9,6 +9,7 @@ import '../models/appointment.dart';
 import '../models/loyalty.dart';
 import '../models/my_order.dart';
 import '../models/my_space_summary.dart';
+import '../services/analytics.dart';
 import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
@@ -382,6 +383,7 @@ class _MyTrackingScreenState extends State<MyTrackingScreen> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.mySpace);
     final hasAccount = ClientAccount.instance.hasAccount;
     final summary = _summary;
     final openOrders = summary.openOrders;

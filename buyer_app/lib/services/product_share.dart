@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../config.dart';
 import '../utils/format.dart';
+import 'analytics.dart';
 import 'crash_reporting.dart';
 import 'product_status_card.dart';
 
@@ -171,7 +172,8 @@ class ProductShare {
   ///
   /// false : feuille fermée sans partager, ou partage impossible. true sinon — y compris
   /// quand le téléphone ne dit pas ce qui a été choisi (ShareResultStatus.unavailable).
-  static Future<bool> share(BuildContext context, ShareItem item) async {
+  /// [source] : d'où vient le partage, pour la mesure d'usage (Analytics)
+  static Future<bool> share(BuildContext context, ShareItem item, {required ShareSource source}) async {
     final box = context.findRenderObject() as RenderBox?;
     final origin = box != null && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -194,7 +196,9 @@ class ProductShare {
           sharePositionOrigin: origin,
         ),
       );
-      return result.status != ShareResultStatus.dismissed;
+      final shared = result.status != ShareResultStatus.dismissed;
+      if (shared) Analytics.offerShared(service: item.kind == ShareKind.service, source: source);
+      return shared;
     } catch (error, stack) {
       CrashReporting.record(error, stack, reason: 'product_share');
       messenger?.showSnackBar(

@@ -12,6 +12,7 @@ import '../models/delivery_point.dart';
 import '../models/delivery_pricing.dart';
 import '../models/my_order.dart';
 import '../partner/partner_session.dart';
+import '../services/analytics.dart';
 import '../services/app_rating.dart';
 import '../services/crash_reporting.dart';
 import '../services/location_service.dart';
@@ -129,6 +130,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   @override
   void initState() {
     super.initState();
+    Analytics.beginCheckout();
     _address.addListener(_onAddressChanged);
     _prefill();
     _loadVerification();
@@ -404,6 +406,8 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       );
       token = sent.token;
       alreadySent = sent.changed;
+      // Renvoi d'une commande déjà créée et modifiée entre-temps : déjà comptée
+      if (!alreadySent) Analytics.orderSent(delivery: isDelivery, ownLivreur: _withOwnLivreur);
     } on PostgrestException catch (e) {
       // Erreur technique : jamais montrée telle quelle. Rien n'est créé deux fois en
       // réessayant (même identifiant d'envoi, migration 255).
@@ -556,6 +560,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.checkout);
     final currency = widget.info.currency;
     return Scaffold(
       appBar: AppBar(title: const Text('Votre commande')),

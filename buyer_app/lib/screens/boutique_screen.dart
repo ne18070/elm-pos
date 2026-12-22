@@ -7,6 +7,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/my_order.dart';
+import '../services/analytics.dart';
 import '../services/product_share.dart';
 import '../state/reorder.dart';
 import '../state/cart.dart';
@@ -79,6 +80,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
   @override
   void initState() {
     super.initState();
+    Analytics.shopOpened(services: false);
     _load();
   }
 
@@ -286,7 +288,9 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
   }
 
   void _add(BoutiqueProduct product, [BoutiqueVariant? variant, int quantity = 1]) {
-    if (_cart.addMany(product, variant, quantity) < quantity) {
+    final added = _cart.addMany(product, variant, quantity);
+    if (added > 0) Analytics.addToCart();
+    if (added < quantity) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(const SnackBar(content: Text('Stock disponible atteint pour cet article.')));
@@ -387,6 +391,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
     final info = _info!;
     return ProductShare.share(
       buttonContext,
+      source: ShareSource.storefront,
       ShareItem.product(
         ref: info.publicRef,
         id: product.id,
@@ -435,6 +440,7 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.shop);
     final info = _info;
     return Scaffold(
       appBar: AppBar(

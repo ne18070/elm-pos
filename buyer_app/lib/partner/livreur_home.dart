@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException, PostgrestException;
 
 import '../data/local_store.dart';
+import '../services/analytics.dart';
 import '../services/location_service.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
@@ -831,6 +832,7 @@ class _LivreurHomeState extends State<LivreurHome> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.livreurDeliveries);
     final search = _search;
     bool inFilter(PartnerBusiness shop) => _filter == null || shop.id == _filter;
     final shown = _orders.where((d) => inFilter(d.shop) && search.matchesOrder(d.order)).toList();

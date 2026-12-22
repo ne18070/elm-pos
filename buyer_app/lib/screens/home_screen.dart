@@ -12,6 +12,7 @@ import '../models/my_space_summary.dart';
 import '../models/review.dart' show formatRating;
 import '../partner/partner_screen.dart';
 import '../partner/partner_session.dart';
+import '../services/analytics.dart';
 import '../utils/format.dart';
 import '../widgets/common.dart';
 import '../widgets/client_drawer.dart';
@@ -549,6 +550,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     if (partnerHome && !browsing) {
       return PartnerScreen(key: ObjectKey(_homeAlert), alert: _homeAlert);
     }
+    Analytics.screenOf(context, AnalyticsScreen.directory);
     final theme = Theme.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     return AnnotatedRegion<SystemUiOverlayStyle>(

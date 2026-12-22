@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
+import '../services/analytics.dart';
 import '../services/push_service.dart';
 import '../widgets/form_feedback.dart';
 import '../widgets/busy_dialog.dart';
@@ -700,6 +701,7 @@ class _ClientAccountScreenState extends State<ClientAccountScreen> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.clientAccount);
     final profile = _account.profile;
     return Scaffold(
       appBar: AppBar(

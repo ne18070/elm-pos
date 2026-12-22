@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../services/analytics.dart';
 import '../utils/format.dart';
 import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
@@ -304,7 +305,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 builder: (buttonContext) => IconButton(
                   tooltip: 'Partager (WhatsApp, Statut…)',
                   icon: const Icon(Icons.share_outlined),
-                  onPressed: _saving ? null : () => shareProductOf(buttonContext, widget.business, product),
+                  onPressed: _saving ? null : () => shareProductOf(buttonContext, widget.business, product, source: ShareSource.partnerForm),
                 ),
               ),
           ],

@@ -7,6 +7,7 @@ import '../data/local_store.dart';
 import '../models/boutique.dart';
 import '../models/directory.dart';
 import '../models/service.dart';
+import '../services/analytics.dart';
 import '../services/product_share.dart';
 import '../state/cart.dart' show cartRestoreMessage;
 import '../state/service_cart.dart';
@@ -59,6 +60,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
   @override
   void initState() {
     super.initState();
+    Analytics.shopOpened(services: true);
     _load();
   }
 
@@ -269,6 +271,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
     final info = _info!;
     return ProductShare.share(
       buttonContext,
+      source: ShareSource.storefront,
       ShareItem.service(
         ref: info.publicRef,
         id: item.id,
@@ -341,6 +344,7 @@ class _ServiceScreenState extends State<ServiceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.services);
     final info = _info;
     return Scaffold(
       appBar: AppBar(

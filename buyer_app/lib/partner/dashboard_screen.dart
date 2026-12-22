@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/analytics.dart';
 import '../utils/format.dart';
 import '../theme.dart';
 import 'expenses_screen.dart';
@@ -228,6 +229,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.gestionDashboard);
     final data = _data;
     final currency = widget.business.currency;
     final theme = Theme.of(context);

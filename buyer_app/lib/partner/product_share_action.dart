@@ -1,13 +1,20 @@
 import 'package:flutter/widgets.dart';
 
+import '../services/analytics.dart';
 import '../services/product_share.dart';
 import 'partner_models.dart';
 
 /// Partage d'un produit de l'espace partenaire : visuel + description + lien direct du
 /// produit (sur le lien public de « Ma boutique »), vers le Statut WhatsApp ou un réseau social.
 /// false : rien n'a été partagé (feuille fermée).
-Future<bool> shareProductOf(BuildContext buttonContext, PartnerBusiness business, PartnerProduct product) =>
+Future<bool> shareProductOf(
+  BuildContext buttonContext,
+  PartnerBusiness business,
+  PartnerProduct product, {
+  required ShareSource source,
+}) =>
     ProductShare.share(
+      source: source,
       buttonContext,
       ShareItem.product(
         ref: business.publicRef,
@@ -24,8 +31,14 @@ Future<bool> shareProductOf(BuildContext buttonContext, PartnerBusiness business
 
 /// Partage d'une prestation : visuel (logo de l'établissement), prix ou « sur devis »,
 /// durée, description et lien direct de la prestation (`/services/<ref>?prestation=<id>`).
-Future<bool> shareServiceOf(BuildContext buttonContext, PartnerBusiness business, PartnerServiceItem item) =>
+Future<bool> shareServiceOf(
+  BuildContext buttonContext,
+  PartnerBusiness business,
+  PartnerServiceItem item, {
+  required ShareSource source,
+}) =>
     ProductShare.share(
+      source: source,
       buttonContext,
       ShareItem.service(
         ref: business.publicRef,

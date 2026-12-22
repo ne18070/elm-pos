@@ -81,6 +81,8 @@ type Alert = {
   appPath: string;
   /** Rappel sous le même tag : sonner à nouveau au lieu de remplacer l'alerte en silence */
   renotify?: boolean;
+  /** `data.kind` de la notification de l'app : la mesure d'usage reconnaît son ouverture */
+  kind?: string;
 };
 
 function siteUrl(): string {
@@ -123,7 +125,7 @@ async function deliver(
     const url = `${siteUrl()}${alert.appPath}`;
     const results = await Promise.all(
       tokens.map(async (fcmToken) => {
-        const result = await sendFcm(fcmToken, { title: alert.title, body: alert.body, url, tag: alert.tag });
+        const result = await sendFcm(fcmToken, { title: alert.title, body: alert.body, url, tag: alert.tag, kind: alert.kind });
         if (result === 'unregistered') {
           await admin.from('partner_push_devices').delete().eq('fcm_token', fcmToken);
         }
@@ -510,6 +512,9 @@ async function morningSummaryAlert(admin: ReturnType<typeof getSupabaseAdmin>, b
       tag: `shop-matin-${businessId}`,
       webUrl: null,
       appPath: text.appPath,
+      // Son lien mène à Commandes, Atelier, « À la une »… : seul ce type dit que
+      // c'est le résumé qui a été ouvert (Analytics.pushOpened)
+      kind: 'morning_summary',
     }, { fcm_tokens: tokens, web: [] });
     sent.app += res.app;
   }

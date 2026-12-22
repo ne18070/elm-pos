@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config.dart';
 import '../data/client_account.dart';
 import '../screens/notifications_screen.dart';
+import '../services/analytics.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
 import '../widgets/busy_dialog.dart';
@@ -1076,6 +1077,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
         // réglages ; Ma boutique reste l'accueil de la mise en route
         if (changed) _tab = partnerHomeTab(_tabs);
       });
+      Analytics.setActivity(products: business.sellsProducts, services: business.hasServices);
       if (phase == PartnerNavPhase.onboarding) unawaited(_checkOnboarding());
     } on AuthException {
       await widget.session.signOut();
@@ -1311,6 +1313,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     final business = _business;
+    if (!_loading && business != null) Analytics.screenOf(context, partnerTabScreen(_tab, _offersSection));
     return Scaffold(
       appBar: AppBar(
         leading: !_ready
@@ -1676,7 +1679,7 @@ class _ProductsHomeState extends State<_ProductsHome> {
                           final business = _business!;
                           final product = products[index];
                           // Noté pour la rotation de « À la une » (migration 260)
-                          if (await shareProductOf(shareContext, business, product)) {
+                          if (await shareProductOf(shareContext, business, product, source: ShareSource.partnerList)) {
                             unawaited(_repository.recordOfferShare(business.id, OfferKind.product, product.id));
                           }
                         }

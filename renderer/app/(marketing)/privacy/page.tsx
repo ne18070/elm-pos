@@ -28,7 +28,7 @@ export default function PrivacyPage() {
         <div className="card p-8 space-y-8 text-content-primary text-sm leading-relaxed">
 
           <div className="space-y-2">
-            <p className="text-xs text-content-muted">Dernière mise à jour : avril 2026</p>
+            <p className="text-xs text-content-muted">Dernière mise à jour : décembre 2026</p>
             <p>
               ELM APP s&apos;engage à protéger la vie privée de ses utilisateurs. La présente politique de
               confidentialité décrit les données que nous collectons, la manière dont nous les utilisons et
@@ -147,8 +147,12 @@ export default function PrivacyPage() {
             </p>
             <p className="mt-2">
               L&apos;application mobile ELM Boutique utilise <span className="text-content-primary font-medium">Firebase
-              (Google)</span> pour les notifications push (Cloud Messaging) et les rapports de plantage
-              (Crashlytics), qui servent uniquement à corriger les erreurs de l&apos;application.
+              (Google)</span> pour les notifications push (Cloud Messaging), les rapports de plantage
+              (Crashlytics), qui servent uniquement à corriger les erreurs de l&apos;application, et la mesure
+              d&apos;audience (Google Analytics pour Firebase) : écrans ouverts et actions faites dans
+              l&apos;application (commande envoyée, produit partagé…), rattachés à un identifiant technique de
+              l&apos;installation, sans nom, numéro de téléphone ni adresse, et sans identifiant publicitaire. Ces
+              statistiques ne servent ni à la publicité ni au suivi d&apos;une application à l&apos;autre.
             </p>
             <p className="mt-2">
               Aucune donnée personnelle n&apos;est vendue à des tiers.

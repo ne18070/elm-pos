@@ -6,6 +6,7 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/tracking.dart';
+import '../services/analytics.dart';
 import '../services/app_rating.dart';
 import '../services/push_service.dart';
 import '../utils/format.dart';
@@ -186,6 +187,7 @@ class _TrackingScreenState extends State<TrackingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.tracking);
     return Scaffold(
       appBar: AppBar(title: Text(_data?.business.name ?? 'Suivi')),
       body: _buildBody(context),

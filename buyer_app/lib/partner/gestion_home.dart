@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 
+import '../services/analytics.dart';
 import '../widgets/contact_sheet.dart';
 import '../widgets/drawer_items.dart';
 import '../widgets/update_banner.dart';
@@ -66,6 +67,7 @@ class _GestionHomeState extends State<GestionHome> {
   @override
   void initState() {
     super.initState();
+    Analytics.setSpace(AnalyticsSpace.gestion);
     _checkSubscription();
   }
 

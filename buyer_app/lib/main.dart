@@ -8,6 +8,7 @@ import 'data/client_account.dart';
 import 'data/local_store.dart';
 import 'data/offline_cache.dart';
 import 'partner/partner_session.dart';
+import 'services/analytics.dart';
 import 'services/crash_reporting.dart';
 import 'services/push_service.dart';
 
@@ -21,6 +22,8 @@ Future<void> main() async {
 
   // Rapports de plantage en premier : une erreur dès le démarrage est aussi remontée
   await CrashReporting.init();
+  // Mesure d'usage (sans donnée personnelle, coupée en debug)
+  await Analytics.init();
 
   await Supabase.initialize(url: AppConfig.supabaseUrl, anonKey: AppConfig.supabaseAnonKey);
 
@@ -31,6 +34,11 @@ Future<void> main() async {
   ClientAccount.instance = ClientAccount(Supabase.instance.client, store);
   await ClientAccount.instance.load();
   await PartnerSession.loadLivreurOnly();
+  Analytics.setSpace(PartnerSession.livreurOnly.value
+      ? AnalyticsSpace.livreur
+      : PartnerSession.teamHome.value
+          ? AnalyticsSpace.partenaire
+          : AnalyticsSpace.client);
   // Sans configuration Firebase : no-op, l'app fonctionne sans notifications
   PushService.instance = PushService(repository, store, scaffoldMessengerKey);
   await PushService.instance.init();

@@ -196,6 +196,13 @@ jobs:
           FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID || secrets.FIREBASE_ANDROID_APP_ID }}
 
       - name: Generate & configure native projects
+        # Firebase aussi dans les ressources Android (res/values/firebase_config.xml) :
+        # Google Analytics y lit l'identifiant de l'app dès le démarrage, avant le code Dart
+        env:
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY || secrets.FIREBASE_API_KEY }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || secrets.FIREBASE_PROJECT_ID }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID || secrets.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_ANDROID_APP_ID: ${{ vars.FIREBASE_ANDROID_APP_ID || secrets.FIREBASE_ANDROID_APP_ID }}
         run: |
           flutter config --jdk-dir "$JAVA_HOME"
           flutter create --org com.elmapp --project-name elm_boutique --platforms android,ios .

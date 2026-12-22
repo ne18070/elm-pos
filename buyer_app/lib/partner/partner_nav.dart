@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/analytics.dart';
+
 
 /// Onglets du bas de l'espace partenaire. [offers] = « Catalogue » : produits ET
 /// prestations dans un seul onglet, pour une activité qui a les deux (4 onglets au plus)
@@ -200,3 +202,14 @@ class _PulseHighlightState extends State<PulseHighlight> with SingleTickerProvid
     );
   }
 }
+
+/// Écran mesuré (lib/services/analytics.dart) pour l'onglet affiché
+AnalyticsScreen partnerTabScreen(PartnerTab tab, OffersSection section) => switch (tab) {
+      PartnerTab.products => AnalyticsScreen.partnerProducts,
+      PartnerTab.orders => AnalyticsScreen.partnerOrders,
+      PartnerTab.workshop => AnalyticsScreen.partnerWorkshop,
+      PartnerTab.catalog => AnalyticsScreen.partnerServices,
+      PartnerTab.shop => AnalyticsScreen.partnerShop,
+      PartnerTab.offers =>
+        section == OffersSection.services ? AnalyticsScreen.partnerServices : AnalyticsScreen.partnerProducts,
+    };

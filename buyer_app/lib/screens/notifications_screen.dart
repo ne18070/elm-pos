@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../data/client_account.dart';
+import '../services/analytics.dart';
 import '../services/push_service.dart';
 import '../theme.dart';
 
@@ -140,6 +141,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    Analytics.screenOf(context, AnalyticsScreen.notifications);
     final diagnosis = _diagnosis;
     return Scaffold(
       appBar: AppBar(title: const Text('Notifications')),

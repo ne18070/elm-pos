@@ -8,9 +8,12 @@ Usage (depuis buyer_app/, après flutter create) :
 Idempotent : peut être relancé sur des dossiers déjà configurés (ou commités).
 Échoue bruyamment si le template Flutter a changé, plutôt que de publier une app mal configurée.
 """
+from __future__ import annotations
+
 import os
 import plistlib
 import re
+import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -30,6 +33,37 @@ LINK_PATH_PREFIXES = ['/boutique/', '/services/', '/track/']
 IOS_PUSH_ENABLED = os.environ.get('IOS_PUSH_ENABLED', '').lower() == 'true'
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# Mesure d'usage (Google Analytics pour Firebase, lib/services/analytics.dart) : rien
+# pour la publicité. Valeurs par défaut du mode de consentement + identifiants
+# publicitaires coupés, écrans comptés par l'app elle-même (noms lisibles, pas
+# « MainActivity »).
+ANDROID_ANALYTICS_META = {
+    'google_analytics_adid_collection_enabled': 'false',
+    'google_analytics_default_allow_ad_personalization_signals': 'false',
+    'google_analytics_default_allow_ad_storage': 'false',
+    'google_analytics_default_allow_ad_user_data': 'false',
+    'google_analytics_default_allow_analytics_storage': 'true',
+    'google_analytics_automatic_screen_reporting_enabled': 'false',
+}
+# Permissions publicitaires fusionnées depuis le SDK Analytics : retirées (Play Console
+# « identifiant publicitaire : non »)
+ANDROID_AD_PERMISSIONS = (
+    'com.google.android.gms.permission.AD_ID',
+    'android.permission.ACCESS_ADSERVICES_AD_ID',
+    'android.permission.ACCESS_ADSERVICES_ATTRIBUTION',
+)
+IOS_ANALYTICS_PLIST = {
+    'GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED': False,
+    'GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS': False,
+    'GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE': False,
+    'GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA': False,
+    'GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE': True,
+    'FirebaseAutomaticScreenReportingEnabled': False,
+}
+# Lu par le podspec de firebase_analytics : pod « FirebaseAnalytics/Core », sans
+# AdSupport ni IDFA (pas de demande de suivi App Tracking Transparency)
+IOS_PODFILE_FLAG = '$FirebaseAnalyticsWithoutAdIdSupport = true'
 
 
 def fail(message: str) -> None:
@@ -67,6 +101,87 @@ def configure_crashlytics_build_id() -> None:
         '</resources>\n',
         encoding='utf-8',
     )
+
+
+def android_firebase_values() -> dict[str, str] | None:
+    """Configuration Firebase Android lue dans l'environnement (mêmes variables que les
+    --dart-define, mêmes règles que AppConfig.isPushConfigured). None si absente ou
+    invalide : l'app fonctionne alors sans Firebase."""
+    app_id = os.environ.get('FIREBASE_ANDROID_APP_ID', '').strip()
+    api_key = os.environ.get('FIREBASE_API_KEY', '').strip()
+    sender = os.environ.get('FIREBASE_MESSAGING_SENDER_ID', '').strip()
+    project = os.environ.get('FIREBASE_PROJECT_ID', '').strip()
+    match = re.fullmatch(r'1:(\d+):android:[0-9a-f]+', app_id)
+    if not (
+        match
+        and match.group(1) == sender
+        and re.fullmatch(r'AIza[0-9A-Za-z_\-]{35}', api_key)
+        and re.fullmatch(r'[a-z0-9][a-z0-9\-]{3,}', project)
+    ):
+        return None
+    return {
+        'google_app_id': app_id,
+        'google_api_key': api_key,
+        'gcm_defaultSenderId': sender,
+        'project_id': project,
+    }
+
+
+def configure_firebase_resources() -> bool:
+    """Configuration Firebase dans les ressources Android, comme le plugin google-services
+    (qu'on n'utilise pas). Google Analytics enregistre ses premiers événements
+    (first_open, session_start) AVANT le code Dart et y cherche l'identifiant de l'app :
+    sans ces ressources, ils seraient perdus ou rangés sous un mauvais identifiant.
+    Firebase s'initialise alors aussi en natif au démarrage, avec les mêmes valeurs que
+    FirebaseSetup (lib/services/firebase_setup.dart reprend cette app)."""
+    values_dir = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'values'
+    if not values_dir.is_dir():
+        fail(f'{values_dir} introuvable')
+    target = values_dir / 'firebase_config.xml'
+    values = android_firebase_values()
+    if values is None:
+        # Build sans Firebase : pas de reste d'une configuration précédente
+        target.unlink(missing_ok=True)
+        return False
+    keep = ','.join(f'@string/{name}' for name in values)
+    lines = ''.join(
+        f'    <string name="{name}" translatable="false">{value}</string>\n' for name, value in values.items()
+    )
+    target.write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- Généré par tool/configure_platforms.py (remplace le plugin google-services) -->\n'
+        f'<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="{keep}">\n'
+        f'{lines}'
+        '</resources>\n',
+        encoding='utf-8',
+    )
+    return True
+
+
+def configure_android_analytics(xml: str) -> str:
+    """Réglages de confidentialité de Google Analytics dans le manifeste."""
+    if 'xmlns:tools=' not in xml:
+        xml, n = re.subn(r'<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', xml, count=1)
+        if n != 1:
+            fail('balise <manifest> introuvable dans AndroidManifest.xml')
+    for permission in ANDROID_AD_PERMISSIONS:
+        line = f'<uses-permission android:name="{permission}" tools:node="remove"/>'
+        if line not in xml:
+            xml = re.sub(r'(<manifest[^>]*>)', r'\1\n    ' + line, xml, count=1)
+    missing = [
+        f'        <meta-data android:name="{name}" android:value="{value}"/>\n'
+        for name, value in ANDROID_ANALYTICS_META.items()
+        if f'android:name="{name}"' not in xml
+    ]
+    if missing:
+        if '</application>' not in xml:
+            fail('</application> introuvable dans AndroidManifest.xml')
+        xml = xml.replace(
+            '</application>',
+            '    <!-- elm: analytics (aucune donnée publicitaire) -->\n' + ''.join(missing) + '    </application>',
+            1,
+        )
+    return xml
 
 
 def configure_android() -> None:
@@ -152,6 +267,7 @@ def configure_android() -> None:
             settings.write_text(cleaned, encoding='utf-8')
 
     configure_crashlytics_build_id()
+    firebase_resources = configure_firebase_resources()
 
     manifest = ROOT / 'android' / 'app' / 'src' / 'main' / 'AndroidManifest.xml'
     xml = manifest.read_text(encoding='utf-8')
@@ -257,6 +373,7 @@ def configure_android() -> None:
             xml, n = re.subn(r'<application\b', f'<application\n        {name}="{value}"', xml, count=1)
             if n != 1:
                 fail('balise <application> introuvable dans AndroidManifest.xml')
+    xml = configure_android_analytics(xml)
     manifest.write_text(xml, encoding='utf-8')
     xml_dir = ROOT / 'android' / 'app' / 'src' / 'main' / 'res' / 'xml'
     xml_dir.mkdir(parents=True, exist_ok=True)
@@ -283,7 +400,8 @@ def configure_android() -> None:
         encoding='utf-8',
     )
     print(f'android: applicationId={APP_ID}, label={APP_NAME}, signature release, INTERNET, POST_NOTIFICATIONS, '
-          'location, contacts, app links, in-app update (ota_update), no backup')
+          'location, contacts, app links, in-app update (ota_update), no backup, analytics without ad id, '
+          f'firebase resources={firebase_resources}')
 
 
 def configure_ios() -> None:
@@ -338,6 +456,8 @@ def configure_ios() -> None:
         'Retrouvez vos clients dans vos contacts pour les inviter dans votre boutique. '
         'Vos contacts restent sur ce téléphone.'
     )
+    # Mesure d'usage : rien pour la publicité, écrans comptés par l'app
+    info.update(IOS_ANALYTICS_PLIST)
     if IOS_PUSH_ENABLED:
         modes = info.setdefault('UIBackgroundModes', [])
         if 'remote-notification' not in modes:
@@ -371,8 +491,40 @@ def configure_ios() -> None:
         if n == 0:
             fail("impossible d'ajouter CODE_SIGN_ENTITLEMENTS à la cible Runner")
         pbxproj.write_text(project, encoding='utf-8')
+    configure_ios_podfile()
     print(f'ios: bundle={APP_ID}, CFBundleDisplayName={APP_NAME}, ITSAppUsesNonExemptEncryption=false, '
-          f'associated domains={LINK_HOSTS}, push={IOS_PUSH_ENABLED}')
+          f'associated domains={LINK_HOSTS}, push={IOS_PUSH_ENABLED}, analytics without IDFA')
+
+
+def flutter_root() -> Path:
+    env = os.environ.get('FLUTTER_ROOT')
+    if env:
+        return Path(env)
+    flutter = shutil.which('flutter')
+    if not flutter:
+        fail('flutter introuvable (FLUTTER_ROOT absent du PATH)')
+    return Path(flutter).resolve().parent.parent
+
+
+def configure_ios_podfile() -> None:
+    """Podfile avec IOS_PODFILE_FLAG. `flutter create` n'écrit pas de Podfile : le
+    premier `flutter build ios` le copie de son modèle, sans ce réglage, et il serait
+    trop tard. On écrit donc le même modèle nous-mêmes avant (Flutter garde un Podfile
+    existant)."""
+    podfile = ROOT / 'ios' / 'Podfile'
+    if podfile.exists():
+        src = podfile.read_text(encoding='utf-8')
+    else:
+        template = flutter_root() / 'packages' / 'flutter_tools' / 'templates' / 'cocoapods' / 'Podfile-ios'
+        if not template.exists():
+            fail(f'modèle de Podfile introuvable : {template}')
+        src = template.read_text(encoding='utf-8')
+    if IOS_PODFILE_FLAG not in src:
+        src = (
+            '# elm: Google Analytics sans IDFA (pod FirebaseAnalytics/Core, pas d\'AdSupport)\n'
+            f'{IOS_PODFILE_FLAG}\n\n' + src
+        )
+    podfile.write_text(src, encoding='utf-8')
 
 
 # Permissions d'installation déclarées par ota_update : interdites dans une app

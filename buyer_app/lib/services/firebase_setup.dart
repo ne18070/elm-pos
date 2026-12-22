@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../config.dart';
 
 /// Initialisation unique de Firebase, partagée par les rapports de plantage
-/// (CrashReporting) et les notifications (PushService).
+/// (CrashReporting), la mesure d'usage (Analytics) et les notifications (PushService).
 ///
 /// La configuration vient des --dart-define FIREBASE_* (pas de google-services.json) ;
 /// son format est vérifié avant (AppConfig.isPushConfigured) : sur iOS, un App ID
@@ -31,6 +31,15 @@ class FirebaseSetup {
         ),
       );
       return true;
+    } on FirebaseException catch (e) {
+      // Android : les builds de la CI portent aussi la configuration dans les
+      // ressources (google_app_id…, écrites par configure_platforms.py pour la mesure
+      // d'usage), et Firebase s'y initialise avant Dart. Mêmes valeurs, même projet :
+      // on garde cette app plutôt que de couper Firebase.
+      if (e.code == 'duplicate-app' && Firebase.apps.isNotEmpty) return true;
+      error = '$e';
+      debugPrint('Firebase indisponible : $e');
+      return false;
     } catch (e) {
       error = '$e';
       debugPrint('Firebase indisponible : $e');

@@ -12,6 +12,7 @@ import '../data/boutique_repository.dart';
 import '../data/client_account.dart';
 import '../data/local_store.dart';
 import '../models/my_order.dart';
+import 'analytics.dart';
 import 'crash_reporting.dart';
 import 'firebase_setup.dart';
 
@@ -431,6 +432,7 @@ class PushService {
     if (id != null && !_openedMessages.add(id)) return;
     final uri = Uri.tryParse('${message.data['url'] ?? ''}');
     if (uri == null || uri.path.isEmpty) return;
+    Analytics.pushOpened(uri, kind: message.data['kind']?.toString());
     final handler = _openLink;
     if (handler == null) {
       _pendingLink = uri;

@@ -14,6 +14,7 @@ import 'expenses_screen.dart';
 import 'livreur_cash.dart';
 import 'partner_models.dart';
 import '../models/review.dart';
+import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../utils/format.dart';
 import '../utils/product_thumbnail.dart';
@@ -81,12 +82,14 @@ class PartnerRepository {
         'p_sector': sector,
         'p_request_id': requestId,
       });
+      Analytics.businessCreated(services: sector == 'services');
     } on PostgrestException catch (e) {
       // Migration 256 pas encore appliquée (fonction inconnue) : l'ancien enchaînement
       if (e.code != 'PGRST202') rethrow;
       final businessId = await _db.rpc('create_business_v2', params: {'p_name': name.trim(), 'p_sector': sector});
       await _db.rpc('activate_trial_v2', params: {'p_biz_id': businessId});
       await _db.from('businesses').update({'onboarding_done': true}).eq('id', '$businessId');
+      Analytics.businessCreated(services: sector == 'services');
     }
     // L'établissement EXISTE : un rafraîchissement raté du jeton (réseau) ne doit pas
     // être présenté comme un échec de création. La session se rafraîchit d'elle-même.
@@ -231,6 +234,7 @@ class PartnerRepository {
         .single();
     final created = PartnerProduct.fromJson(row);
     _log(businessId, 'product.created', created.id, {'name': created.name, 'price': created.price});
+    Analytics.partnerAction(PartnerAction.productSaved);
     return created;
   }
 
@@ -291,6 +295,7 @@ class PartnerRepository {
         // Le produit est enregistré ; l'écriture comptable manquante reste visible côté web
       }
     }
+    Analytics.partnerAction(PartnerAction.productSaved);
     return updated;
   }
 
@@ -585,6 +590,7 @@ class PartnerRepository {
       'p_method': method,
       'p_amount': order.balanceDue,
     });
+    Analytics.partnerAction(PartnerAction.orderPaid);
   }
 
   /// Frais de livraison fixés par la boutique (set_order_delivery_fee, migration 217).
@@ -599,6 +605,7 @@ class PartnerRepository {
     final uid = _db.auth.currentUser?.id;
     if (uid == null) throw const AuthException('Session expirée');
     await _db.rpc('confirm_order_delivery', params: {'p_order_id': orderId, 'p_delivered_by': uid});
+    Analytics.partnerAction(PartnerAction.orderHandover);
   }
 
   /// « Livrée » avec le code du client (confirm_order_handover, migration 213).
@@ -611,7 +618,9 @@ class PartnerRepository {
         'p_code': code,
         'p_no_code_reason': noCodeReason,
       });
-      return HandoverResult.fromJson(Map<String, dynamic>.from(result as Map));
+      final handover = HandoverResult.fromJson(Map<String, dynamic>.from(result as Map));
+      if (handover.done) Analytics.partnerAction(PartnerAction.orderHandover);
+      return handover;
     } on PostgrestException catch (e) {
       // Migration 213 absente : « Livrée » sans code, comme avant
       if (e.code != 'PGRST202' && e.code != '42883') rethrow;
@@ -652,17 +661,20 @@ class PartnerRepository {
   /// Attribue (ou retire, null) le livreur : la commande passe « À livrer »
   Future<void> assignLivreur(String orderId, String? livreurId) async {
     await _db.rpc('assign_order_livreur', params: {'p_order_id': orderId, 'p_livreur_id': livreurId});
+    if (livreurId != null) Analytics.partnerAction(PartnerAction.livreurAssigned);
   }
 
   /// « Préparer pour livraison » (start_order_picking) : la commande est prête à
   /// être attribuée au livreur
   Future<void> prepareDelivery(String orderId) async {
     await _db.rpc('start_order_picking', params: {'p_order_id': orderId});
+    Analytics.partnerAction(PartnerAction.orderPreparing);
   }
 
   /// « Démarrer la livraison » (livreur) : la commande passe « En cours de livraison »
   Future<void> startDelivery(String orderId) async {
     await _db.rpc('start_order_delivery', params: {'p_order_id': orderId});
+    Analytics.partnerAction(PartnerAction.deliveryStarted);
   }
 
   /// « Non livrée » (migration 218) : la boutique et le client sont prévenus
@@ -777,6 +789,7 @@ class PartnerRepository {
       'p_description': description.isEmpty ? null : description,
       'p_method': method,
     });
+    Analytics.partnerAction(PartnerAction.expenseRecorded);
   }
 
   Future<void> deleteExpense(String entryId) async {
@@ -954,6 +967,7 @@ class PartnerRepository {
   /// ✋ 3 commandes en cours au plus (LIMITE_LIVRAISONS)
   Future<void> claimOrder(String orderId) async {
     await _db.rpc('claim_order_delivery', params: {'p_order_id': orderId});
+    Analytics.partnerAction(PartnerAction.orderClaimed);
   }
 
   Future<void> releaseClaim(String orderId) async {
@@ -964,6 +978,7 @@ class PartnerRepository {
   /// paiement a été enregistré depuis l'affichage de [order] (migration 228).
   Future<void> cancelOrder(PartnerOrder order) async {
     await _db.rpc('cancel_order', params: {'p_order_id': order.id, 'p_seen_paid': order.amountPaid});
+    Analytics.partnerAction(PartnerAction.orderCancelled);
   }
 
   // ── Catalogue de prestations (service_catalog / service_categories) ────────
@@ -1012,6 +1027,7 @@ class PartnerRepository {
         .single();
     _log(businessId, 'service_catalog.created', '${row['id']}', {'name': draft.name, 'price': draft.price},
         entityType: 'service_catalog');
+    Analytics.partnerAction(PartnerAction.serviceSaved);
   }
 
   Future<void> updateServiceItem(String businessId, PartnerServiceItem item, ServiceItemDraft draft) async {
@@ -1022,6 +1038,7 @@ class PartnerRepository {
     }
     _log(businessId, 'service_catalog.updated', item.id, {'name': draft.name, 'price': draft.price},
         entityType: 'service_catalog');
+    Analytics.partnerAction(PartnerAction.serviceSaved);
   }
 
   /// Masque / remet en ligne (is_active) : une prestation masquée n'est plus proposée
@@ -1127,6 +1144,7 @@ class PartnerRepository {
       'p_scheduled_at': scheduledAt?.toUtc().toIso8601String(),
       'p_message': message,
     });
+    Analytics.partnerAction(PartnerAction.appointmentAnswered);
   }
 
   // ── Ordres de travail (module Prestations) ─────────────────────────────────
@@ -1174,6 +1192,7 @@ class PartnerRepository {
       {'order_number': order.orderNumber, 'status': status, 'source': 'elm_boutique_app'},
       entityType: 'service_order',
     );
+    Analytics.partnerAction(PartnerAction.workStatus);
     unawaited(_notifyServiceOrderClient(order.id));
   }
 
@@ -1240,6 +1259,7 @@ class PartnerRepository {
   /// Réponse publique ; texte vide = réponse retirée. Propriétaire / admin / manager.
   Future<void> replyToReview(String reviewId, String reply) async {
     await _db.rpc('reply_business_review', params: {'p_review_id': reviewId, 'p_reply': reply.trim()});
+    if (reply.trim().isNotEmpty) Analytics.partnerAction(PartnerAction.reviewReplied);
   }
 
   // ── Boutique en ligne ──────────────────────────────────────────────────────

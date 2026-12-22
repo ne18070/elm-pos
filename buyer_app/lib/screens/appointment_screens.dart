@@ -10,6 +10,7 @@ import '../models/appointment.dart';
 import '../models/boutique.dart';
 import '../models/service.dart';
 import '../partner/partner_session.dart';
+import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../services/push_service.dart';
 import '../widgets/form_feedback.dart';
@@ -196,6 +197,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
       return;
     }
 
+    Analytics.appointmentRequested();
     // La demande EXISTE désormais chez l'établissement : une erreur locale ci-dessous
     // n'est jamais présentée comme un échec d'envoi (le client la renverrait).
     try {
