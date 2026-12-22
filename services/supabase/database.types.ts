@@ -8976,6 +8976,7 @@ export type Database = {
         Returns: undefined
       }
       switch_business: { Args: { p_business_id: string }; Returns: undefined }
+      set_active_business: { Args: { p_business_id: string }; Returns: undefined }
       sync_accounting: { Args: { p_business_id: string }; Returns: number }
       sync_livreurs_accounting: {
         Args: { p_business_id: string }

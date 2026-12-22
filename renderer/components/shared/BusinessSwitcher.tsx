@@ -102,17 +102,17 @@ export function BusinessSwitcher() {
     if (!user) return;
     setSwitching(businessId);
     try {
-      await switchBusiness(businessId);
+      // Boutique de CET appareil seulement (migration 259) : la caisse ou un autre
+      // navigateur du compte restent sur la leur
+      await switchBusiness(businessId, { profileBusinessId: user.business_id });
 
-      // Deux lectures indépendantes → en parallèle (aucune ne rejette : PostgREST
-      // renvoie { data: null } en cas d'erreur, pas d'exception).
-      const [{ data: profile }, { data: biz }] = await Promise.all([
-        supabase.from('users').select('*').eq('id', user.id).single(),
-        supabase.from('businesses').select('*').eq('id', businessId).single(),
-      ]);
-      if (profile) setUser(profile as never);
+      const { data: biz } = await supabase.from('businesses').select('*').eq('id', businessId).single();
       if (!biz) throw new Error('Établissement introuvable après la bascule');
       setBusiness(biz as never);
+      // Rôle de CETTE boutique (le profil enregistré ne suit plus chaque appareil)
+      const membership = displayList.find((m) => m.business.id === businessId);
+      const role = (membership?.role ?? user.role) as UserRole;
+      setUser({ ...user, business_id: businessId, role } as never);
 
       // Recharger l'abonnement (owner_id en priorité, fallback par business_id pour les non-owners)
       try {
@@ -136,7 +136,7 @@ export function BusinessSwitcher() {
       clear();
       setOpen(false);
       success(`Basculé vers ${biz.name ?? '…'}`);
-      router.replace(getDefaultRoute((profile?.role ?? user.role) as any, biz as any));
+      router.replace(getDefaultRoute(role as any, biz as any));
     } catch (err) {
       notifError(toUserError(err));
     } finally {
@@ -149,18 +149,20 @@ export function BusinessSwitcher() {
     setShowCreate(false);
     setBusiness(newBiz);
 
-    let profile: { role?: string } | null = null;
+    // create_business bascule le profil sur la nouvelle boutique ; on la fixe aussi
+    // pour CETTE session, que suivent le Realtime et la RLS (migration 259)
     try {
-      const { data } = await supabase
-        .from('users').select('*').eq('id', user.id).single();
-      profile = data;
-      if (profile) setUser(profile as never);
-    } catch { /* non critique, on continue avec le rôle actuel */ }
+      await switchBusiness(newBiz.id, { profileBusinessId: newBiz.id });
+    } catch { /* non critique */ }
 
+    // Le créateur en est propriétaire (create_business)
+    let role: string = 'owner';
     try {
       const memberships = await getMyBusinesses();
       setBusinesses(memberships);
+      role = memberships.find((m) => m.business.id === newBiz.id)?.role ?? role;
     } catch { /* migration pas encore appliquée */ }
+    setUser({ ...user, business_id: newBiz.id, role } as never);
 
     try {
       const sub = await getSubscription(user.id, newBiz.id);
@@ -177,7 +179,7 @@ export function BusinessSwitcher() {
     setCashSession(null);
     setCashLoaded(true);
     clear();
-    router.replace(getDefaultRoute((profile?.role ?? user.role) as any, newBiz));
+    router.replace(getDefaultRoute(role as any, newBiz));
   }
 
   return (

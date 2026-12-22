@@ -1,4 +1,5 @@
 import { supabase } from './client';
+import { switchBusiness } from './business';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { logAction } from './logger';
 import { q } from './q';
@@ -85,42 +86,46 @@ const BARCODE_CONFLICT_MESSAGE =
   'Ce code-barres est déjà utilisé par un autre produit actif.';
 
 /**
- * Établissement actif du profil (users.business_id) : c'est celui que la RLS
- * (get_user_business_id) autorise en écriture. Celui du store navigateur peut être
- * périmé (persisté depuis une autre session/un autre compte sur le même appareil).
+ * Établissement que la RLS (get_user_business_id) autorise en écriture pour CETTE
+ * requête : celui de l'en-tête x-business-id si le compte en est membre, sinon celui
+ * de la session (migration 259), sinon le profil. Celui d'un produit affiché peut
+ * être périmé (store persisté depuis une autre session/un autre compte).
  */
-async function getProfileBusinessId(): Promise<string | null> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const uid = session?.user?.id;
-  if (!uid) return null;
-  const { data } = await supabase.from('users').select('business_id').eq('id', uid).maybeSingle();
-  return (data?.business_id as string | null | undefined) ?? null;
+async function getActiveBusinessId(): Promise<string | null> {
+  const { data, error } = await supabase.rpc('get_user_business_id');
+  if (error) throw new Error(error.message);
+  return (data as string | null | undefined) ?? null;
 }
 
 const OTHER_BUSINESS_MESSAGE =
   "Ce produit appartient à un autre établissement que celui de votre session. Déconnectez-vous puis reconnectez-vous.";
 
 /**
- * Établissement affiché (celui du produit modifié/supprimé) ≠ établissement actif du
- * profil (store périmé, ou bascule faite ailleurs : app partenaire, autre onglet) :
- * la RLS refuserait l'écriture. On réaligne le profil sur l'établissement affiché ;
- * switch_business refuse si le compte n'en est pas membre.
+ * Établissement affiché (celui du produit modifié/supprimé) ≠ établissement actif :
+ * la RLS ignorerait l'écriture. On le choisit pour cette session (switchBusiness,
+ * sans toucher au profil des autres postes ; refusé si non membre), puis on vérifie
+ * qu'il est bien retenu — l'en-tête de la boutique affichée l'emporte sinon.
  */
-async function alignProfileBusiness(shownBizId: string | null | undefined): Promise<void> {
+async function alignActiveBusiness(shownBizId: string | null | undefined): Promise<void> {
   if (!shownBizId) return;
-  const profileBizId = await getProfileBusinessId().catch(() => null);
-  if (!profileBizId || shownBizId === profileBizId) return;
-  const { error } = await supabase.rpc('switch_business', { p_business_id: shownBizId });
-  if (error) throw new Error(OTHER_BUSINESS_MESSAGE);
+  const activeBizId = await getActiveBusinessId().catch(() => null);
+  if (!activeBizId || shownBizId === activeBizId) return;
+  try {
+    await switchBusiness(shownBizId, { profileBusinessId: activeBizId });
+  } catch {
+    throw new Error(OTHER_BUSINESS_MESSAGE);
+  }
+  const after = await getActiveBusinessId().catch(() => shownBizId);
+  if (after !== shownBizId) throw new Error(OTHER_BUSINESS_MESSAGE);
 }
 
 export async function createProduct(
   product: Omit<Product, 'id' | 'created_at' | 'updated_at' | 'category'>
 ): Promise<Product> {
-  // Toujours l'établissement du profil : sinon la RLS refuse (« pas les droits »)
-  // dès que le store affiche un autre établissement que le profil
-  const profileBizId = await getProfileBusinessId().catch(() => null);
-  const businessId = profileBizId ?? product.business_id;
+  // Toujours l'établissement actif de la RLS : sinon elle refuse (« pas les droits »)
+  // dès que le store affiche un autre établissement
+  const activeBizId = await getActiveBusinessId().catch(() => null);
+  const businessId = activeBizId ?? product.business_id;
   const payload = businessId === product.business_id
     ? product
     // Catégorie choisie dans la liste d'un autre établissement : on ne la garde pas
@@ -163,7 +168,7 @@ export async function updateProduct(
   // navigateur (peut-être périmé) n'est pas renvoyé
   const { business_id: shownBizId, ...rest } = updates;
   updates = rest;
-  await alignProfileBusiness(shownBizId);
+  await alignActiveBusiness(shownBizId);
 
   // Valeurs AVANT modification pour tracer les champs suivis (stock, prix…)
   const TRACKED: (keyof Product)[] = ['stock', 'price', 'track_stock'];
@@ -247,7 +252,7 @@ export async function updateProduct(
 
 export async function deleteProduct(id: string, shownBizId?: string | null): Promise<void> {
   // Même réalignement que updateProduct : sinon la RLS ignore l'écriture
-  await alignProfileBusiness(shownBizId);
+  await alignActiveBusiness(shownBizId);
 
   // Soft delete — on trace qui archive quoi (les créations/màj sont déjà tracées).
   const { data } = await supabase

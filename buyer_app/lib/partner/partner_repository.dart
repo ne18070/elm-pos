@@ -23,9 +23,10 @@ import '../models/delivery_pricing.dart';
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
 /// que la page Produits du web (services/supabase/products.ts, storage.ts).
 ///
-/// La RLS `products_manage` (migration 118) s'appuie sur l'établissement ACTIF de
-/// l'utilisateur (users.business_id) et son rôle (manager, admin, owner) :
-/// [activate] bascule dessus avant toute écriture.
+/// La RLS `products_manage` (migration 118) s'appuie sur l'établissement ACTIF et son
+/// rôle (manager, admin, owner) — get_user_business_id / get_user_role, qui suivent
+/// l'en-tête x-business-id (migration 189) : [activate] vérifie que la boutique
+/// affichée est bien retenue avant toute écriture, sans basculer le profil du compte.
 /// Refus renvoyé par une RPC partenaire (`{error, message}`) au lieu d'une
 /// exception SQL — code client inconnu/expiré, trop d'essais, numéro à vérifier.
 class PartnerActionError implements Exception {
@@ -99,28 +100,23 @@ class PartnerRepository {
     await _db.rpc('request_account_deletion', params: {'p_reason': reason});
   }
 
-  /// Rend [businessId] actif pour la RLS (switch_business), seulement s'il ne l'est pas
-  /// déjà : le changement s'applique aussi au web et à la caisse de ce compte.
+  /// Rend [businessId] actif pour la RLS de CE téléphone : l'en-tête x-business-id
+  /// (migration 189), retenu par le serveur seulement si le compte en est membre.
+  ///
+  /// Plus de switch_business ici : il réécrit users.business_id / users.role pour tout
+  /// le compte, et ouvrir une boutique sur le téléphone faisait perdre au web et à la
+  /// caisse restés sur une autre leur Realtime et leurs contrôles de rôle. La bascule
+  /// ne reste qu'en secours, quand le serveur ignore l'en-tête (migration 189 absente)
+  /// ou ne retient pas cette boutique (membership manquante) : comme avant, elle refuse
+  /// un non-membre.
   Future<void> activate(String businessId) async {
     // Requêtes de l'app sur CETTE boutique, quoi que basculent le web ou la caisse
     BusinessHeaderClient.instance.businessId = businessId;
-    final uid = _db.auth.currentUser?.id;
-    if (uid == null) throw const AuthException('Session expirée');
-    final row = await _db.from('users').select('business_id').eq('id', uid).maybeSingle();
-    if (row?['business_id'] != businessId) {
-      try {
-        await _db.rpc('switch_business', params: {'p_business_id': businessId});
-      } on PostgrestException catch (e) {
-        // Seul le refus de switch_business (RAISE EXCEPTION → P0001 « pas membre »)
-        // veut dire « plus accessible » ; une autre erreur serveur reste passagère.
-        if (e.code == 'P0001') {
-          throw const PartnerException(
-            'Cette boutique n’est plus accessible avec ce compte. Déconnectez-vous puis reconnectez-vous.',
-          );
-        }
-        rethrow;
-      }
-    }
+    if (_db.auth.currentUser == null) throw const AuthException('Session expirée');
+    // Boutique que la RLS retient pour cette requête : celle de l'en-tête si le compte
+    // en est membre, sinon celle du profil
+    final effective = await _db.rpc('get_user_business_id');
+    if ('$effective' != businessId) await _switchProfile(businessId);
     // Remis à la fin : un _readFrom (espace livreur) arrivé pendant la bascule a pu
     // le changer, et les lectures qui suivent doivent partir sur CETTE boutique
     BusinessHeaderClient.instance.businessId = businessId;
@@ -129,9 +125,27 @@ class PartnerRepository {
     _activeAt = DateTime.now();
   }
 
+  /// Secours de [activate] et de [_updateBusiness] : bascule le profil du compte
+  /// (switch_business, effet sur le web et la caisse) — seulement quand la RLS ne
+  /// suit pas l'en-tête de la boutique affichée.
+  Future<void> _switchProfile(String businessId) async {
+    try {
+      await _db.rpc('switch_business', params: {'p_business_id': businessId});
+    } on PostgrestException catch (e) {
+      // Seul le refus de switch_business (RAISE EXCEPTION → P0001 « pas membre »)
+      // veut dire « plus accessible » ; une autre erreur serveur reste passagère.
+      if (e.code == 'P0001') {
+        throw const PartnerException(
+          'Cette boutique n’est plus accessible avec ce compte. Déconnectez-vous puis reconnectez-vous.',
+        );
+      }
+      rethrow;
+    }
+  }
+
   /// Abonnement du propriétaire de [businessId]. get_my_subscription lit
   /// l'établissement actif (en-tête x-business-id, sinon users.business_id) : on le
-  /// réaligne d'abord, sinon une bascule faite sur le web ou la caisse ferait lire
+  /// vérifie d'abord, sinon une bascule faite sur le web ou la caisse ferait lire
   /// l'abonnement d'une autre boutique et bloquerait l'espace à tort.
   Future<PartnerSubscription?> subscription(String businessId) async {
     await _ensureActive(businessId, read: true);
@@ -161,17 +175,15 @@ class PartnerRepository {
     return rows.map(PartnerCategory.fromJson).toList();
   }
 
-  /// Avant d'écrire : l'établissement actif du profil (users.business_id, celui de la
-  /// RLS) peut avoir changé depuis l'ouverture de la boutique — bascule faite sur le
-  /// web, la caisse ou un autre téléphone. On le réaligne sur la boutique affichée,
-  /// comme le web (alignProfileBusiness) ; switch_business refuse si non membre.
+  /// Avant d'écrire : vérifie que la RLS retient bien la boutique affichée ([activate] :
+  /// en-tête x-business-id, profil en secours) — l'accès a pu être retiré depuis.
   ///
   /// Lectures ([read]) : vérifié au plus une fois par [_activeTtl] et par boutique —
   /// les lectures lancées ensemble (produits + catégories + abonnement) partagent le
   /// même aller-retour ; entre deux vérifications, l'en-tête x-business-id (migration
   /// 189) garde la RLS sur cette boutique. Écritures : toujours revérifié, pour ne pas
   /// dépendre de la migration 189 — sans elle, une bascule faite ailleurs dans ce
-  /// délai ferait refuser la modification.
+  /// délai ferait refuser la modification (un appel léger quand l'en-tête est retenu).
   Future<void> _ensureActive(String businessId, {bool read = false}) {
     final fresh = read &&
         _activeId == businessId &&
@@ -1195,12 +1207,7 @@ class PartnerRepository {
 
   Future<void> setDirectoryListed(String businessId, bool listed) async {
     await _ensureActive(businessId);
-    final rows = await _db
-        .from('businesses')
-        .update({'directory_listed': listed})
-        .eq('id', businessId)
-        .select('id');
-    if (rows.isEmpty) {
+    if (!await _updateBusiness(businessId, {'directory_listed': listed})) {
       throw const PartnerException('Modification refusée : vérifiez vos droits sur cette boutique.');
     }
   }
@@ -1273,8 +1280,7 @@ class PartnerRepository {
         'longitude': location?.toJson()['longitude'],
       },
     };
-    final rows = await _db.from('businesses').update(patch).eq('id', businessId).select('id');
-    if (rows.isEmpty) {
+    if (!await _updateBusiness(businessId, patch)) {
       throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
     }
     _log(businessId, 'business.updated', businessId, {'fields': patch.keys.toList(), 'source': 'elm_boutique_app'},
@@ -1297,11 +1303,23 @@ class PartnerRepository {
       // Même chemin à chaque fois : le paramètre force le rafraîchissement des caches
       url = '${_db.storage.from('business-logos').getPublicUrl(path)}?t=${DateTime.now().millisecondsSinceEpoch}';
     }
-    final rows = await _db.from('businesses').update({'logo_url': url}).eq('id', businessId).select('id');
-    if (rows.isEmpty) {
+    if (!await _updateBusiness(businessId, {'logo_url': url})) {
       throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
     }
     return url;
+  }
+
+  /// Modifie la fiche de [businessId] ; false = aucune ligne (droits refusés).
+  /// La RLS business_update suit le rôle de la boutique affichée depuis la migration
+  /// 258 ; sur un serveur qui lit encore le rôle du profil, un compte qui gère cette
+  /// boutique mais pas celle de son profil est refusé : on bascule alors le profil
+  /// (switch_business) et on réessaie une fois.
+  Future<bool> _updateBusiness(String businessId, Map<String, Object?> patch) async {
+    Future<bool> write() async =>
+        (await _db.from('businesses').update(patch).eq('id', businessId).select('id')).isNotEmpty;
+    if (await write()) return true;
+    await _switchProfile(businessId);
+    return write();
   }
 
   /// Journal d'activité (activity_logs), sans jamais bloquer l'écran.

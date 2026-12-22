@@ -7,7 +7,7 @@ import { useSubscriptionStore } from '@/store/subscription';
 import { supabase } from '@/lib/supabase';
 import { supabaseUrl, supabaseAnonKey } from '@services/supabase/client';
 import { isElectron, setSyncAuth } from '@/lib/ipc';
-import { getMyBusinesses, isBusinessBlocked, switchBusiness } from '@services/supabase/business';
+import { getMyBusinesses, isBusinessBlocked, switchBusiness, withActiveMembership } from '@services/supabase/business';
 import { getSubscription, getPlans, getPaymentSettings } from '@services/supabase/subscriptions';
 import { getCurrentSession } from '@services/supabase/cash-sessions';
 import { getMyPermissions } from '@services/supabase/permissions';
@@ -49,7 +49,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Charger l'établissement actif
+    // Charger l'établissement actif : celui de l'onglet, sinon le dernier choisi sur
+    // CET appareil (store persisté — nouvel onglet, caisse redémarrée). Le profil ne
+    // suit plus chaque appareil (migration 259) : il ne sert qu'en dernier recours.
     const storedBusiness = (() => {
       try {
         const raw = sessionStorage.getItem('elm-pos-active-business');
@@ -57,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         return null;
       }
-    })();
+    })() ?? useAuthStore.getState().business;
 
     // Charger tous les établissements
     let fallbackBizId: string | null = null;
@@ -90,17 +92,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (selectedMembership) {
         setBusiness(selectedMembership.business as never);
         fallbackBizId = selectedMembership.business.id;
-        // Profil basculé ailleurs (app partenaire, caisse, autre onglet) : la RLS
-        // (get_user_business_id) suivrait le profil et les listes de l'établissement
-        // affiché sortiraient vides. On réaligne le profil sur l'établissement affiché,
-        // comme l'app (_ensureActive) — à chaque chargement, retour sur l'onglet, reconnexion.
-        if (selectedMembership.business.id !== profile.business_id) {
-          try {
-            await switchBusiness(selectedMembership.business.id);
-            profile = { ...profile, business_id: selectedMembership.business.id, role: selectedMembership.role };
-            setUser(profile as never);
-          } catch { /* non membre ou hors ligne : comportement précédent */ }
-        }
+        // Établissement de CETTE session (migration 259) : ce que suivent le Realtime
+        // (sans en-tête) et la RLS, sans changer la boutique des autres postes du
+        // compte — à chaque chargement, retour sur l'onglet, reconnexion (sans effet
+        // s'il n'a pas changé). Deux onglets du même navigateur partagent la session :
+        // le dernier revenu au premier plan l'emporte pour le Realtime.
+        try {
+          await switchBusiness(selectedMembership.business.id, { profileBusinessId: profile.business_id });
+        } catch { /* non membre ou hors ligne : comportement précédent */ }
+        // Rôle et établissement de la boutique affichée — plus forcément ceux du
+        // profil enregistré, qui ne suit plus chaque appareil
+        profile = withActiveMembership(profile, selectedMembership);
+        setUser(profile as never);
       } else {
         setBusiness(null);
       }

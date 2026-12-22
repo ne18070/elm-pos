@@ -177,7 +177,9 @@ export default function AdminPage() {
     setSavingProfile(true);
     try {
       const updated = await updateOwnProfile(user.id, { full_name: profileForm.full_name });
-      setUser(updated);
+      // Seulement le nom : le rôle et l'établissement du store sont ceux de la boutique
+      // affichée, pas forcément ceux enregistrés dans le profil
+      setUser({ ...user, full_name: updated.full_name });
       success('Profil mis à jour');
     } catch (err) {
       notifError(toUserError(err));
@@ -193,7 +195,7 @@ export default function AdminPage() {
     try {
       const url = await uploadProductImage(user.id, file);
       const updated = await updateOwnProfile(user.id, { avatar_url: url });
-      setUser(updated);
+      setUser({ ...user, avatar_url: updated.avatar_url });
       success('Avatar mis à jour');
     } catch (err) {
       notifError(toUserError(err));

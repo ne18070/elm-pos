@@ -379,12 +379,36 @@ export async function setBusinessLocation(businessId: string, location: Business
   } as unknown as Partial<Business>);
 }
 
-/** Basculer vers un autre établissement (met à jour le contexte RLS) */
-export async function switchBusiness(businessId: string): Promise<void> {
-  const { error } = await supabase.rpc('switch_business', {
+/**
+ * Établissement actif de CET appareil (session Supabase, migration 259) : suivi par
+ * la RLS sans en-tête — le Realtime — et par les policies, sans toucher au profil du
+ * compte, donc sans changer la boutique des autres postes (caisse, autre navigateur,
+ * app partenaire). Refusé si le compte n'est pas membre.
+ *
+ * Serveur sans la migration 259 : bascule du profil (switch_business), l'ancien
+ * comportement ; [profileBusinessId] évite alors une bascule inutile quand le profil
+ * désigne déjà cette boutique.
+ */
+export async function switchBusiness(
+  businessId: string,
+  opts: { profileBusinessId?: string | null } = {},
+): Promise<void> {
+  const { error } = await supabase.rpc('set_active_business', { p_business_id: businessId });
+  if (!error) return;
+  if (error.code !== 'PGRST202') throw new Error(error.message);
+  if (opts.profileBusinessId === businessId) return;
+  const { error: switchError } = await supabase.rpc('switch_business', {
     p_business_id: businessId,
   });
-  if (error) throw new Error(error.message);
+  if (switchError) throw new Error(switchError.message);
+}
+
+/** Le profil (users) tel que l'appli l'utilise : rôle et établissement de la boutique affichée. */
+export function withActiveMembership<T extends { business_id?: string | null; role?: string | null }>(
+  profile: T,
+  membership: BusinessMembership,
+): T {
+  return { ...profile, business_id: membership.business.id, role: membership.role };
 }
 
 /** Créer un nouvel établissement rattaché à l'org du propriétaire */
