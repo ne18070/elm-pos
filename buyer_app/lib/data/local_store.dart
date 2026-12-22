@@ -549,7 +549,7 @@ class LocalStore {
       final since = DateTime.tryParse(saved[1]);
       if (since != null && at.difference(since).abs() < const Duration(hours: 1)) return saved[0];
     }
-    final id = _randomUuid();
+    final id = newRequestId();
     await prefs.setString(key, '$id|${at.toIso8601String()}');
     return id;
   }
@@ -560,7 +560,8 @@ class LocalStore {
     await prefs.remove('${_orderRequestKey}_$businessId');
   }
 
-  static String _randomUuid() {
+  /// Identifiant d'envoi (UUID v4) : le serveur reconnaît un renvoi après une coupure
+  static String newRequestId() {
     final random = Random.secure();
     final bytes = List.generate(16, (_) => random.nextInt(256));
     bytes[6] = (bytes[6] & 0x0f) | 0x40;

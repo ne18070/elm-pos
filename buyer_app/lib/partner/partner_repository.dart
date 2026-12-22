@@ -66,12 +66,30 @@ class PartnerRepository {
   /// Crée l'établissement du compte inscrit depuis l'app — mêmes RPC que l'onboarding web
   /// (secteur « boutique » ou « services », migration 187), sans données de démonstration :
   /// l'établissement part vide, rien de fictif n'apparaît dans l'annuaire public.
-  Future<void> createBusiness(String name, {required String sector}) async {
-    final businessId = await _db.rpc('create_business_v2', params: {'p_name': name.trim(), 'p_sector': sector});
-    await _db.rpc('activate_trial_v2', params: {'p_biz_id': businessId});
-    // Finalise l'onboarding : déclenche l'email de bienvenue, comme sur le web
-    await _db.from('businesses').update({'onboarding_done': true}).eq('id', '$businessId');
-    await _db.auth.refreshSession();
+  ///
+  /// Création, essai gratuit et fin d'onboarding (email de bienvenue) en UNE transaction
+  /// (create_business_with_trial, migration 256) : une coupure ne laisse jamais un
+  /// établissement sans essai. [requestId], gardé jusqu'au succès, renvoie l'établissement
+  /// déjà créé quand la réponse s'est perdue, au lieu d'en créer un second.
+  Future<void> createBusiness(String name, {required String sector, required String requestId}) async {
+    try {
+      await _db.rpc('create_business_with_trial', params: {
+        'p_name': name.trim(),
+        'p_sector': sector,
+        'p_request_id': requestId,
+      });
+    } on PostgrestException catch (e) {
+      // Migration 256 pas encore appliquée (fonction inconnue) : l'ancien enchaînement
+      if (e.code != 'PGRST202') rethrow;
+      final businessId = await _db.rpc('create_business_v2', params: {'p_name': name.trim(), 'p_sector': sector});
+      await _db.rpc('activate_trial_v2', params: {'p_biz_id': businessId});
+      await _db.from('businesses').update({'onboarding_done': true}).eq('id', '$businessId');
+    }
+    // L'établissement EXISTE : un rafraîchissement raté du jeton (réseau) ne doit pas
+    // être présenté comme un échec de création. La session se rafraîchit d'elle-même.
+    try {
+      await _db.auth.refreshSession();
+    } catch (_) {}
   }
 
   /// Demande de suppression du compte (migration 176), traitée par l'équipe ELM.

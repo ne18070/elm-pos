@@ -34,7 +34,13 @@ import 'partner_reviews_screen.dart';
 import 'partner_session.dart';
 import 'partner_widgets.dart' show showPartnerToast;
 import 'partner_signup_screen.dart'
-    show BusinessKind, BusinessKindPicker, pendingBusinessKindKey, pendingBusinessNameKey;
+    show
+        BusinessKind,
+        BusinessKindPicker,
+        clearPendingBusiness,
+        pendingBusinessKindKey,
+        pendingBusinessNameKey,
+        pendingBusinessRequestId;
 import 'product_form_screen.dart';
 import 'product_share_action.dart';
 import 'appointments_tab.dart';
@@ -944,10 +950,10 @@ class _ProductsHomeState extends State<_ProductsHome> {
       _createError = null;
     });
     try {
-      await _repository.createBusiness(name, sector: kind.sector);
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(pendingBusinessNameKey);
-      await prefs.remove(pendingBusinessKindKey);
+      // Même identifiant à chaque essai jusqu'au succès : « Réessayer » après une
+      // coupure renvoie l'établissement déjà créé, jamais un second (migration 256)
+      await _repository.createBusiness(name, sector: kind.sector, requestId: await pendingBusinessRequestId());
+      await clearPendingBusiness();
       if (!mounted) return;
       setState(() => _creating = false);
       await _loadBusinesses();

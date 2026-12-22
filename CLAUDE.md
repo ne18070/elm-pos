@@ -169,6 +169,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - `activate_subscription` (backoffice « Activer », approved requests) EXTENDS a subscription that is active and not expired from its current end, like the Loov payment (`apply_subscription_payment`, 167): same rule in both, change them together. It returns the new end date; the invoice carries the period really bought.
 - A subscription request is approved only through `approve_subscription_request` (`approveSubscriptionRequest`): locks the request, checks it is `pending` (hint `request_processed`), activates and marks it in one transaction. Never activate, then update the request from the browser.
 
+### Business created once from the app (migration 256)
+
+- The buyer app creates a business only through `create_business_with_trial(name, sector, request_id)`: creation, 7-day trial and `onboarding_done` (welcome email) in ONE transaction. The request id is kept on the phone (`pendingBusinessRequestId`, `partner_signup_screen.dart`) until success, so a retry after a network cut returns the business already created instead of a second one; clear it only on success (`clearPendingBusiness`). The app falls back to the old 3-call chain while the function is missing (`PGRST202`). The web `/onboarding` still chains `create_business_v2` + `activate_trial_v2`.
+- `activate_trial_v2` (migration 257): owner of the business only (hint `not_owner`), and it creates a trial ONLY when that owner has no subscription row at all — an existing subscription, even expired, is never put back on trial (renew through `activate_subscription` or a payment). The `on_business_created` trigger already creates the trial at creation; same rule in both.
+
 ### Hotel payments (migration 247)
 
 - `hotel_reservations.paid_amount` = sum of its `hotel_payments`. Every payment (deposit, payment during the stay, check-out) goes through `add_hotel_payment` (`addHotelPayment` in `services/supabase/hotel.ts`), which inserts the payment and adds it to `paid_amount` in one transaction. Never compute `paid_amount` in the browser and write it back (concurrent payments were lost, and the check-out counted its payment twice).

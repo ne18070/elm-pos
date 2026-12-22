@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../config.dart';
+import '../data/local_store.dart';
 import '../widgets/contact_sheet.dart';
 import 'partner_repository.dart';
 import 'partner_session.dart';
@@ -14,6 +15,29 @@ const pendingBusinessNameKey = 'partner_pending_business_name';
 
 /// Activité choisie à l'inscription, reprise avec le nom (même cas).
 const pendingBusinessKindKey = 'partner_pending_business_kind';
+
+/// Identifiant de la création en cours (create_business_with_trial, migration 256) :
+/// gardé jusqu'à la réponse, il fait renvoyer l'établissement déjà créé quand la
+/// réponse s'est perdue, au lieu d'en créer un second. Effacé seulement après succès.
+const pendingBusinessRequestKey = 'partner_pending_business_request';
+
+/// Identifiant de la création en cours, créé au premier essai puis réutilisé
+Future<String> pendingBusinessRequestId() async {
+  final prefs = await SharedPreferences.getInstance();
+  final saved = prefs.getString(pendingBusinessRequestKey);
+  if (saved != null && saved.isNotEmpty) return saved;
+  final id = LocalStore.newRequestId();
+  await prefs.setString(pendingBusinessRequestKey, id);
+  return id;
+}
+
+/// Établissement créé : la prochaine création sera une nouvelle création
+Future<void> clearPendingBusiness() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.remove(pendingBusinessNameKey);
+  await prefs.remove(pendingBusinessKindKey);
+  await prefs.remove(pendingBusinessRequestKey);
+}
 
 /// Activité de l'établissement créé depuis l'app (secteur de create_business_v2).
 enum BusinessKind {
@@ -142,15 +166,23 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(pendingBusinessNameKey, name);
       await prefs.setString(pendingBusinessKindKey, _kind.sector);
+      // Nouveau compte = nouvelle création (jamais l'identifiant d'un essai précédent)
+      await prefs.remove(pendingBusinessRequestKey);
 
       final signedIn = await widget.session.signUp(email, _password.text, businessName: name, sector: _kind.sector);
       if (!signedIn) {
         if (mounted) setState(() => _awaitingConfirmation = email);
         return;
       }
-      await PartnerRepository(widget.session.client).createBusiness(name, sector: _kind.sector);
-      await prefs.remove(pendingBusinessNameKey);
-      await prefs.remove(pendingBusinessKindKey);
+      try {
+        await PartnerRepository(widget.session.client)
+            .createBusiness(name, sector: _kind.sector, requestId: await pendingBusinessRequestId());
+        await clearPendingBusiness();
+      } catch (_) {
+        // Le compte existe et la session est ouverte : « réessayer » ici répondrait
+        // « un compte existe déjà ». PartnerScreen, sans établissement, propose de le
+        // créer avec le nom gardé, et le même identifiant ne le crée jamais deux fois.
+      }
       // La session est ouverte : PartnerScreen affiche l'espace de l'établissement
       if (mounted) Navigator.of(context).pop();
     } on AuthException catch (e) {
