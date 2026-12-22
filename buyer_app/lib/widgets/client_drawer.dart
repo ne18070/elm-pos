@@ -194,6 +194,7 @@ class _ClientDrawerState extends State<ClientDrawer> {
                         label: 'Confidentialité',
                         onTap: () => openExternal(context, Uri.parse(AppConfig.privacyUrl)),
                       ),
+                      const AppVersionLabel(),
                     ],
                   ),
                 ),

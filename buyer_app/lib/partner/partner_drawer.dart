@@ -365,7 +365,7 @@ class PartnerDrawerShell extends StatelessWidget {
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 8),
-                children: children,
+                children: [...children, const AppVersionLabel()],
               ),
             ),
             const Divider(height: 1),

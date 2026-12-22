@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 /// Éléments communs des menus latéraux (client et espace partenaire)
 
@@ -63,4 +64,40 @@ String drawerInitials(String name) {
   final first = parts.first.characters.first;
   final second = parts.length > 1 ? parts[1].characters.first : '';
   return (first + second).toUpperCase();
+}
+
+/// « ELM Boutique · version 1.4.2 », en fin de menu : ce que le client lit au support
+/// ou compare avec la page de téléchargement. Le nom de version seulement, pas le
+/// numéro de build : les APK par architecture le préfixent (arm64 : 2000 + build).
+class AppVersionLabel extends StatelessWidget {
+  const AppVersionLabel({super.key});
+
+  static Future<String?>? _version;
+
+  /// Lu une fois par lancement ; null si illisible (rien n'est affiché)
+  static Future<String?> _read() => _version ??= PackageInfo.fromPlatform()
+      .then<String?>((p) => p.version.trim().isEmpty ? null : p.version.trim())
+      .catchError((Object _) => null);
+
+  @visibleForTesting
+  static void resetForTest() => _version = null;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return FutureBuilder<String?>(
+      future: _read(),
+      builder: (context, snapshot) {
+        final version = snapshot.data;
+        if (version == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          child: Text(
+            'ELM Boutique · version $version',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        );
+      },
+    );
+  }
 }
