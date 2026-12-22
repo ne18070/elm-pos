@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../config.dart';
 import '../models/delivery_point.dart';
+import 'open_external.dart';
 
 /// Fond de carte commun (choix du point de livraison, aperçu, position de la boutique).
 ///
@@ -39,18 +39,45 @@ class ElmMap {
         maxNativeZoom: 19,
       );
 
-  // En bas à gauche : le bas à droite accueille le bouton « Ma position »
-  static Widget attribution() => SimpleAttributionWidget(
-        alignment: Alignment.bottomLeft,
-        // MapTiler exige « © MapTiler © OpenStreetMap contributors »
-        source: Text(usesMapTiler ? '© MapTiler © OpenStreetMap' : 'OpenStreetMap'),
-        onTap: () => launchUrl(
-          Uri.parse(
-            usesMapTiler ? 'https://www.maptiler.com/copyright/' : 'https://www.openstreetmap.org/copyright',
-          ),
-          mode: LaunchMode.externalApplication,
-        ).then((_) {}, onError: (Object _) {}),
+  /// Mention exigée par MapTiler (« © MapTiler © OpenStreetMap contributors ») ou,
+  /// sans clé, par OpenStreetMap
+  static String get attributionText =>
+      usesMapTiler ? '© MapTiler © OpenStreetMap contributors' : '© OpenStreetMap contributors';
+
+  static Uri get attributionUri => Uri.parse(
+        usesMapTiler ? 'https://www.maptiler.com/copyright/' : 'https://www.openstreetmap.org/copyright',
       );
+
+  /// Mention en bas à gauche (le bas à droite accueille le bouton « Ma position »).
+  /// Pas SimpleAttributionWidget de flutter_map : il préfixe « flutter_map | © », ce
+  /// qui doublait le © de la mention, et il est voué à disparaître.
+  static Widget attribution() => const _MapAttribution();
+}
+
+class _MapAttribution extends StatelessWidget {
+  const _MapAttribution();
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Material(
+        // Sur les tuiles (claires) quel que soit le thème
+        color: Colors.white.withValues(alpha: 0.85),
+        borderRadius: const BorderRadius.only(topRight: Radius.circular(6)),
+        child: InkWell(
+          onTap: () => openExternal(context, ElmMap.attributionUri),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Text(
+              ElmMap.attributionText,
+              style: const TextStyle(fontSize: 11, color: Colors.black87),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Repère de livraison : la pointe désigne le point exact
