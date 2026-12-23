@@ -79,7 +79,7 @@ jobs:
       # Les plugins Firebase passent par Swift Package Manager (activé par défaut dans
       # Flutter) : le Package.swift de firebase_analytics lit cette variable et prend
       # FirebaseAnalyticsCore. Au niveau du job : `flutter build ios` ET l'archive fastlane
-      # résolvent les paquets. (Le Podfile porte l'équivalent CocoaPods, configure_platforms.py.)
+      # résolvent les paquets. Aucun Podfile : il remettrait CocoaPods et casserait le build.
       FIREBASE_ANALYTICS_WITHOUT_ADID: 'true'
     steps:
       - uses: actions/checkout@v4

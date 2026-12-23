@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import plistlib
 import re
-import shutil
 import sys
 import uuid
 from pathlib import Path
@@ -61,12 +60,11 @@ IOS_ANALYTICS_PLIST = {
     'GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE': True,
     'FirebaseAutomaticScreenReportingEnabled': False,
 }
-# Lu par le podspec de firebase_analytics : pod « FirebaseAnalytics/Core », sans
-# AdSupport ni IDFA (pas de demande de suivi App Tracking Transparency). Seulement si le
-# plugin passe par CocoaPods : avec Swift Package Manager (par défaut dans Flutter), c'est
-# la variable d'environnement FIREBASE_ANALYTICS_WITHOUT_ADID=true du build
-# (.github/workflows/mobile-ios.yml) qui choisit FirebaseAnalyticsCore.
-IOS_PODFILE_FLAG = '$FirebaseAnalyticsWithoutAdIdSupport = true'
+# Sans IDFA ni AdSupport sur iOS : pas ici. Les plugins passent par Swift Package Manager
+# (défaut de Flutter) et le Package.swift de firebase_analytics lit la variable
+# FIREBASE_ANALYTICS_WITHOUT_ADID du build (.github/workflows/mobile-ios.yml). Ne JAMAIS
+# écrire de Podfile : il remet CocoaPods dans un projet sans pod et `flutter build ios`
+# échoue (« The sandbox is not in sync with the Podfile.lock »).
 
 
 def fail(message: str) -> None:
@@ -494,40 +492,8 @@ def configure_ios() -> None:
         if n == 0:
             fail("impossible d'ajouter CODE_SIGN_ENTITLEMENTS à la cible Runner")
         pbxproj.write_text(project, encoding='utf-8')
-    configure_ios_podfile()
     print(f'ios: bundle={APP_ID}, CFBundleDisplayName={APP_NAME}, ITSAppUsesNonExemptEncryption=false, '
           f'associated domains={LINK_HOSTS}, push={IOS_PUSH_ENABLED}, analytics without IDFA')
-
-
-def flutter_root() -> Path:
-    env = os.environ.get('FLUTTER_ROOT')
-    if env:
-        return Path(env)
-    flutter = shutil.which('flutter')
-    if not flutter:
-        fail('flutter introuvable (FLUTTER_ROOT absent du PATH)')
-    return Path(flutter).resolve().parent.parent
-
-
-def configure_ios_podfile() -> None:
-    """Podfile avec IOS_PODFILE_FLAG. `flutter create` n'écrit pas de Podfile : le
-    premier `flutter build ios` le copie de son modèle, sans ce réglage, et il serait
-    trop tard. On écrit donc le même modèle nous-mêmes avant (Flutter garde un Podfile
-    existant)."""
-    podfile = ROOT / 'ios' / 'Podfile'
-    if podfile.exists():
-        src = podfile.read_text(encoding='utf-8')
-    else:
-        template = flutter_root() / 'packages' / 'flutter_tools' / 'templates' / 'cocoapods' / 'Podfile-ios'
-        if not template.exists():
-            fail(f'modèle de Podfile introuvable : {template}')
-        src = template.read_text(encoding='utf-8')
-    if IOS_PODFILE_FLAG not in src:
-        src = (
-            '# elm: Google Analytics sans IDFA (pod FirebaseAnalytics/Core, pas d\'AdSupport)\n'
-            f'{IOS_PODFILE_FLAG}\n\n' + src
-        )
-    podfile.write_text(src, encoding='utf-8')
 
 
 # Permissions d'installation déclarées par ota_update : interdites dans une app
