@@ -91,7 +91,7 @@ export default function SignupPage() {
             <img src="/logo.png" alt="ELM Logo" className="w-10 h-10 object-contain" />
           </div>
           <h1 className="text-2xl font-bold text-content-primary">Créez votre espace ELM</h1>
-          <p className="text-content-secondary text-sm mt-2">Commencez votre essai gratuit de 7 jours</p>
+          <p className="text-content-secondary text-sm mt-2">Commencez votre essai gratuit d'un mois</p>
         </div>
 
         <form onSubmit={handleSubmit} className="card p-8 space-y-5">

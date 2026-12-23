@@ -1150,7 +1150,7 @@ function CtaFinal() {
             Prêt à démarrer ?
           </h2>
           <p className="text-content-muted text-sm">
-            7 jours gratuits. Aucune carte bancaire requise.
+            1 mois gratuit. Aucune carte bancaire requise.
           </p>
         </div>
         {user ? (

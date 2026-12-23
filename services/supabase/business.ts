@@ -412,7 +412,7 @@ export function withActiveMembership<T extends { business_id?: string | null; ro
 }
 
 /**
- * Premier établissement d'un compte (onboarding) : création, essai gratuit de 7 jours
+ * Premier établissement d'un compte (onboarding) : création, essai gratuit d'un mois
  * et onboarding_done (email de bienvenue) en UNE transaction (migration 256) — une
  * coupure ne laisse jamais un établissement sans essai. [requestId], gardé jusqu'au
  * succès, renvoie l'établissement déjà créé quand la réponse s'est perdue.

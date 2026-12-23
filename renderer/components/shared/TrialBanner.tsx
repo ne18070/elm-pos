@@ -63,7 +63,7 @@ export function TrialBanner() {
 
   // Période d'essai en cours
   const urgent   = days <= 2;
-  const isFirst  = days >= 6; // Premier ou deuxième jour → message d'accueil
+  const isFirst  = days >= 29; // Premiers jours de l'essai (1 mois) → message d'accueil
 
   return (
     <div className={`flex items-center justify-between px-4 py-2 text-xs font-medium
@@ -74,7 +74,7 @@ export function TrialBanner() {
       <div className="flex items-center gap-2">
         <Clock className="w-3.5 h-3.5 shrink-0" />
         {isFirst
-          ? `Bienvenue ! Votre essai gratuit de 7 jours a commencé.`
+          ? `Bienvenue ! Votre essai gratuit d'un mois a commencé.`
           : days === 0
             ? 'Votre essai gratuit expire aujourd\'hui'
             : days === 1

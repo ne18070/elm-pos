@@ -183,7 +183,7 @@ class _PartnerLoginScreenState extends State<PartnerLoginScreen> {
               Text('Pas encore de compte ?', style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                'Créez votre boutique en une minute, avec une période d’essai gratuite.',
+                'Créez votre boutique en une minute, avec un mois d’essai gratuit.',
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 14),

@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   },
   // ≤ ~160 caractères (longueur affichée par Google)
   description:
-    'Caisse, stocks, comptabilité OHADA, RH & paie, hôtel, location, cabinet juridique et école : le logiciel de gestion des PME au Sénégal. Essai gratuit 7 jours.',
+    'Caisse, stocks, comptabilité OHADA, RH & paie, hôtel, location, cabinet juridique et école : le logiciel de gestion des PME au Sénégal. Essai gratuit 1 mois.',
   applicationName: 'ELM Sénégal',
   keywords: [
     // Fonctionnalités core
@@ -77,7 +77,7 @@ export const metadata: Metadata = {
 
   ...shareMetadata({
     title: 'ELM — Gérez votre commerce simplement',
-    description: 'Caisse, stocks, comptabilité OHADA, livraisons et boutique en ligne pour les PME du Sénégal. Essai gratuit 7 jours.',
+    description: 'Caisse, stocks, comptabilité OHADA, livraisons et boutique en ligne pour les PME du Sénégal. Essai gratuit 1 mois.',
     path: '/', image: ELM_CARD, alt: 'ELM — logiciel de gestion pour les PME du Sénégal',
   }),
 
@@ -132,7 +132,7 @@ const jsonLd = {
         '@type': 'Offer',
         price: '0',
         priceCurrency: 'XOF',
-        description: 'Essai gratuit 7 jours',
+        description: 'Essai gratuit 1 mois',
       },
       provider: { '@id': `${BASE_URL}/#organization` },
       featureList: [
