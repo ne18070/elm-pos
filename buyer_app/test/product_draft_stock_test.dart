@@ -26,7 +26,10 @@ void main() {
       categoryId: 'c1',
       trackStock: true,
       stock: 10,
-      variantCount: 2,
+      variants: [
+        {'id': 'v1', 'name': 'M', 'price_modifier': 0},
+        {'id': 'v2', 'name': 'L', 'price_modifier': -100},
+      ],
       fromPrice: 400,
       priceVaries: true,
     );
