@@ -13,6 +13,11 @@ void main() {
     expect(await pendingBusinessRequestId(), first);
   });
 
+  test('deux créations lancées en même temps reçoivent le même identifiant', () async {
+    final ids = await Future.wait([pendingBusinessRequestId(), pendingBusinessRequestId()]);
+    expect(ids[1], ids[0]);
+  });
+
   test('après succès : nom, activité et identifiant oubliés, nouvelle création = nouvel identifiant', () async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(pendingBusinessNameKey, 'Chez Awa');

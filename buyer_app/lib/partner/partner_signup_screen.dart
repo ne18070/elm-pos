@@ -5,12 +5,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../config.dart';
 import '../data/local_store.dart';
 import '../widgets/contact_sheet.dart';
-import 'partner_repository.dart';
 import 'partner_session.dart';
 import '../widgets/open_external.dart';
 
-/// Nom de boutique saisi à l'inscription, repris à la première connexion si l'email
-/// devait d'abord être confirmé (pas de session pour créer la boutique tout de suite).
+/// Nom de boutique saisi à l'inscription, repris par PartnerScreen qui crée la boutique
+/// (seul à la créer) : dès l'inscription, ou à la première connexion si l'email devait
+/// d'abord être confirmé.
 const pendingBusinessNameKey = 'partner_pending_business_name';
 
 /// Activité choisie à l'inscription, reprise avec le nom (même cas).
@@ -174,16 +174,10 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
         if (mounted) setState(() => _awaitingConfirmation = email);
         return;
       }
-      try {
-        await PartnerRepository(widget.session.client)
-            .createBusiness(name, sector: _kind.sector, requestId: await pendingBusinessRequestId());
-        await clearPendingBusiness();
-      } catch (_) {
-        // Le compte existe et la session est ouverte : « réessayer » ici répondrait
-        // « un compte existe déjà ». PartnerScreen, sans établissement, propose de le
-        // créer avec le nom gardé, et le même identifiant ne le crée jamais deux fois.
-      }
-      // La session est ouverte : PartnerScreen affiche l'espace de l'établissement
+      // L'établissement n'est PAS créé ici : dès que la session existe, PartnerScreen
+      // (sous cet écran) ne trouve aucun établissement et le crée tout seul avec le nom
+      // gardé ci-dessus. Le créer aussi ici en faisait deux (migration 262) : un seul
+      // endroit crée, PartnerScreen, comme après la confirmation de l'email.
       if (mounted) Navigator.of(context).pop();
     } on AuthException catch (e) {
       if (mounted) setState(() => _error = _authMessage(e));

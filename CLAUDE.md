@@ -172,6 +172,7 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 ### Business created once, app and web onboarding (migration 256)
 
 - The buyer app and the web onboarding create a first business only through `create_business_with_trial(name, sector, request_id)`: creation, 1-month trial (migration 261) and `onboarding_done` (welcome email) in ONE transaction. The request id is kept on the phone (`pendingBusinessRequestId`, `partner_signup_screen.dart`) until success, so a retry after a network cut returns the business already created instead of a second one; clear it only on success (`clearPendingBusiness`). The app falls back to the old 3-call chain while the function is missing (`PGRST202`). The web `/onboarding` uses it too (`createBusinessWithTrial` in `services/supabase/business.ts`, request id kept per account in localStorage by `renderer/lib/business-request.ts` until success, same `PGRST202` fallback), then `seed_demo_data` (skipped for app signups, no-op on a retry) and opens the new business for this device (`setBusiness` + `switchBusiness`) before the hard reload.
+- In the app, ONLY `PartnerScreen` creates the business (auto-create with the pending name, right after signup or after email confirmation); `PartnerSignupScreen` just pops — both creating at once made two businesses. Server guard for installed versions (migration 262): `create_business_v2` returns the business this owner already created under the same name (case/spaces ignored) less than 5 min ago, under a per-account lock.
 - `activate_trial_v2` (migration 257): owner of the business only (hint `not_owner`), and it creates a trial ONLY when that owner has no subscription row at all — an existing subscription, even expired, is never put back on trial (renew through `activate_subscription` or a payment). The `on_business_created` trigger already creates the trial at creation; same rule in both.
 
 ### Hotel payments (migration 247)
@@ -215,6 +216,10 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - A form whose submit button is fixed at the bottom (`bottomNavigationBar`) scrolls in a `SingleChildScrollView` + `Column`, never a `ListView`: a `ListView` only builds the fields near the screen, and `validate()` skips the others. Validate with `validateAndReveal(formKey)` (scrolls to the first wrong field) and show refusals with `SubmitBar(notice:, button:)` above the button (`buyer_app/lib/widgets/form_feedback.dart`), not at the bottom of the form.
 - Server refusals shown to a client go through `clientServerMessage` (`lib/utils/server_message.dart`: RPC messages without their `CODE:` prefix, technical errors replaced); partner screens use `partnerErrorMessage`.
 - Status colors: `scheme.success` / `warning` (+ containers) from `ElmStatusColors` in `theme.dart`, never fixed `Colors.green` / `orange` (unreadable in dark mode). List loading: `ListSkeleton` (`widgets/common.dart`).
+
+### Product options in the partner app
+
+- Options (sizes, colours…) = `products.variants`, same format as the web `ProductModal` (`id`, `name`, `price_modifier`, `stock_consumption` default 1; stock is the product's, shared). Edited in the app's product form (`lib/partner/product_options.dart`: empty price = product price, presets S→XXL / M→XXL / shoe sizes); fields set by the web (sku…) are kept, and `variants` is written only when the options or the product price changed (`sameVariants`), so a web edit made meanwhile is not overwritten.
 
 ### Product sheet and order confirmation (buyer app)
 

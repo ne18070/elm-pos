@@ -108,7 +108,7 @@ class PartnerProduct {
     this.categoryName,
     this.trackStock = false,
     this.stock,
-    this.variantCount = 0,
+    this.variants = const [],
     double? fromPrice,
     this.priceVaries = false,
   }) : fromPrice = fromPrice ?? price;
@@ -138,7 +138,9 @@ class PartnerProduct {
       categoryName: rawCategory is Map ? rawCategory['name'] as String? : null,
       trackStock: json['track_stock'] == true,
       stock: _toIntOrNull(json['stock']),
-      variantCount: variants is List ? variants.length : 0,
+      variants: variants is List
+          ? [for (final v in variants) if (v is Map) Map<String, dynamic>.from(v)]
+          : const [],
       fromPrice: asShown.fromPrice,
       priceVaries: asShown.priceVaries,
     );
@@ -155,8 +157,11 @@ class PartnerProduct {
   final bool trackStock;
   final int? stock;
 
-  /// Variantes (tailles, couleurs…) : modifiables sur le web uniquement
-  final int variantCount;
+  /// Options (tailles, couleurs…) telles qu'enregistrées (`products.variants`) : id,
+  /// name, price_modifier, plus les champs du web (sku, stock_consumption…) gardés tels quels
+  final List<Map<String, dynamic>> variants;
+
+  int get variantCount => variants.length;
 
   /// Prix vu par les clients : l'option la moins chère encore disponible
   final double fromPrice;
@@ -178,13 +183,13 @@ class PartnerProduct {
         categoryName: categoryName,
         trackStock: trackStock,
         stock: value,
-        variantCount: variantCount,
+        variants: variants,
         fromPrice: fromPrice,
         priceVaries: priceVaries,
       );
 }
 
-/// Champs modifiables depuis l'app (les variantes, code-barres, prix de gros… restent intacts).
+/// Champs modifiables depuis l'app (code-barres, prix de gros… restent intacts).
 class ProductDraft {
   const ProductDraft({
     required this.name,
@@ -194,6 +199,7 @@ class ProductDraft {
     this.imageUrl,
     this.categoryId,
     this.stock,
+    this.variants,
   });
 
   final String name;
@@ -208,6 +214,10 @@ class ProductDraft {
   /// que le formulaire était ouvert, le renvoyer les annulerait)
   final int? stock;
 
+  /// Options à écrire (`products.variants`), seulement quand la boutique les a
+  /// changées : null = laissées telles quelles (modifiées entre-temps sur le web)
+  final List<Map<String, dynamic>>? variants;
+
   Map<String, Object?> toJson() => {
         'name': name,
         'price': price,
@@ -216,6 +226,7 @@ class ProductDraft {
         'category_id': categoryId,
         'track_stock': trackStock,
         if (stock != null) 'stock': stock,
+        if (variants != null) 'variants': variants,
       };
 }
 

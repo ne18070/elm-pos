@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import 'partner_models.dart';
 import 'partner_repository.dart';
 import 'partner_widgets.dart';
+import 'product_options.dart';
 import 'product_share_action.dart';
 
 /// Ajout / modification d'un produit. Renvoie (pop) le message à afficher une fois enregistré.
@@ -46,6 +47,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late bool _trackStock = widget.product?.trackStock ?? false;
   late final List<PartnerCategory> _categories = [...widget.categories];
 
+  /// Options (tailles, couleurs…) : celles enregistrées, puis celles ajoutées ici
+  late final List<ProductOption> _options = [
+    for (final v in widget.product?.variants ?? const <Map<String, dynamic>>[])
+      ProductOption.fromVariant(v, widget.product!.price),
+  ];
+
   /// URL actuelle (null si retirée) et nouvelle photo choisie, envoyée à l'enregistrement
   late String? _imageUrl = widget.product?.imageUrl;
   Uint8List? _newImage;
@@ -66,6 +73,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         _trackStock ? _stock.text.trim() : null,
         _imageUrl,
         _newImage != null,
+        for (final o in _options) ...[o.id, o.name.text.trim(), o.price.text.trim()],
       ];
 
   late final List<Object?> _initial = _snapshot();
@@ -98,6 +106,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _price.dispose();
     _description.dispose();
     _stock.dispose();
+    for (final o in _options) {
+      o.dispose();
+    }
     super.dispose();
   }
 
@@ -107,6 +118,35 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   static double? _parsePrice(String raw) {
     final cleaned = raw.replaceAll(RegExp(r'[\s  ]'), '').replaceAll(',', '.');
     return double.tryParse(cleaned);
+  }
+
+  void _addOption() => setState(() => _options.add(ProductOption(isNew: true)));
+
+  /// Raccourci (tailles…) : ajoute les noms qui ne sont pas déjà dans la liste
+  void _addPreset(List<String> names) {
+    final existing = {for (final o in _options) o.name.text.trim().toLowerCase()};
+    setState(() {
+      for (final name in names) {
+        if (!existing.contains(name.toLowerCase())) _options.add(ProductOption(name: name));
+      }
+    });
+  }
+
+  void _removeOption(ProductOption option) {
+    setState(() => _options.remove(option));
+    // Le champ peut encore être affiché pendant cette image : libéré juste après
+    WidgetsBinding.instance.addPostFrameCallback((_) => option.dispose());
+  }
+
+  /// Options à écrire : null quand rien n'a changé (modifiées entre-temps sur le web,
+  /// elles ne sont pas écrasées) ou pour un nouveau produit sans option
+  List<Map<String, dynamic>>? _variantsToWrite(double price) {
+    final variants = variantsOf(_options, price);
+    final before = widget.product;
+    if (before == null) return variants.isEmpty ? null : variants;
+    // Prix du produit changé : les écarts de prix des options sont recalculés
+    if (before.price == price && sameVariants(before.variants, variants)) return null;
+    return variants;
   }
 
   Future<void> _pickImage() async {
@@ -185,14 +225,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         _imageUrl = imageUrl;
         _newImage = null;
       }
+      final price = _parsePrice(_price.text)!;
       final draft = ProductDraft(
         name: _name.text.trim(),
-        price: _parsePrice(_price.text)!,
+        price: price,
         description: _description.text,
         imageUrl: imageUrl,
         categoryId: _categoryId,
         trackStock: _trackStock,
         stock: _stockToWrite(),
+        variants: _variantsToWrite(price),
       );
       if (_isNew) {
         await widget.repository.create(widget.business.id, draft);
@@ -387,6 +429,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
+                ListenableBuilder(
+                  // Le prix du produit apparaît dans le champ prix vide des options
+                  listenable: _price,
+                  builder: (context, _) => ProductOptionsSection(
+                    options: _options,
+                    basePriceHint: _price.text.trim().isEmpty ? 'Même prix' : _price.text.trim(),
+                    currencyLabel: currencyLabel,
+                    enabled: !_saving,
+                    onAdd: _addOption,
+                    onAddPreset: _addPreset,
+                    onRemove: _removeOption,
+                  ),
+                ),
+                const SizedBox(height: 20),
                 Text('Stock', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 4),
                 SwitchListTile(
@@ -394,7 +450,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                   value: _trackStock,
                   onChanged: _saving ? null : (v) => setState(() => _trackStock = v),
                   title: const Text('Suivre la quantité en stock'),
-                  subtitle: const Text('Le produit passe « Épuisé » dans la boutique quand il n’en reste plus.'),
+                  subtitle: Text(
+                    _options.isEmpty
+                        ? 'Le produit passe « Épuisé » dans la boutique quand il n’en reste plus.'
+                        : 'Une seule quantité pour toutes les options : le produit passe « Épuisé » quand il n’en reste plus.',
+                  ),
                 ),
                 if (_trackStock) ...[
                   const SizedBox(height: 8),
@@ -424,30 +484,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                         icon: const Icon(Icons.add_rounded),
                       ),
                     ],
-                  ),
-                ],
-                if ((product?.variantCount ?? 0) > 0) ...[
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: scheme.surfaceContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.info_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Ce produit a ${product!.variantCount} option(s) (taille, couleur…). '
-                            'Elles se modifient sur elm-app.click et restent inchangées ici.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
                 if (product != null) ...[
