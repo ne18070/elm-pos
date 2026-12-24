@@ -34,7 +34,7 @@ yarn playwright test -g "test name"      # single test by title
 yarn playwright show-report               # view last HTML report
 
 # Supabase
-# No CLI — run migrations manually in Supabase dashboard SQL editor (in order)
+# Merging to main applies the new files of supabase/migrations to PRODUCTION (Supabase GitHub integration) — see « Migrations are applied by the GitHub integration »
 ```
 
 ## Architecture
@@ -424,6 +424,13 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Lines of a work order are changed only through `update_service_order_items(order, items, seen total)` (migration 248, `updateServiceOrder`): lines + total in one transaction, refused if the total changed since display (hint `service_order_changed`), below the deposits received (`below_paid`), or if the AMOUNT of a paid / cancelled work order would change (`service_order_closed` — labels may still change). It never writes `paid_amount`: that column follows payments only.
 - A paid or cancelled work order is closed: its status never changes again (trigger `trg_service_orders_closed_guard`, migration 227, error hint `service_order_closed`, API 409). Cancel it only as the screen showed it (`cancelServiceOrder(seen)`, app `setServiceOrderStatus`: status and paid amount must still match), otherwise a deposit received meanwhile counts as given back without anybody being told. Same rule for orders: `cancel_order(p_order_id, p_seen_paid)` (migration 228, hint `order_changed`).
 
+### Restaurants in the app and opening hours (migration 264)
+
+- `businesses.opening_hours` (PUBLIC, NULL = not set: nothing shown, nothing refused): ISO day `"1"`…`"7"` → 1 to 3 ranges `{from, to}` in `HH:MM`, missing day = closed, `to` <= `from` = ends the next day, equal = 24 h. Never store `{}` (it would mean « always closed »). Edited in the app (« Ma boutique › Horaires d'ouverture », `opening_hours_screen.dart`) and on the web (Settings, `OpeningHoursField`).
+- Same rule in three places, all in minutes since Monday 00:00 in the SHOP's local time: `_shop_open_at` (SQL), `buyer_app/lib/models/opening_hours.dart`, `domain/opening-hours.ts` — change them together (the Dart and TS tests share their cases). The app has no timezone database: it reads the computed column `utc_offset_min` (function on the `businesses` row).
+- Outside the hours: a RESTAURANT (`_is_restaurant`: `type` or `types`) refuses online orders (trigger `trg_orders_within_opening_hours`, `source = 'boutique'` only, hint `shop_hours`, 10 min tolerance after closing and 5 min before opening); any other shop still takes them and the pages say it will be handled at opening. Service requests and appointments are never refused for that reason.
+- Directory filter `p_kind = 'restaurant'`; `'boutique'` leaves out restaurants that sell nothing else (still in « Tout », also on installed versions). Copy `list_directory_businesses` from 264 for the next change. App signup choice « Restaurant » → sector `restaurant`.
+
 ### Takeaway & counter deliveries (`/commandes-emporter`, migration 228)
 
 - `orders.status` is the PAYMENT status only (`pending` / `paid` / `cancelled` / `refunded`, CHECK). Preparation = `orders.ready_at` (`mark_order_ready`), handover = `delivery_status` (`confirm_order_delivery`). `orders` has no `items` nor `order_number` column: embed `order_items`, reference = first 8 characters of the id. The page shows today's orders + yesterday's not handed over yet (late-night restaurants).
@@ -553,6 +560,20 @@ Use `.theme-dark` class on a container to force dark mode tokens regardless of g
 Tailwind `dark:` follows the APP theme, not the OS (`darkMode` variant in `tailwind.config.ts`: dark unless under `[data-theme="light"]`, always under `.theme-dark`). When a raw color is unavoidable, pair it: `text-blue-700 dark:text-blue-400` — a `-300`/`-400` text color alone is unreadable on white.
 
 Public pages that should always appear in light mode: add `data-theme="light"` directly on the outer `<div>`.
+
+## Migrations are applied by the GitHub integration
+
+- Every push to `main` runs, in PRODUCTION, each file of `supabase/migrations` whose number is not in `supabase_migrations.schema_migrations`, then deploys the changed Edge Functions declared in `supabase/config.toml`. Files up to 264 were marked as already applied without being run again.
+- One number per file (`NNN_name.sql`): two files with the same number break the step. Check the numbers used by open branches too.
+- Never edit a migration already on `main`: its number is in the history, so the new text never runs. Write a new migration.
+- Never apply a migration of the repo with the MCP `apply_migration`: it records a timestamp instead of the file number, and every later push fails (« Remote migration versions not found in local migrations directory »). If one was applied by hand, insert its row with the file number: `INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('NNN', 'name')`.
+- The site (Vercel) and the migration go out at about the same time, in no fixed order: a migration must work with the site version just before it.
+
+## Database functions: who may call them (migration 267)
+
+- `EXECUTE` is granted to PUBLIC by default, so a new `SECURITY DEFINER` function is callable by any visitor with the public key, and it bypasses RLS. Business ids are public: they prove nothing. Every new one checks its caller for the GIVEN business (`_assert_order_access` = shop team without livreurs, `_member_can`, `_assert_superadmin`) and ends with `REVOKE EXECUTE … FROM PUBLIC, anon` unless visitors really need it. Internal helpers and jobs: also `FROM authenticated` (functions of the same owner and pg_cron still reach them).
+- Traps that left functions open: `auth.uid() IS NULL` read as « the server » (a visitor has no uid either: test `auth.role() = 'service_role'`), `business_id <> get_user_business_id()` and `role NOT IN (…)` (NULL passes the test: use `IS DISTINCT FROM` or the helpers above).
+- `decrement_stock`, `increment_coupon_uses`, `sync_accounting`, `update_payment_transaction_status` are server-only: never call them from the browser.
 
 ## Supabase: mandatory GRANTs on new tables
 

@@ -3,6 +3,7 @@
 import '../utils/format.dart';
 import 'delivery_point.dart';
 import 'delivery_pricing.dart';
+import 'opening_hours.dart';
 
 double _toDouble(Object? value) =>
     value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
@@ -25,6 +26,8 @@ class BoutiqueInfo {
     this.location,
     this.address,
     this.description,
+    this.isRestaurant = false,
+    this.opening,
   });
 
   factory BoutiqueInfo.fromJson(Map<String, dynamic> json) => BoutiqueInfo(
@@ -41,6 +44,9 @@ class BoutiqueInfo {
         location: DeliveryPoint.fromJson(json),
         address: json['address'] as String?,
         description: (json['description'] as String?)?.trim(),
+        isRestaurant: json['type'] == 'restaurant' ||
+            (json['types'] is List && (json['types'] as List).contains('restaurant')),
+        opening: ShopOpening.fromJson(json),
       );
 
   final String id;
@@ -82,6 +88,16 @@ class BoutiqueInfo {
 
   /// Présentation saisie par le partenaire (migration 181)
   final String? description;
+
+  /// Même règle que `_is_restaurant` (migration 264)
+  final bool isRestaurant;
+
+  /// Horaires (migration 264) ; null = non indiqués
+  final ShopOpening? opening;
+
+  /// Restaurant hors horaires : le serveur refuse la commande (hint shop_hours).
+  /// Une autre boutique la reçoit et la traite à l'ouverture.
+  bool get refusesOrdersNow => isRestaurant && opening != null && !opening!.isOpen;
 }
 
 class BoutiqueCategory {

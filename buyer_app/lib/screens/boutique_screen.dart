@@ -17,6 +17,7 @@ import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
+import '../widgets/opening_hours_widgets.dart';
 import '../widgets/product_sheet.dart';
 import 'checkout_screen.dart';
 import '../widgets/review_widgets.dart';
@@ -426,6 +427,11 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
 
   Future<void> _openCheckout() async {
     if (_refuseClosed()) return;
+    if (_info!.refusesOrdersNow) {
+      _showSnack(OutsideHoursBanner.message(_info!.opening!, refusesOrders: true));
+      setState(() {}); // fermé depuis l'ouverture de l'écran : le bandeau apparaît
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CheckoutScreen(
@@ -522,6 +528,13 @@ class _BoutiqueScreenState extends State<BoutiqueScreen> {
           if (_closed)
             const SliverToBoxAdapter(
               child: Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: ShopClosedBanner()),
+            )
+          else if (_info!.opening != null && !_info!.opening!.isOpen)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: OutsideHoursBanner(opening: _info!.opening!, refusesOrders: _info!.isRestaurant),
+              ),
             ),
           SliverToBoxAdapter(
             child: _ShopHeader(
@@ -1004,8 +1017,9 @@ class _ShopHeader extends StatelessWidget {
               info.deliveryPricing.label(info.currency) ?? 'Retrait en boutique uniquement',
             ],
           ),
+          if (info.opening != null) OpeningHoursLine(opening: info.opening!),
           if (hasPhone || info.location != null) ...[
-            const SizedBox(height: 14),
+            SizedBox(height: info.opening == null ? 14 : 6),
             Wrap(
               spacing: 10,
               runSpacing: 8,
@@ -1014,7 +1028,7 @@ class _ShopHeader extends StatelessWidget {
                   OutlinedButton.icon(
                     onPressed: () => callShop(context, info.phone, info.phone2),
                     icon: const Icon(Icons.call_outlined, size: 18),
-                    label: const Text('Appeler la boutique'),
+                    label: Text(info.isRestaurant ? 'Appeler le restaurant' : 'Appeler la boutique'),
                   ),
                 if (info.location != null)
                   ShopLocationButton(name: info.name, point: info.location!, address: info.address),

@@ -87,4 +87,5 @@ GRANT EXECUTE ON FUNCTION public.<fn_name>() TO service_role;
 -- GRANT EXECUTE ON FUNCTION public.<fn_name>() TO anon; -- Only if function is publicly callable
 ```
 
-4. After creating the file, note that the migration must be applied via `supabase db push` or the Supabase dashboard.
+4. The number must be unique (one file per number, open branches included). Never edit a migration already on `main`: write a new one.
+5. Tell the user that merging to `main` applies the migration to production automatically (Supabase GitHub integration). Do not apply it with the MCP `apply_migration`, nor by hand: see « Migrations are applied by the GitHub integration » in CLAUDE.md.

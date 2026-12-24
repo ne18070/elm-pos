@@ -1,3 +1,4 @@
+import { parseOpeningHours, type OpeningHours } from '../../domain/opening-hours';
 import { adminRequest } from './admin-api';
 import type { DeliveryZone } from './boutique';
 import { supabase } from './client';
@@ -354,6 +355,24 @@ export async function getDeliveryZones(businessId: string): Promise<DeliveryZone
 
 export async function setDeliveryZones(businessId: string, zones: DeliveryZone[]): Promise<void> {
   await updateBusiness(businessId, { delivery_zones: zones.length ? zones : null } as unknown as Partial<Business>);
+}
+
+/** Horaires (migration 264), null = non indiqués ; `undefined` = colonne absente. */
+export async function getOpeningHours(businessId: string): Promise<OpeningHours | null | undefined> {
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('opening_hours')
+    .eq('id', businessId)
+    .maybeSingle();
+  if (error) {
+    if (/column .* does not exist/i.test(error.message) || error.code === '42703') return undefined;
+    throw new Error(error.message);
+  }
+  return parseOpeningHours(data?.opening_hours);
+}
+
+export async function setOpeningHours(businessId: string, hours: OpeningHours | null): Promise<void> {
+  await updateBusiness(businessId, { opening_hours: hours } as unknown as Partial<Business>);
 }
 
 export interface BusinessLocation { latitude: number; longitude: number }

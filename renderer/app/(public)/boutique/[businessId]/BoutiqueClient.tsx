@@ -24,6 +24,8 @@ import { distanceLabel } from '@/lib/order-delivery';
 import { formatCurrency } from '@/lib/utils';
 import { rememberLivreurInvite } from '@/lib/delivery-share';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
+import { ShopOpeningHours, useShopOpening } from '@/components/shared/ShopOpening';
+import { isRestaurant } from '@domain/opening-hours';
 import { PRODUCT_PARAM, boutiqueConfirmationPath, rememberBoutique, useBoutiqueParams } from '@/lib/boutique-routes';
 
 // ------ Types -----------------------------------------------------------------------
@@ -339,6 +341,10 @@ export default function BoutiquePage() {
   const [productMissing, setProductMissing] = useState(false);
   /** Boutique qui ne prend plus de commandes en ligne (migration 253) */
   const [closed, setClosed] = useState(false);
+  /** Horaires (migration 264) : un restaurant fermé refuse la commande, une boutique la traite à l'ouverture */
+  const opening = useShopOpening(info);
+  const outsideHours = !!opening && !opening.open;
+  const refusesNow = outsideHours && !!info && isRestaurant(info);
 
   // ---- Panier
   const [cart, setCart] = useState<CartEntry[]>([]);
@@ -813,6 +819,16 @@ export default function BoutiquePage() {
             </p>
           </div>
         )}
+        {outsideHours && !closed && (
+          <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
+            <p className="flex-1 text-sm text-content-primary">
+              {refusesNow
+                ? `Fermé pour le moment. Vous pourrez commander dès l’ouverture, ${opening.next}.`
+                : `Fermé pour le moment. Vous pouvez commander : la boutique s’en occupe à l’ouverture, ${opening.next}.`}
+            </p>
+          </div>
+        )}
         {productMissing && (
           <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-surface-border bg-badge-warning px-4 py-3">
             <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-status-warning" />
@@ -826,6 +842,7 @@ export default function BoutiquePage() {
         )}
 
         {/* Présentation de la boutique — masquée pendant une recherche pour garder les résultats en vue */}
+        {!search && !activeCategory && opening && <ShopOpeningHours opening={opening} className="mb-4" />}
         {!search && !activeCategory && (
           <BusinessDescription
             text={info.description}
@@ -1097,10 +1114,10 @@ export default function BoutiquePage() {
                 </div>
                 <button
                   onClick={() => { setShowCart(false); setShowCheckout(true); }}
-                  disabled={closed}
+                  disabled={closed || refusesNow}
                   className="w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {closed ? 'Commandes en ligne fermées' : 'Commander'}
+                  {closed ? 'Commandes en ligne fermées' : refusesNow ? `Fermé · ouvre ${opening.next}` : 'Commander'}
                 </button>
                 <button onClick={clearCart} className="w-full text-sm text-content-muted hover:text-status-error transition-colors py-1">
                   Vider le panier

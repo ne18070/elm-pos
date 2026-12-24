@@ -65,9 +65,9 @@ class BoutiqueRepository {
     }
   }
 
-  static const _baseInfoColumns = 'id, name, public_slug, logo_url, currency, phone, address';
+  static const _baseInfoColumns = 'id, name, public_slug, logo_url, currency, phone, address, type, types';
 
-  /// Colonnes arrivées avec une migration (181, 211, 212, 214, 216), dans l'ordre : tant
+  /// Colonnes arrivées avec une migration (181, 211, 212, 214, 216, 264), dans l'ordre : tant
   /// qu'elle n'est pas appliquée, la colonne manque (42703) et on relit sans les
   /// plus récentes plutôt que casser la vitrine.
   static const _recentInfoColumns = [
@@ -76,6 +76,7 @@ class BoutiqueRepository {
     'delivery_fee, delivery_free_from',
     'latitude, longitude',
     'delivery_zones',
+    'opening_hours, utc_offset_min',
   ];
   static int _recentInfoCount = _recentInfoColumns.length;
   static String get _infoColumns => [_baseInfoColumns, ..._recentInfoColumns.take(_recentInfoCount)].join(', ');

@@ -41,21 +41,30 @@ Future<void> clearPendingBusiness() async {
 
 /// Activité de l'établissement créé depuis l'app (secteur de create_business_v2).
 enum BusinessKind {
-  boutique('boutique', 'Boutique', 'Je vends des produits', Icons.storefront_outlined),
-  services('services', 'Services', 'Atelier, garage, salon, réparation…', Icons.handyman_outlined);
+  boutique('boutique', 'Boutique', 'Je vends des produits', Icons.storefront_outlined,
+      nameLabel: 'Nom de la boutique', nameHint: 'Ex : Boutique Ndèye Mode'),
+  restaurant('restaurant', 'Restaurant', 'Plats, fast-food, pâtisserie, boissons…', Icons.restaurant_rounded,
+      nameLabel: 'Nom du restaurant', nameHint: 'Ex : Chez Fatou'),
+  services('services', 'Services', 'Atelier, garage, salon, réparation…', Icons.handyman_outlined,
+      nameLabel: 'Nom de l’établissement', nameHint: 'Ex : Garage Diop Auto');
 
-  const BusinessKind(this.sector, this.label, this.hint, this.icon);
+  const BusinessKind(this.sector, this.label, this.hint, this.icon, {required this.nameLabel, required this.nameHint});
 
   final String sector;
   final String label;
   final String hint;
   final IconData icon;
 
+  /// Champ « nom » du formulaire
+  final String nameLabel;
+  final String nameHint;
+
   static BusinessKind fromSector(String? sector) =>
       BusinessKind.values.firstWhere((k) => k.sector == sector, orElse: () => BusinessKind.boutique);
 }
 
-/// Choix « Boutique / Services » : deux grandes cartes, une seule sélectionnée.
+/// Choix de l'activité : une carte par ligne (trois côte à côte seraient trop étroites
+/// sur un petit téléphone), une seule sélectionnée.
 class BusinessKindPicker extends StatelessWidget {
   const BusinessKindPicker({super.key, required this.value, required this.onChanged});
 
@@ -71,34 +80,33 @@ class BusinessKindPicker extends StatelessWidget {
       children: [
         Text('Votre activité', style: theme.textTheme.titleSmall),
         const SizedBox(height: 8),
-        Row(
-          children: [
-            for (final kind in BusinessKind.values) ...[
-              if (kind != BusinessKind.values.first) const SizedBox(width: 12),
-              Expanded(
-                child: Semantics(
-                  selected: kind == value,
-                  button: true,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => onChanged(kind),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 150),
-                      constraints: const BoxConstraints(minHeight: 96),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        color: kind == value ? scheme.primaryContainer : null,
-                        border: Border.all(
-                          color: kind == value ? scheme.primary : scheme.outlineVariant,
-                          width: kind == value ? 2 : 1,
-                        ),
-                      ),
+        for (final kind in BusinessKind.values) ...[
+          if (kind != BusinessKind.values.first) const SizedBox(height: 8),
+          Semantics(
+            selected: kind == value,
+            button: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onChanged(kind),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  color: kind == value ? scheme.primaryContainer : null,
+                  border: Border.all(
+                    color: kind == value ? scheme.primary : scheme.outlineVariant,
+                    width: kind == value ? 2 : 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(kind.icon, color: kind == value ? scheme.primary : scheme.onSurfaceVariant),
+                    const SizedBox(width: 14),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(kind.icon, color: kind == value ? scheme.primary : scheme.onSurfaceVariant),
-                          const SizedBox(height: 6),
                           Text(kind.label, style: theme.textTheme.titleSmall),
                           const SizedBox(height: 2),
                           Text(
@@ -108,12 +116,12 @@ class BusinessKindPicker extends StatelessWidget {
                         ],
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -244,8 +252,8 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
               Text('Vendez en ligne avec ELM', style: theme.textTheme.headlineSmall),
               const SizedBox(height: 8),
               Text(
-                'Boutique : ajoutez vos produits, les clients de l’app commandent en retrait ou en '
-                'livraison. Services : publiez vos prestations, suivez vos réparations et recevez '
+                'Boutique ou restaurant : ajoutez vos produits ou vos plats, les clients de l’app commandent '
+                'en retrait ou en livraison. Services : publiez vos prestations, suivez vos réparations et recevez '
                 'des demandes de rendez-vous. Le même compte sert sur elm-app.click.',
                 style: muted,
               ),
@@ -257,8 +265,8 @@ class _PartnerSignupScreenState extends State<PartnerSignupScreen> {
                 textCapitalization: TextCapitalization.words,
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
-                  labelText: _kind == BusinessKind.services ? 'Nom de l’établissement' : 'Nom de la boutique',
-                  hintText: _kind == BusinessKind.services ? 'Ex : Garage Diop Auto' : 'Ex : Boutique Ndèye Mode',
+                  labelText: _kind.nameLabel,
+                  hintText: _kind.nameHint,
                 ),
                 validator: (v) {
                   final name = (v ?? '').trim();
