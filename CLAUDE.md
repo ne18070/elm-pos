@@ -34,7 +34,7 @@ yarn playwright test -g "test name"      # single test by title
 yarn playwright show-report               # view last HTML report
 
 # Supabase
-# No CLI — run migrations manually in Supabase dashboard SQL editor (in order)
+# Merging to main applies the new files of supabase/migrations to PRODUCTION (Supabase GitHub integration) — see « Migrations are applied by the GitHub integration »
 ```
 
 ## Architecture
@@ -551,6 +551,14 @@ Use `.theme-dark` class on a container to force dark mode tokens regardless of g
 Tailwind `dark:` follows the APP theme, not the OS (`darkMode` variant in `tailwind.config.ts`: dark unless under `[data-theme="light"]`, always under `.theme-dark`). When a raw color is unavoidable, pair it: `text-blue-700 dark:text-blue-400` — a `-300`/`-400` text color alone is unreadable on white.
 
 Public pages that should always appear in light mode: add `data-theme="light"` directly on the outer `<div>`.
+
+## Migrations are applied by the GitHub integration
+
+- Every push to `main` runs, in PRODUCTION, each file of `supabase/migrations` whose number is not in `supabase_migrations.schema_migrations`, then deploys the changed Edge Functions declared in `supabase/config.toml`. Files up to 264 were marked as already applied without being run again.
+- One number per file (`NNN_name.sql`): two files with the same number break the step. Check the numbers used by open branches too.
+- Never edit a migration already on `main`: its number is in the history, so the new text never runs. Write a new migration.
+- Never apply a migration of the repo with the MCP `apply_migration`: it records a timestamp instead of the file number, and every later push fails (« Remote migration versions not found in local migrations directory »). If one was applied by hand, insert its row with the file number: `INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('NNN', 'name')`.
+- The site (Vercel) and the migration go out at about the same time, in no fixed order: a migration must work with the site version just before it.
 
 ## Supabase: mandatory GRANTs on new tables
 

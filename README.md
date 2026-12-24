@@ -127,7 +127,9 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
 
 ### 3. Appliquer les migrations Supabase
 
-Dans le dashboard Supabase → **SQL Editor**, exécuter dans l'ordre les fichiers `supabase/migrations/*.sql`.
+Nouveau projet Supabase : dans le dashboard → **SQL Editor**, exécuter dans l'ordre les fichiers `supabase/migrations/*.sql`.
+
+En production, rien à faire : chaque fusion sur `main` applique les nouveaux fichiers (intégration GitHub de Supabase).
 
 ### 4. Lancer en développement
 
