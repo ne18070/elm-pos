@@ -2087,8 +2087,8 @@ class _CreateBoutiqueState extends State<_CreateBoutique> {
             textCapitalization: TextCapitalization.words,
             textInputAction: TextInputAction.done,
             decoration: InputDecoration(
-              labelText: _kind == BusinessKind.services ? 'Nom de l’établissement' : 'Nom de la boutique',
-              hintText: _kind == BusinessKind.services ? 'Ex : Garage Diop Auto' : 'Ex : Boutique Ndèye Mode',
+              labelText: _kind.nameLabel,
+              hintText: _kind.nameHint,
             ),
             validator: (v) =>
                 (v ?? '').trim().length < 2 ? 'Donnez le nom affiché aux clients (2 caractères minimum).' : null,

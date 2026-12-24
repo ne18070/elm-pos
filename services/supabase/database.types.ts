@@ -1026,6 +1026,7 @@ export type Database = {
           delivery_fee: number | null
           delivery_free_from: number | null
           delivery_zones: Json | null
+          opening_hours: Json | null
           latitude: number | null
           longitude: number | null
           public_slug: string
@@ -1064,6 +1065,7 @@ export type Database = {
           delivery_fee?: number | null
           delivery_free_from?: number | null
           delivery_zones?: Json | null
+          opening_hours?: Json | null
           latitude?: number | null
           longitude?: number | null
           public_slug: string
@@ -1102,6 +1104,7 @@ export type Database = {
           delivery_fee?: number | null
           delivery_free_from?: number | null
           delivery_zones?: Json | null
+          opening_hours?: Json | null
           latitude?: number | null
           longitude?: number | null
           public_slug?: string
@@ -8212,9 +8215,12 @@ export type Database = {
           has_products: boolean
           has_services: boolean
           id: string
+          is_restaurant: boolean
           logo_url: string
           name: string
+          opening_hours: Json | null
           public_slug: string
+          utc_offset_min: number
         }[]
       }
       activate_subscription: {

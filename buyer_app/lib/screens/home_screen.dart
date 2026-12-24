@@ -46,7 +46,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
   final _searchController = TextEditingController();
 
-  /// Onglets Tout / Boutiques / Services : une page par onglet (TabBarView), qui suit
+  /// Onglets Tout / Restaurants / Boutiques / Services : une page par onglet (TabBarView), qui suit
   /// le doigt au balayage
   late final TabController _tabs = TabController(length: DirectoryKind.values.length, vsync: this)
     ..addListener(() {
@@ -870,7 +870,9 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
                           ? 'Résultats pour « ${widget.query} »'
                           : widget.near != null
                               ? 'Près de vous'
-                              : 'Toutes les boutiques',
+                              : widget.kind == DirectoryKind.restaurant
+                                  ? 'Tous les restaurants'
+                                  : 'Toutes les boutiques',
                       trailing: FilterChip(
                         avatar: widget.locating
                             ? const CircularProgressIndicator(strokeWidth: 2)
@@ -950,7 +952,9 @@ class _DirectoryPageState extends State<_DirectoryPage> with AutomaticKeepAliveC
                 const SizedBox(height: 12),
                 Text(
                   widget.query.isEmpty
-                      ? 'Aucune boutique en ligne pour le moment.'
+                      ? widget.kind == DirectoryKind.restaurant
+                          ? 'Aucun restaurant en ligne pour le moment.'
+                          : 'Aucune boutique en ligne pour le moment.'
                       : 'Rien ne correspond à « ${widget.query} ».',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleMedium,
@@ -1147,7 +1151,7 @@ class _HomeHeader extends StatelessWidget {
   }
 }
 
-/// Onglets Tout / Boutiques / Services, épinglés sous la bande de statut. Vrai TabBar :
+/// Onglets Tout / Restaurants / Boutiques / Services, épinglés sous la bande de statut. Vrai TabBar :
 /// l'indicateur suit le doigt pendant le balayage du TabBarView.
 class _KindTabsDelegate extends SliverPersistentHeaderDelegate {
   _KindTabsDelegate({required this.controller, required this.background});
@@ -1211,12 +1215,15 @@ class _DirectoryTile extends StatelessWidget {
   final VoidCallback onLongPress;
 
   String get _offer => switch ((entry.hasProducts, entry.hasServices)) {
+        _ when entry.isRestaurant => 'Restaurant',
         (true, true) => 'Produits et services',
         (false, true) => 'Services',
         _ => 'Produits',
       };
 
-  IconData get _offerIcon => entry.hasServices && !entry.hasProducts
+  IconData get _offerIcon => entry.isRestaurant
+      ? Icons.restaurant_rounded
+      : entry.hasServices && !entry.hasProducts
       ? Icons.handyman_outlined
       : Icons.shopping_bag_outlined;
 
@@ -1239,10 +1246,11 @@ class _DirectoryTile extends StatelessWidget {
     final rating = entry.ratingCount > 0 && entry.ratingAverage != null
         ? 'noté ${formatRating(entry.ratingAverage!)} sur 5, ${entry.ratingCount} avis'
         : null;
+    final hours = entry.opening?.statusLabel;
     // Lecteur d'écran : une seule annonce pour la carte, au lieu de morceaux de texte
     return Semantics(
       button: true,
-      label: [entry.name, what, place, if (rating != null) rating].where((t) => t.isNotEmpty).join(', '),
+      label: [entry.name, what, if (hours != null) hours, place, if (rating != null) rating].where((t) => t.isNotEmpty).join(', '),
       onLongPressHint: 'Signaler ou bloquer',
       excludeSemantics: true,
       onTap: onTap,
@@ -1279,6 +1287,30 @@ class _DirectoryTile extends StatelessWidget {
                         left: 8,
                         bottom: 8,
                         child: BoutiqueLogo(url: entry.logoUrl, size: 36),
+                      ),
+                    // « Ouvert · ferme à 23 h » : pastille aussi, même hauteur de carte
+                    if (hours != null)
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        top: 8,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.6),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              hours,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall
+                                  ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ),
                       ),
                     // Note des avis vérifiés : pastille sur la photo (hauteur de carte inchangée)
                     if (entry.ratingCount > 0 && entry.ratingAverage != null)

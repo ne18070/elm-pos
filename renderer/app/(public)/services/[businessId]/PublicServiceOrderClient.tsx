@@ -13,6 +13,7 @@ import { getPublicServiceCatalog, createPublicServiceOrder } from '@services/sup
 import { formatCurrency, cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
 import { BusinessDescription } from '@/components/shared/BusinessDescription';
+import { ShopOpeningHours, useShopOpening } from '@/components/shared/ShopOpening';
 import { SERVICE_PARAM } from '@/lib/boutique-routes';
 import { shopDirectionsUrl } from '@/lib/shop-location';
 
@@ -100,6 +101,7 @@ export default function PublicServiceOrderPage() {
 
   const [info,    setInfo]    = useState<PublicBusinessInfo | null>(null);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const opening = useShopOpening(info);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
@@ -382,6 +384,8 @@ export default function PublicServiceOrderPage() {
           </div>
 
           <BusinessDescription text={info?.description} tone="onDark" className="mt-4 max-w-2xl" />
+
+          {opening && <ShopOpeningHours opening={opening} className="mt-4 max-w-sm" />}
 
           {/* Stats */}
           <div className="flex gap-4 mt-5">

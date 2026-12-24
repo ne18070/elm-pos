@@ -3,6 +3,7 @@
 import '../models/boutique.dart' show BoutiqueProduct;
 import '../models/delivery_point.dart';
 import '../models/delivery_pricing.dart';
+import '../models/opening_hours.dart';
 import '../utils/format.dart';
 
 double _toDouble(Object? value) =>
@@ -70,6 +71,8 @@ class PartnerBusiness {
   /// n'a ni onglet Produits ni Commandes en ligne
   bool get sellsProducts =>
       !hasServices || features.contains('retail') || types.any((t) => t != 'service');
+
+  bool get isRestaurant => types.contains('restaurant');
 
   /// Activité principale « services » : Atelier et Prestations passent en premier
   bool get isServiceFirst => hasServices && (!sellsProducts || types.firstOrNull == 'service');
@@ -783,6 +786,8 @@ class ShopProfile {
     this.locationSupported = true,
     this.deliveryZones = const [],
     this.deliveryZonesSupported = true,
+    this.openingHours,
+    this.openingHoursSupported = true,
   });
 
   factory ShopProfile.fromJson(
@@ -792,6 +797,7 @@ class ShopProfile {
     bool deliveryFeeSupported = true,
     bool locationSupported = true,
     bool deliveryZonesSupported = true,
+    bool openingHoursSupported = true,
   }) =>
       ShopProfile(
         name: (json['name'] as String?) ?? '',
@@ -810,6 +816,8 @@ class ShopProfile {
         locationSupported: locationSupported,
         deliveryZones: DeliveryZone.listFromJson(json['delivery_zones']),
         deliveryZonesSupported: deliveryZonesSupported,
+        openingHours: OpeningHours.fromJson(json['opening_hours']),
+        openingHoursSupported: openingHoursSupported,
       );
 
   /// Limite de businesses.description (migration 181)
@@ -852,10 +860,23 @@ class ShopProfile {
   /// false tant que la migration 216 n'est pas appliquée : le choix est caché
   final bool deliveryZonesSupported;
 
+  /// Horaires (migration 264) ; null = non indiqués
+  final OpeningHours? openingHours;
+
+  /// false tant que la migration 264 n'est pas appliquée : la ligne est cachée
+  final bool openingHoursSupported;
+
   DeliveryPricing get deliveryPricing =>
       DeliveryPricing(fee: deliveryFee, freeFrom: deliveryFreeFrom, zones: deliveryZones, shop: location);
 
-  ShopProfile copyWith({String? logoUrl, bool clearLogo = false, bool? directoryListed}) => ShopProfile(
+  /// [openingHours] : enveloppé pour distinguer « inchangés » (absent) de « retirés » (null)
+  ShopProfile copyWith({
+    String? logoUrl,
+    bool clearLogo = false,
+    bool? directoryListed,
+    ({OpeningHours? value})? openingHours,
+  }) =>
+      ShopProfile(
         name: name,
         phone: phone,
         phone2: phone2,
@@ -872,6 +893,8 @@ class ShopProfile {
         locationSupported: locationSupported,
         deliveryZones: deliveryZones,
         deliveryZonesSupported: deliveryZonesSupported,
+        openingHours: openingHours == null ? this.openingHours : openingHours.value,
+        openingHoursSupported: openingHoursSupported,
       );
 }
 
