@@ -91,7 +91,7 @@ async function upload(admin: Admin, target: Target, input: Record<string, unknow
   const name = String(input.name ?? '');
   const ext  = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
   if (!TYPES[ext]) {
-    throw new Refusal(`« ${name.slice(0, 80)} » : envoyez une photo, un PDF ou un document Word / Excel.`, 415);
+    throw new Refusal('Envoyez une photo, un PDF ou un document Word / Excel.', 415);
   }
   const size = Number(input.size);
   if (!(size > 0)) throw new Refusal('Ce fichier est vide.');

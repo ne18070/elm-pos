@@ -149,7 +149,7 @@ export default function PublicUploadView() {
               type="file" 
               multiple 
               accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.odt,.ods"
-              onChange={e => { void handleUpload(e.target.files); e.target.value = ''; }} 
+              onChange={e => { void handleUpload(e.target.files); e.target.value = ''; }}
               className="hidden" 
               disabled={uploading} 
             />
