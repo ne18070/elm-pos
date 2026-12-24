@@ -3,10 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { getOrderAlertStates } from '@services/supabase/orders';
 import { getAppointmentStatuses } from '@services/supabase/appointments';
+import { getReservationStatuses } from '@services/supabase/hotel';
 import { getAwaitingProblemIds } from '@services/supabase/order-problems';
 import {
-  APPOINTMENT_ALERT_PREFIX, FAILURE_ALERT_PREFIX, ORDER_ALERT_PREFIX, PROBLEM_ALERT_PREFIX,
-  appointmentAlertDone, failureAlertDone, orderAlertDone, shownAlerts,
+  APPOINTMENT_ALERT_PREFIX, FAILURE_ALERT_PREFIX, HOTEL_ALERT_PREFIX, ORDER_ALERT_PREFIX, PROBLEM_ALERT_PREFIX,
+  appointmentAlertDone, failureAlertDone, hotelAlertDone, orderAlertDone, shownAlerts,
 } from '@/lib/alert-cleanup';
 
 /**
@@ -42,6 +43,11 @@ export function useAlertCleanup(enabled: boolean) {
         if (rdv.length > 0) {
           const statuses = await getAppointmentStatuses(rdv.map((a) => a.id));
           for (const a of rdv) if (appointmentAlertDone(statuses.get(a.id))) a.close();
+        }
+        const hotel = await shownAlerts(HOTEL_ALERT_PREFIX);
+        if (hotel.length > 0) {
+          const statuses = await getReservationStatuses(hotel.map((a) => a.id));
+          for (const a of hotel) if (hotelAlertDone(statuses.get(a.id))) a.close();
         }
       } catch {
         /* hors ligne : on réessaiera au prochain changement */

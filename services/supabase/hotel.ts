@@ -1,10 +1,12 @@
 import { supabase } from './client';
+import { nightsBetween, computeRoomTotal, isRequestExpired, awaitsAnswer } from '../../domain/hotel-stay';
 
 // --- Types --------------------------------------------------------------------
 
 export type RoomType   = 'simple' | 'double' | 'twin' | 'suite' | 'familiale';
 export type RoomStatus = 'available' | 'occupied' | 'cleaning' | 'maintenance';
-export type ReservationStatus = 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'no_show';
+/** requested / declined : demande faite en ligne (migration 270), la chambre n'est pas bloquée */
+export type ReservationStatus = 'requested' | 'declined' | 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'no_show';
 
 export interface HotelRoom {
   id: string;
@@ -92,42 +94,8 @@ export interface HotelService {
 
 // --- Utils --------------------------------------------------------------------
 
-export function nightsBetween(from: string, to: string): number {
-  const d1 = new Date(from);
-  const d2 = new Date(to);
-  return Math.max(1, Math.round((d2.getTime() - d1.getTime()) / 86_400_000));
-}
-
-/**
- * Calcule le total hébergement en tenant compte du tarif weekend.
- * Vendredi (5) et samedi (6) = weekend_price si défini.
- */
-export function computeRoomTotal(
-  checkIn: string,
-  checkOut: string,
-  basePrice: number,
-  weekendPrice?: number | null,
-): { total: number; nights: number; hasWeekendRates: boolean } {
-  const start = new Date(checkIn + 'T12:00:00');
-  const end   = new Date(checkOut + 'T12:00:00');
-  let total = 0;
-  let nights = 0;
-  let hasWeekendRates = false;
-  const cur = new Date(start);
-  while (cur < end) {
-    const day = cur.getDay(); // 0=dim, 5=ven, 6=sam
-    const isWeekend = day === 5 || day === 6;
-    if (isWeekend && weekendPrice) {
-      total += weekendPrice;
-      hasWeekendRates = true;
-    } else {
-      total += basePrice;
-    }
-    cur.setDate(cur.getDate() + 1);
-    nights++;
-  }
-  return { total, nights: Math.max(1, nights), hasWeekendRates };
-}
+// Règles pures partagées avec la page publique (domain/hotel-stay.ts)
+export { nightsBetween, computeRoomTotal, isRequestExpired, awaitsAnswer };
 
 // --- Chambres -----------------------------------------------------------------
 
@@ -273,6 +241,48 @@ export async function getReservations(
   // Supabase TS inference doesn't resolve aliased joins — cast at return point
   const rows = (data ?? []) as unknown as HotelReservation[];
   return { data: rows.slice(0, limit), hasMore: rows.length > limit };
+}
+
+const RESERVATION_COLUMNS = '*, room:hotel_rooms(*), guest:hotel_guests(*)';
+
+/** Demandes en ligne qui attendent une réponse (arrivée aujourd'hui ou plus tard) */
+export async function getReservationRequests(businessId: string): Promise<HotelReservation[]> {
+  const { data, error } = await supabase
+    .from('hotel_reservations')
+    .select(RESERVATION_COLUMNS)
+    .eq('business_id', businessId)
+    .eq('status', 'requested')
+    .gte('check_in', new Date().toISOString().slice(0, 10))
+    .order('check_in');
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as HotelReservation[];
+}
+
+/**
+ * Confirme ou refuse une demande en ligne (migration 270). La base vérifie que la chambre
+ * est encore libre et que personne n'a déjà répondu.
+ */
+export async function respondReservation(reservationId: string, accept: boolean): Promise<HotelReservation> {
+  const { error: rpcError } = await supabase.rpc('respond_hotel_reservation', {
+    p_reservation_id: reservationId,
+    p_accept:         accept,
+  });
+  if (rpcError) throw new Error(rpcError.message);
+  const { data, error } = await supabase
+    .from('hotel_reservations')
+    .select(RESERVATION_COLUMNS)
+    .eq('id', reservationId)
+    .single();
+  if (error) throw new Error(error.message);
+  return data as unknown as HotelReservation;
+}
+
+/** Statut des réservations données (alertes à fermer) ; absente = plus visible */
+export async function getReservationStatuses(ids: string[]): Promise<Map<string, ReservationStatus>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await supabase.from('hotel_reservations').select('id, status').in('id', ids);
+  if (error) throw error;
+  return new Map((data ?? []).map((r) => [r.id, r.status as ReservationStatus]));
 }
 
 export async function createReservation(

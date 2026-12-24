@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { X, Check, Trash2, User, History, Star, Loader2, BedDouble, LogIn, LogOut } from 'lucide-react';
 import type { HotelGuest, HotelReservation } from '@services/supabase/hotel';
-import { ID_TYPES, fmt, fmtMoney, resStatusLabel, resStatusStyle } from './hotel-helpers';
+import { ID_TYPES, fmt, fmtMoney, reservationLabel, reservationStyle } from './hotel-helpers';
 
 export interface GuestForm {
   full_name:     string;
@@ -191,8 +191,8 @@ export function GuestPanel({
                         </p>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${resStatusStyle(res.status)}`}>
-                          {resStatusLabel(res.status)}
+                        <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${reservationStyle(res)}`}>
+                          {reservationLabel(res)}
                         </span>
                         <p className="text-xs font-bold text-content-primary mt-1">
                           {fmtMoney(res.paid_amount, currency)}

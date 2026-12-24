@@ -4,12 +4,14 @@ import { Search, Calendar, ChevronRight, ClipboardList } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { HotelReservation } from '@services/supabase/hotel';
 import { CalendarPicker } from './CalendarPicker';
-import { ResFilter, fmt, fmtMoney, resStatusStyle, resStatusLabel } from './hotel-helpers';
+import { ResFilter, fmt, fmtMoney, reservationStyle, reservationLabel } from './hotel-helpers';
 import { nightsBetween } from '@services/supabase/hotel';
 
 interface Props {
   filteredReservations: HotelReservation[];
   resFilter:            ResFilter;
+  /** Demandes en ligne sans réponse */
+  requestCount:         number;
   search:               string;
   today:                string;
   dateFilterFrom:       string;
@@ -28,7 +30,7 @@ interface Props {
 }
 
 export function ReservationsTab({
-  filteredReservations, resFilter, search, today, dateFilterFrom, dateFilterTo,
+  filteredReservations, resFilter, requestCount, search, today, dateFilterFrom, dateFilterTo,
   showDateCal, loading, currency, hasMore, loadingMore,
   onFilterChange, onToggleDateCal, onDateSelect, onSearchChange, openDetail, onLoadMore,
 }: Props) {
@@ -38,6 +40,7 @@ export function ReservationsTab({
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex gap-1.5 flex-wrap">
             {([
+              ...(requestCount > 0 || resFilter === 'requests' ? [{ value: 'requests', label: `À confirmer (${requestCount})` }] : []),
               { value: 'active', label: 'En cours' },
               { value: 'today',  label: "Aujourd'hui" },
               { value: 'all',    label: 'Toutes' },
@@ -82,7 +85,7 @@ export function ReservationsTab({
         {!loading && filteredReservations.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 text-content-primary gap-3">
             <ClipboardList className="w-12 h-12 opacity-20" />
-            <p>Aucune réservation</p>
+            <p>{resFilter === 'requests' ? 'Toutes les demandes ont reçu une réponse' : 'Aucune réservation'}</p>
           </div>
         )}
         <div className="space-y-2 max-w-3xl">
@@ -103,8 +106,8 @@ export function ReservationsTab({
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <p className="text-sm font-semibold text-content-primary truncate">{res.guest?.full_name}</p>
-                    <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', resStatusStyle(res.status))}>
-                      {resStatusLabel(res.status)}
+                    <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium', reservationStyle(res))}>
+                      {reservationLabel(res)}
                     </span>
                     {arrivesToday && res.status === 'confirmed' && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-badge-success text-status-success border border-status-success">Arrivée</span>
@@ -119,7 +122,7 @@ export function ReservationsTab({
                 </div>
                 <div className="text-right shrink-0 hidden sm:block">
                   <p className="text-sm font-semibold text-content-primary">{fmtMoney(res.total, currency)}</p>
-                  {res.paid_amount < res.total && res.status !== 'cancelled' && (
+                  {res.paid_amount < res.total && ['confirmed', 'checked_in', 'checked_out'].includes(res.status) && (
                     <p className="text-xs text-status-warning">Reste {fmtMoney(res.total - res.paid_amount, currency)}</p>
                   )}
                 </div>

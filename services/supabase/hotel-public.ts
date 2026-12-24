@@ -21,6 +21,7 @@ export interface PublicRoom {
   floor: string | null;
   capacity: number;
   price_per_night: number;
+  weekend_price_per_night: number | null;
   description: string | null;
   amenities: string[];
 }
@@ -35,6 +36,10 @@ export interface CreatePublicReservationInput {
   check_out:    string;
   num_guests:   number;
   notes?:       string;
+  /** Total affiché au client : la base refuse s'il a changé (hint prices_changed) */
+  expected_total: number;
+  /** Même identifiant au renvoi : jamais deux demandes pour un même envoi */
+  request_id:   string;
 }
 
 export interface PublicReservationResult {
@@ -47,6 +52,8 @@ export interface PublicReservationResult {
 export interface PublicReservationDetail {
   id:               string;
   status:           string;
+  /** Demande restée sans réponse jusqu'après le jour d'arrivée */
+  expired?:         boolean;
   check_in:         string;
   check_out:        string;
   num_guests:       number;
@@ -68,6 +75,8 @@ export interface PublicReservationDetail {
   business_phone:   string | null;
   logo_url:         string | null;
   currency:         string;
+  deposit_info?:    string | null;
+  cancellation_policy?: string | null;
 }
 
 // ─── Fonctions publiques ──────────────────────────────────────────────────────
@@ -107,18 +116,21 @@ export async function createPublicReservation(
       check_out:    input.check_out,
       num_guests:   input.num_guests,
       notes:        input.notes ?? '',
+      expected_total: input.expected_total,
+      request_id:   input.request_id,
     },
   });
-  if (error) throw new Error(error.message);
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint });
   return data as PublicReservationResult;
 }
 
+/** null = lien inconnu ; une coupure réseau lève une erreur (ne jamais dire « introuvable ») */
 export async function getPublicReservation(
   token: string,
 ): Promise<PublicReservationDetail | null> {
   const { data, error } = await supabase.rpc('get_public_reservation', {
     p_token: token,
   });
-  if (error || !data) return null;
-  return data as PublicReservationDetail;
+  if (error) throw new Error(error.message);
+  return (data ?? null) as PublicReservationDetail | null;
 }

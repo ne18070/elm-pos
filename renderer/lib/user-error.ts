@@ -25,6 +25,11 @@ export function toUserError(err: unknown): string {
     return text.charAt(0).toUpperCase() + text.slice(1) + '.';
   }
 
+  // Hôtel : chambre déjà prise (code gardé pour l'API v1, migration 270)
+  if (raw.includes('ROOM_UNAVAILABLE')) {
+    return 'Cette chambre est déjà réservée sur cette période. Changez la chambre ou les dates.';
+  }
+
   // Base clients : un numéro = un client (migration 234)
   const clientExists = raw.match(/CLIENT_EXISTE:\s*(.+)$/);
   if (clientExists) {

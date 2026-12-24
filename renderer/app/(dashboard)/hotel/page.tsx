@@ -4,18 +4,19 @@ import { toUserError } from '@/lib/user-error';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useUrlTab } from '@/hooks/useUrlTab';
-import { Plus, BedDouble, Users, ClipboardList, Calendar, LogOut, LogIn, Share2, Copy, Check, ExternalLink, BarChart3 } from 'lucide-react';
+import { Plus, BedDouble, Users, ClipboardList, Calendar, LogOut, LogIn, Globe, Share2, Copy, Check, ExternalLink, BarChart3 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { useNotificationStore } from '@/store/notifications';
 import { logAction } from '@services/supabase/logger';
 import { cn } from '@/lib/utils';
 import { useCan } from '@/hooks/usePermission';
+import { closeHotelAlert } from '@/lib/alert-cleanup';
 import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import {
   getRooms, createRoom, updateRoom, deleteRoom,
   getGuests, createGuest, updateGuest, deleteGuest,
   getReservations, createReservation, updateReservation, cancelReservation,
-  checkIn, checkOut, markNoShow,
+  checkIn, checkOut, markNoShow, getReservationRequests, respondReservation, awaitsAnswer,
   getServices, addService, deleteService, addHotelPayment,
   getRoomConflicts, nightsBetween, getRevenueToday, computeRoomTotal,
   getCleaningLogs, markRoomClean, sendRoomToMaintenance, markMaintenanceDone, assignRoomCleaner,
@@ -104,6 +105,8 @@ export default function HotelPage() {
   const [rooms,        setRooms]        = useState<HotelRoom[]>([]);
   const [guests,       setGuests]       = useState<HotelGuest[]>([]);
   const [reservations, setReservations] = useState<HotelReservation[]>([]);
+  const reservationsRef = useRef(reservations);
+  reservationsRef.current = reservations;
   const [services,     setServices]     = useState<HotelService[]>([]);
   const [revenueToday, setRevenueToday] = useState(0);
 
@@ -162,6 +165,15 @@ export default function HotelPage() {
     } catch { /* ignore */ }
   }
 
+  // Demandes en ligne : relues au retour sur la page et chaque minute
+  useEffect(() => {
+    if (!business) return;
+    const refresh = () => { if (document.visibilityState === 'visible') refreshRequests(business.id); };
+    const timer = setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const calToday = new Date();
   const [calYear,  setCalYear]  = useState(calToday.getFullYear());
   const [calMonth, setCalMonth] = useState(calToday.getMonth());
@@ -188,16 +200,19 @@ export default function HotelPage() {
     if (!business) return;
     setLoading(true);
     try {
-      const [r, g, resResult, sess, rev] = await Promise.all([
+      const [r, g, resResult, sess, rev, requests] = await Promise.all([
         getRooms(business.id),
         getGuests(business.id),
         getReservations(business.id, { limit: PAGE_SIZE }),
         getCurrentSession(business.id),
         getRevenueToday(business.id),
+        // Une demande peut être au-delà de la première page
+        getReservationRequests(business.id),
       ]);
       setRooms(r);
       setGuests(g);
-      setReservations(resResult.data);
+      const loaded = new Set(resResult.data.map((x) => x.id));
+      setReservations([...requests.filter((x) => !loaded.has(x.id)), ...resResult.data]);
       setHasMore(resResult.hasMore);
       setResOffset(PAGE_SIZE);
       setSessionId(sess?.id ?? null);
@@ -206,12 +221,35 @@ export default function HotelPage() {
     finally { setLoading(false); }
   }
 
+  /** Ajoute les nouvelles demandes et retire celles traitées sur un autre poste. Silencieux hors ligne. */
+  async function refreshRequests(businessId: string) {
+    try {
+      const requests = await getReservationRequests(businessId);
+      const ids = new Set(requests.map((r) => r.id));
+      const isStale = (r: HotelReservation) => awaitsAnswer(r, todayStr()) && !ids.has(r.id);
+      let answered: HotelReservation[] = [];
+      if (reservationsRef.current.some(isStale)) {
+        answered = (await getReservations(businessId, { limit: PAGE_SIZE })).data;
+      }
+      if (useAuthStore.getState().business?.id !== businessId) return;
+      setReservations((prev) => {
+        const fresh = new Map([...answered, ...requests].map((r) => [r.id, r]));
+        const kept = prev.filter((r) => !isStale(r) || fresh.has(r.id)).map((r) => fresh.get(r.id) ?? r);
+        const known = new Set(kept.map((r) => r.id));
+        return [...requests.filter((r) => !known.has(r.id)), ...kept];
+      });
+    } catch { /* réessayé à la prochaine minute */ }
+  }
+
   async function loadMoreReservations() {
     if (!business || loadingMore) return;
     setLoadingMore(true);
     try {
       const result = await getReservations(business.id, { limit: PAGE_SIZE, offset: resOffset });
-      setReservations(prev => [...prev, ...result.data]);
+      setReservations(prev => {
+        const known = new Set(prev.map((r) => r.id));
+        return [...prev, ...result.data.filter((r) => !known.has(r.id))];
+      });
       setHasMore(result.hasMore);
       setResOffset(prev => prev + PAGE_SIZE);
     } catch (e) { notifError(toUserError(e)); }
@@ -469,6 +507,25 @@ export default function HotelPage() {
     finally { setSaving(false); setConflictWarning(null); }
   }
 
+  // Réponse en cours : un second clic n'envoie rien (la base refuse aussi, hint request_answered)
+  const [answering, setAnswering] = useState<'accept' | 'decline' | null>(null);
+
+  async function handleAnswer(res: HotelReservation, accept: boolean) {
+    if (answering) return;
+    if (!accept && !(await confirmAsync('Refuser cette demande ? Le client le verra sur sa page de suivi.'))) return;
+    setAnswering(accept ? 'accept' : 'decline');
+    try {
+      const updated = await respondReservation(res.id, accept);
+      setReservations((p) => p.map((r) => r.id === updated.id ? updated : r));
+      closeHotelAlert(res.id);
+      if (business) logAction({ business_id: business.id, action: accept ? 'hotel.request.confirmed' : 'hotel.request.declined', entity_type: 'reservation', entity_id: res.id, metadata: { room_id: res.room_id } });
+      success(accept ? 'Réservation confirmée : prévenez le client par WhatsApp' : 'Demande refusée : prévenez le client par WhatsApp');
+    } catch (e) {
+      notifError(toUserError(e));
+      if (business) refreshRequests(business.id);
+    } finally { setAnswering(null); }
+  }
+
   async function handleCancelReservation(res: HotelReservation) {
     if (!(await confirmAsync('Annuler cette réservation ?'))) return;
     try {
@@ -678,14 +735,18 @@ export default function HotelPage() {
 
   const filteredReservations = useMemo(() => {
     let list = reservations;
-    if (resFilter === 'active')  list = list.filter((r) => r.status === 'confirmed' || r.status === 'checked_in');
+    if (resFilter === 'requests') list = list.filter((r) => awaitsAnswer(r, today)).sort((a, b) => a.check_in.localeCompare(b.check_in));
+    else if (resFilter === 'active') list = [
+      ...list.filter((r) => awaitsAnswer(r, today)),
+      ...list.filter((r) => r.status === 'confirmed' || r.status === 'checked_in'),
+    ];
     else if (resFilter === 'today') list = list.filter((r) =>
       (r.check_in === today && (r.status === 'confirmed' || r.status === 'checked_in')) ||
       (r.check_out === today && r.status === 'checked_in')
     );
     else if (resFilter === 'dates' && dateFilterFrom) {
       const to = dateFilterTo || dateFilterFrom;
-      list = list.filter((r) => r.check_in <= to && r.check_out > dateFilterFrom && r.status !== 'cancelled');
+      list = list.filter((r) => r.check_in <= to && r.check_out > dateFilterFrom && r.status !== 'cancelled' && r.status !== 'declined');
     }
     if (search) {
       const q = search.toLowerCase();
@@ -721,6 +782,8 @@ export default function HotelPage() {
 
   function activeResForRoom(roomId: string) { return reservations.find((r) => r.room_id === roomId && r.status === 'checked_in'); }
   function confirmedResForRoom(roomId: string) { return reservations.find((r) => r.room_id === roomId && r.status === 'confirmed'); }
+
+  const requestCount = useMemo(() => reservations.filter((r) => awaitsAnswer(r, today)).length, [reservations, today]);
 
   const checkoutsToday = useMemo(() =>
     reservations.filter((r) => r.check_out === today && r.status === 'checked_in'),
@@ -822,6 +885,19 @@ export default function HotelPage() {
         </div>
       </div>
 
+      {/* Demandes faites en ligne, à confirmer */}
+      {requestCount > 0 && !(tab === 'reservations' && resFilter === 'requests') && (
+        <button
+          onClick={() => { setTab('reservations'); setResFilter('requests'); setSearch(''); setPanel(null); }}
+          className="mx-4 mt-3 min-h-11 flex items-center gap-3 p-3 rounded-xl bg-badge-brand border border-brand-700 text-left"
+        >
+          <Globe className="w-4 h-4 text-content-brand shrink-0" />
+          <span className="text-sm text-content-brand font-medium">
+            {requestCount} demande{requestCount > 1 ? 's' : ''} de réservation à confirmer
+          </span>
+        </button>
+      )}
+
       {/* Banner départs / arrivées du jour */}
       {(checkoutsToday.length > 0 || checkinsToday.length > 0) && (
         <div className="mx-4 mt-3 flex flex-col sm:flex-row gap-2">
@@ -876,6 +952,7 @@ export default function HotelPage() {
         <ReservationsTab
           filteredReservations={filteredReservations}
           resFilter={resFilter}
+          requestCount={requestCount}
           search={search}
           today={today}
           dateFilterFrom={dateFilterFrom}
@@ -998,6 +1075,8 @@ export default function HotelPage() {
             setCheckoutMethod={setCheckoutMethod}
             setPayForm={setPayForm}
             setSvcForm={setSvcForm}
+            answering={answering}
+            onAnswer={handleAnswer}
             onCheckIn={handleCheckIn}
             onCheckOut={handleCheckOut}
             onCancel={handleCancelReservation}

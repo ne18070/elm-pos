@@ -4,7 +4,8 @@
  * même une fois la commande traitée. On les ferme quand leur objet est traité.
  * Tags : `shop-order-<id>` (nouvelle commande en ligne), `shop-rdv-<id>` (demande
  * de rendez-vous), `shop-echec-<id>` (livraison non aboutie, migration 218),
- * `shop-probleme-<id>` (problème signalé par un client, migration 251). Mêmes règles que l'appli (`partner_alert_cleanup.dart`).
+ * `shop-probleme-<id>` (problème signalé par un client, migration 251),
+ * `shop-hotel-<id>` (demande de réservation d'hôtel, migration 270 : web seulement). Mêmes règles que l'appli (`partner_alert_cleanup.dart`).
  */
 import type { OrderAlertState } from '@services/supabase/orders';
 
@@ -12,6 +13,7 @@ export const ORDER_ALERT_PREFIX = 'shop-order-';
 export const FAILURE_ALERT_PREFIX = 'shop-echec-';
 export const PROBLEM_ALERT_PREFIX = 'shop-probleme-';
 export const APPOINTMENT_ALERT_PREFIX = 'shop-rdv-';
+export const HOTEL_ALERT_PREFIX = 'shop-hotel-';
 
 /** « Nouvelle commande » traitée : annulée, remise, ou confiée à un livreur. Absente = plus visible. */
 export function orderAlertDone(o: OrderAlertState | undefined): boolean {
@@ -29,6 +31,11 @@ export function failureAlertDone(o: OrderAlertState | undefined): boolean {
 
 /** Demande de rendez-vous à laquelle la boutique a répondu */
 export function appointmentAlertDone(status: string | undefined): boolean {
+  return status !== 'requested';
+}
+
+/** Demande de réservation d'hôtel à laquelle l'hôtel a répondu */
+export function hotelAlertDone(status: string | undefined): boolean {
   return status !== 'requested';
 }
 
@@ -69,6 +76,9 @@ export const closeOrderAlert = (orderId: string) =>
 
 /** Réponse donnée au client */
 export const closeProblemAlert = (orderId: string) => closeAlert(PROBLEM_ALERT_PREFIX, orderId);
+
+/** Demande de réservation d'hôtel traitée depuis le dashboard */
+export const closeHotelAlert = (reservationId: string) => closeAlert(HOTEL_ALERT_PREFIX, reservationId);
 
 /** Demande de rendez-vous traitée depuis le dashboard */
 export const closeAppointmentAlert = (appointmentId: string) => closeAlert(APPOINTMENT_ALERT_PREFIX, appointmentId);
