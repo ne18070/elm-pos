@@ -560,6 +560,12 @@ Public pages that should always appear in light mode: add `data-theme="light"` d
 - Never apply a migration of the repo with the MCP `apply_migration`: it records a timestamp instead of the file number, and every later push fails (« Remote migration versions not found in local migrations directory »). If one was applied by hand, insert its row with the file number: `INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('NNN', 'name')`.
 - The site (Vercel) and the migration go out at about the same time, in no fixed order: a migration must work with the site version just before it.
 
+## Database functions: who may call them (migration 267)
+
+- `EXECUTE` is granted to PUBLIC by default, so a new `SECURITY DEFINER` function is callable by any visitor with the public key, and it bypasses RLS. Business ids are public: they prove nothing. Every new one checks its caller for the GIVEN business (`_assert_order_access` = shop team without livreurs, `_member_can`, `_assert_superadmin`) and ends with `REVOKE EXECUTE … FROM PUBLIC, anon` unless visitors really need it. Internal helpers and jobs: also `FROM authenticated` (functions of the same owner and pg_cron still reach them).
+- Traps that left functions open: `auth.uid() IS NULL` read as « the server » (a visitor has no uid either: test `auth.role() = 'service_role'`), `business_id <> get_user_business_id()` and `role NOT IN (…)` (NULL passes the test: use `IS DISTINCT FROM` or the helpers above).
+- `decrement_stock`, `increment_coupon_uses`, `sync_accounting`, `update_payment_transaction_status` are server-only: never call them from the browser.
+
 ## Supabase: mandatory GRANTs on new tables
 
 Every new table or view must include explicit grants (required as of May 2026):

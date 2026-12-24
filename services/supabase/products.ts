@@ -311,10 +311,6 @@ export async function restoreProduct(id: string): Promise<void> {
   }
 }
 
-export async function decrementStock(productId: string, quantity: number): Promise<void> {
-  await q(supabase.rpc('decrement_stock', { p_product_id: productId, p_quantity: quantity }));
-}
-
 // ─── Historique des mouvements de stock ──────────────────────────────────────
 
 export async function getStockMovements(
