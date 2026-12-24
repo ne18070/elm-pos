@@ -1,3 +1,5 @@
+import 'opening_hours.dart';
+
 /// Fiche ouverte : vitrine produits (/boutique) ou catalogue de prestations (/services).
 enum VisitKind { boutique, service }
 
@@ -35,6 +37,8 @@ class DirectoryEntry {
     this.ratingAverage,
     this.ratingCount = 0,
     this.distanceMeters,
+    this.isRestaurant = false,
+    this.opening,
   });
 
   factory DirectoryEntry.fromJson(Map<String, dynamic> json) => DirectoryEntry(
@@ -55,6 +59,8 @@ class DirectoryEntry {
             : double.tryParse('${json['rating_avg'] ?? ''}'),
         ratingCount: json['rating_count'] is num ? (json['rating_count'] as num).toInt() : 0,
         distanceMeters: (json['distance_m'] as num?)?.toInt(),
+        isRestaurant: json['is_restaurant'] == true,
+        opening: ShopOpening.fromJson(json),
       );
 
   final String id;
@@ -78,11 +84,16 @@ class DirectoryEntry {
   /// Distance à vol d'oiseau (migration 214) ; null hors « Près de moi », ou si la
   /// boutique n'a pas indiqué sa position
   final int? distanceMeters;
+
+  /// Restaurant, et horaires s'il les a indiqués (migration 264)
+  final bool isRestaurant;
+  final ShopOpening? opening;
 }
 
 /// Filtre de l'annuaire (valeur envoyée en p_kind).
 enum DirectoryKind {
   all(null, 'Tout'),
+  restaurant('restaurant', 'Restaurants'),
   boutique('boutique', 'Boutiques'),
   service('service', 'Services');
 

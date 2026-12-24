@@ -6,7 +6,7 @@ import { useNotificationStore } from '@/store/notifications';
 import {
   updateBusiness, mergeBrandConfig, uploadBusinessLogo, deleteBusinessLogo,
   getBusinessDescription, setBusinessDescription, getDeliveryFees, setDeliveryFees, BUSINESS_DESCRIPTION_MAX,
-  getDeliveryZones, setDeliveryZones,
+  getDeliveryZones, setDeliveryZones, getOpeningHours, setOpeningHours,
 } from '@services/supabase/business';
 import { normalizeSlug, isValidUrl } from './settings-utils';
 import { toUserError } from '@/lib/user-error';
@@ -14,6 +14,8 @@ import { parseCoordinates } from '@/lib/shop-location';
 import { MAX_DELIVERY_ZONES, parseDeliveryZones, type ZoneRow } from '@/lib/delivery-zones';
 import { getBusinessLocation, setBusinessLocation } from '@services/supabase/business';
 import { useConfirm } from '@/components/shared/ConfirmDialog';
+import { isRestaurant, openingHoursError, type OpeningHours } from '@domain/opening-hours';
+import { OpeningHoursField } from './OpeningHoursField';
 
 const DEFAULT_ECHEANCE_RULES: EcheanceRule[] = [
   { max:    500_000, label: 'Paiement comptant'    },
@@ -142,6 +144,21 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
     return () => { cancelled = true; };
   }, [business?.id]);
 
+  // Horaires (migration 264), même principe ; null = non indiqués
+  const [hours, setHours] = useState<OpeningHours | null | undefined>(undefined);
+  const [hoursDirty, setHoursDirty] = useState(false);
+
+  useEffect(() => {
+    if (!business?.id) return;
+    let cancelled = false;
+    setHours(undefined);
+    setHoursDirty(false);
+    getOpeningHours(business.id)
+      .then((value) => { if (!cancelled) setHours(value); })
+      .catch(() => { /* champ caché plutôt qu'un état faux */ });
+    return () => { cancelled = true; };
+  }, [business?.id]);
+
   const [echeanceEnabled, setEcheanceEnabled] = useState<boolean>(
     (business?.brand_config?.echeance_enabled as boolean | undefined) ?? false
   );
@@ -231,6 +248,9 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
 
     if (coords?.trim() && !point) { notifError('Position invalide : copiez les deux nombres depuis Google Maps, ex. 14.69280, -17.44670'); return; }
 
+    const hoursProblem = hours && hoursDirty ? openingHoursError(hours) : null;
+    if (hoursProblem) { notifError(hoursProblem); return; }
+
     setSaving(true);
     try {
       await updateBusiness(business.id, {
@@ -267,6 +287,11 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
         await setDeliveryZones(business.id, parsedZones.zones);
         setSavedZones(zones);
         setZonesDirty(false);
+      }
+
+      if (hours !== undefined && hoursDirty) {
+        await setOpeningHours(business.id, hours);
+        setHoursDirty(false);
       }
 
       setBusiness({
@@ -457,13 +482,21 @@ export function BusinessSettingsSection({ readOnly = false }: { readOnly?: boole
             className="input resize-y"
             rows={4}
             maxLength={BUSINESS_DESCRIPTION_MAX}
-            placeholder="Ex : Pièces auto neuves et d'occasion, livraison à Dakar. Ouvert du lundi au samedi, 9 h – 19 h."
+            placeholder="Ex : Pièces auto neuves et d'occasion, livraison à Dakar. Conseils et pose sur place."
           />
           <div className="mt-1 flex items-start justify-between gap-3 text-xs text-content-muted">
             <p>Affichée en haut de votre boutique en ligne, de votre page de prestations et dans l&apos;app ELM Boutique.</p>
             <span className="shrink-0 tabular-nums">{description.length}/{BUSINESS_DESCRIPTION_MAX}</span>
           </div>
         </div>
+      )}
+
+      {hours !== undefined && (
+        <OpeningHoursField
+          value={hours}
+          restaurant={!!business && isRestaurant(business)}
+          onChange={(next) => { setHours(next); setHoursDirty(true); setIsDirty(true); }}
+        />
       )}
 
       {fees && zones && (

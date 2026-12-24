@@ -16,6 +16,7 @@ import '../widgets/call_shop.dart';
 import '../widgets/common.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/moderation.dart';
+import '../widgets/opening_hours_widgets.dart';
 import 'appointment_screens.dart';
 import 'service_request_screen.dart';
 import '../widgets/review_widgets.dart';
@@ -476,6 +477,11 @@ class _ServiceScreenState extends State<ServiceScreen> {
               ],
             ),
           ),
+          if (_info!.opening != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: OpeningHoursLine(opening: _info!.opening!),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Wrap(

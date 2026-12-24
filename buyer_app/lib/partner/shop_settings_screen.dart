@@ -9,6 +9,7 @@ import '../widgets/form_feedback.dart';
 import '../widgets/common.dart';
 import '../widgets/phone_field.dart';
 import 'invite_clients_screen.dart';
+import 'opening_hours_screen.dart';
 import 'partner_drawer.dart';
 import 'delivery_zones_field.dart';
 import 'partner_models.dart';
@@ -160,6 +161,22 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
     widget.onSetupChanged?.call();
   }
 
+  Future<void> _editHours() async {
+    final result = await Navigator.of(context).push<OpeningHoursResult>(
+      MaterialPageRoute(
+        builder: (_) => OpeningHoursScreen(
+          repository: widget.repository,
+          business: _business,
+          initial: _profile!.openingHours,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() => _profile = _profile!.copyWith(openingHours: (value: result.hours)));
+    showPartnerToast(context, result.hours == null ? 'Horaires retirés' : 'Horaires enregistrés');
+    widget.onSetupChanged?.call();
+  }
+
   Future<void> _changeLogo() async {
     final hasLogo = (_profile?.logoUrl ?? '').isNotEmpty;
     final source = await showModalBottomSheet<Object>(
@@ -236,6 +253,8 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
         if (!_savingLogo) _changeLogo();
       case 'directory':
         if (!_savingListed) _setListed(true);
+      case 'hours':
+        if (_profile != null) _editHours();
       default:
         if (_profile != null) _editProfile();
     }
@@ -363,6 +382,20 @@ class _ShopSettingsTabState extends State<ShopSettingsTab> {
               ),
             ),
           ),
+          if (profile.openingHoursSupported)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.schedule_rounded),
+              title: const Text('Horaires d’ouverture'),
+              subtitle: Text(
+                profile.openingHours?.summary ??
+                    (_business.isRestaurant
+                        ? 'Pas indiqués : vos clients peuvent commander même quand vous êtes fermé'
+                        : 'Pas indiqués : vos clients ne savent pas si vous êtes ouvert'),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _editHours,
+            ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -674,6 +707,8 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
           locationSupported: p.locationSupported,
           deliveryZones: _zonesToSave,
           deliveryZonesSupported: p.deliveryZonesSupported,
+          openingHours: p.openingHours,
+          openingHoursSupported: p.openingHoursSupported,
           address: clean(_address.text),
           logoUrl: p.logoUrl,
           description: p.descriptionSupported ? clean(_description.text) : p.description,
@@ -837,7 +872,7 @@ class _ShopProfileFormState extends State<_ShopProfileForm> {
                     decoration: const InputDecoration(
                       labelText: 'Description (optionnel)',
                       hintText: 'Ex : Pièces auto neuves et d\u2019occasion, livraison à Dakar. '
-                          'Ouvert du lundi au samedi, 9 h – 19 h.',
+                          'Conseils et pose sur place.',
                       helperText: 'Affichée en haut de votre vitrine dans l\u2019app',
                       alignLabelWithHint: true,
                     ),
@@ -875,7 +910,7 @@ class _DescriptionPreview extends StatelessWidget {
     if (value.isEmpty) {
       return Text(
         'Pas encore de description. Présentez votre boutique en quelques mots : '
-        'ce que vous proposez, vos horaires, ce qui vous distingue.',
+        'ce que vous proposez, ce qui vous distingue.',
         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.outline, fontStyle: FontStyle.italic),
       );
     }

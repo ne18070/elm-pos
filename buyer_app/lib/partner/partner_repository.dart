@@ -20,6 +20,7 @@ import '../utils/format.dart';
 import '../utils/product_thumbnail.dart';
 import '../models/delivery_point.dart';
 import '../models/delivery_pricing.dart';
+import '../models/opening_hours.dart';
 
 /// Gestion des produits par un partenaire connecté — mêmes tables, RPC et règles
 /// que la page Produits du web (services/supabase/products.ts, storage.ts).
@@ -1281,13 +1282,14 @@ class PartnerRepository {
   /// migration 181 (colonne description absente, 42703), relu sans la description.
   Future<ShopProfile> shopProfile(String businessId) async {
     const base = 'name, phone, address, logo_url, directory_listed';
-    // Migrations 181, 211, 212, 214, 216 : relu sans les colonnes qui manquent encore
+    // Migrations 181, 211, 212, 214, 216, 264 : relu sans les colonnes qui manquent encore
     const recent = [
       'description',
       'phone2',
       'delivery_fee, delivery_free_from',
       'latitude, longitude',
       'delivery_zones',
+      'opening_hours',
     ];
     for (var count = recent.length;; count--) {
       try {
@@ -1303,6 +1305,7 @@ class PartnerRepository {
           deliveryFeeSupported: count >= 3,
           locationSupported: count >= 4,
           deliveryZonesSupported: count >= 5,
+          openingHoursSupported: count >= 6,
         );
       } on PostgrestException catch (e) {
         if (e.code != '42703' || count == 0) rethrow;
@@ -1349,6 +1352,16 @@ class PartnerRepository {
       throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
     }
     _log(businessId, 'business.updated', businessId, {'fields': patch.keys.toList(), 'source': 'elm_boutique_app'},
+        entityType: 'business');
+  }
+
+  /// Horaires de la semaine (migration 264) ; null = ne plus les afficher.
+  Future<void> setOpeningHours(String businessId, OpeningHours? hours) async {
+    await _ensureActive(businessId);
+    if (!await _updateBusiness(businessId, {'opening_hours': hours?.toJson()})) {
+      throw const PartnerException('Modification refusée : seuls le propriétaire et les responsables peuvent la faire.');
+    }
+    _log(businessId, 'business.updated', businessId, {'fields': ['opening_hours'], 'source': 'elm_boutique_app'},
         entityType: 'business');
   }
 

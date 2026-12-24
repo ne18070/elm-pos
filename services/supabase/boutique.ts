@@ -24,6 +24,12 @@ export interface BoutiqueInfo {
   delivery_free_from?: number | null;
   /** Frais par distance, du plus proche au plus loin (migration 216) ; null = montant unique */
   delivery_zones?: DeliveryZone[] | null;
+  /** Restaurant : pas de commande hors horaires (isRestaurant, domain/opening-hours) */
+  type?: string | null;
+  types?: string[] | null;
+  timezone?: string | null;
+  /** Horaires (migration 264) : à lire avec parseOpeningHours */
+  opening_hours?: unknown;
 }
 
 /** « Jusqu'à km : fee » (migration 216) */
@@ -180,8 +186,8 @@ export interface BoutiqueOrderDetail {
 export async function getBoutiqueInfo(businessId: string): Promise<BoutiqueInfo | null> {
   return findPublicBusinessWithOptional<BoutiqueInfo>(
     businessId,
-    'id, name, logo_url, currency, phone, address',
-    ['description', 'delivery_fee, delivery_free_from', 'latitude, longitude', 'delivery_zones'],
+    'id, name, logo_url, currency, phone, address, type, types, timezone',
+    ['description', 'delivery_fee, delivery_free_from', 'latitude, longitude', 'delivery_zones', 'opening_hours'],
   );
 }
 

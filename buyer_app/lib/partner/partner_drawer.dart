@@ -101,6 +101,14 @@ List<PartnerSetupStep> partnerSetupSteps({
         done: filled(profile.address),
         target: SetupTarget.shop,
       ),
+      // Restaurant : sans horaires, un client peut commander en pleine nuit
+      if (business.isRestaurant && profile.openingHoursSupported)
+        PartnerSetupStep(
+          id: 'hours',
+          label: 'Indiquer vos horaires',
+          done: profile.openingHours != null,
+          target: SetupTarget.shop,
+        ),
     ],
     if (business.sellsProducts)
       PartnerSetupStep(
