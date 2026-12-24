@@ -483,50 +483,7 @@ export async function updateContractPdf(id: string, pdf_url: string): Promise<vo
   if (error) throw new Error(error.message);
 }
 
-// --- Page publique (sans auth) ------------------------------------------------
-
-export async function getContractByToken(token: string): Promise<Contract | null> {
-  const { data, error } = await supabase
-    .from('contracts')
-    .select('*, rental_vehicles(name, license_plate, brand, model)')
-    .eq('token', token)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data as unknown as Contract | null;
-}
-
-export async function signContract(
-  token: string,
-  signatureDataUrl: string
-): Promise<{ pdf_url: string | null }> {
-  // 1. Upload de la signature
-  const blob = dataUrlToBlob(signatureDataUrl);
-  const path = `signatures/${token}.png`;
-
-  const { error: upErr } = await supabase.storage
-    .from('contracts')
-    .upload(path, blob, { contentType: 'image/png', upsert: true });
-  if (upErr) throw new Error(upErr.message);
-
-  const { data: urlData } = supabase.storage
-    .from('contracts')
-    .getPublicUrl(path);
-  const signatureUrl = urlData.publicUrl;
-
-  // 2. Mise à jour du contrat
-  const { error } = await supabase
-    .from('contracts')
-    .update({
-      status: 'signed',
-      signed_at: new Date().toISOString(),
-      signature_image: signatureUrl,
-    })
-    .eq('token', token)
-    .eq('status', 'sent');
-  if (error) throw new Error(error.message);
-
-  return { pdf_url: null };
-}
+// --- PDF signé ----------------------------------------------------------------
 
 export async function savePdfUrl(token: string, pdf_url: string): Promise<void> {
   const { error } = await supabase
@@ -643,15 +600,6 @@ export async function uploadContractPdf(token: string, blob: Blob): Promise<stri
 }
 
 // --- Utils --------------------------------------------------------------------
-
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, b64] = dataUrl.split(',');
-  const mime = header.match(/:(.*?);/)?.[1] ?? 'image/png';
-  const bin  = atob(b64);
-  const arr  = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-  return new Blob([arr], { type: mime });
-}
 
 export function buildWhatsAppLink(phone: string, contractUrl: string, clientName: string): string {
   const clean = phone.replace(/\D/g, '');

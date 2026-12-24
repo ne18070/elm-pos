@@ -7,11 +7,11 @@ import {
   Loader2, CheckCircle, AlertTriangle, PenLine, RotateCcw, Send, Download,
   Upload, FileText,
 } from 'lucide-react';
+import type { RequiredContractDocument } from '@services/supabase/contracts';
 import {
-  getContractByToken, signContract, savePdfUrl, uploadContractPdf,
-  uploadContractDocument,
-  type Contract, type RequiredContractDocument,
-} from '@services/supabase/contracts';
+  getContractByToken, sendRequiredDocument, sendSignedPdf, signContract,
+  type PublicContract,
+} from '@services/supabase/contracts-public';
 import { generateContractPdf, imageUrlToDataUrl } from '@/lib/contract-pdf';
 
 // --- Page publique de signature de contrat ------------------------------------
@@ -22,7 +22,7 @@ export default function ContractSignPage() {
   const { token } = useParams<{ token: string }>();
 
   const [stage, setStage]       = useState<Stage>('loading');
-  const [contract, setContract] = useState<Contract | null>(null);
+  const [contract, setContract] = useState<PublicContract | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
@@ -54,8 +54,6 @@ export default function ContractSignPage() {
       .then((c) => {
         if (!c) { setStage('expired'); return; }
         if (c.status === 'signed') { setContract(c); setStage('already_signed'); return; }
-        if (c.status !== 'sent')   { setStage('expired'); return; }
-        if (new Date(c.token_expires_at) < new Date()) { setStage('expired'); return; }
         setContract(c);
         setStage('reading');
       })
@@ -178,8 +176,8 @@ export default function ContractSignPage() {
     setUploadingDoc(category);
     setDocError('');
     try {
-      const documents = await uploadContractDocument(contract.id, file, contract.documents ?? [], category);
-      setContract({ ...contract, documents });
+      const documents = await sendRequiredDocument(token, category, file);
+      setContract((prev) => prev && { ...prev, documents });
     } catch (e: unknown) {
       setDocError(e instanceof Error ? e.message : 'Impossible d\'ajouter le document.');
     } finally {
@@ -202,7 +200,7 @@ export default function ContractSignPage() {
     setSubmitError('');
     try {
       const sigDataUrl = canvas.toDataURL('image/png');
-      await signContract(token, sigDataUrl);
+      const pdfTarget = await signContract(token, sigDataUrl);
 
       // Generate and upload PDF (avec signature loueur si déjà présente)
       try {
@@ -215,11 +213,13 @@ export default function ContractSignPage() {
           }
         }
         const pdfBlob = await generateContractPdf(contract.body, sigDataUrl, lessorSigSrc);
-        const pdfUrl  = await uploadContractPdf(token, pdfBlob);
-        await savePdfUrl(token, pdfUrl);
-        setContract((prev) => prev ? { ...prev, pdf_url: pdfUrl } : prev);
-      } catch {
-        // PDF generation failure is non-blocking
+        if (pdfTarget) {
+          const pdfUrl = await sendSignedPdf(token, pdfTarget, pdfBlob);
+          setContract((prev) => prev && { ...prev, pdf_url: pdfUrl });
+        }
+      } catch (e) {
+        // Non bloquant : le contrat est signé, la boutique peut refaire le PDF
+        console.error('[contrat] PDF', e);
       }
 
       setStage('done');
@@ -467,7 +467,7 @@ function RequiredDocumentsBlock({
   docError,
   onUpload,
 }: {
-  contract: Contract | null;
+  contract: PublicContract | null;
   uploadingDoc: string | null;
   docError: string;
   onUpload: (category: string, file: File | undefined) => void;
