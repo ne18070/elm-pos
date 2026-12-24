@@ -71,6 +71,12 @@ export async function POST(req: NextRequest) {
   if (!record || record.source !== 'public') {
     return NextResponse.json({ ok: true });
   }
+  // Le webhook des réservations d'hôtel part aussi à chaque modification (check-in, paiement) :
+  // seule la création est une nouvelle réservation. Une demande (migration 270) est annoncée
+  // par /api/client-push/shop-alert.
+  if (body.table === 'hotel_reservations' && (body.type !== 'INSERT' || record.status === 'requested')) {
+    return NextResponse.json({ ok: true });
+  }
 
   let supabaseAdmin: ReturnType<typeof getSupabaseAdmin>;
   try {

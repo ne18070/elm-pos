@@ -179,7 +179,7 @@ const SECTIONS: Section[] = [
         method: 'GET', path: '/api/v1/hotel/reservations', scope: 'read:hotel',
         description: "Liste les réservations.",
         query: [
-          { name: 'status',  description: 'confirmed | checked_in | checked_out | cancelled | no_show' },
+          { name: 'status',  description: 'requested | declined | confirmed | checked_in | checked_out | cancelled | no_show (requested = demande faite en ligne, à confirmer)' },
           { name: 'room_id', description: 'Filtrer par chambre' },
           { name: 'from',    description: 'Date check-in >= (ISO)' },
           { name: 'to',      description: 'Date check-out <= (ISO)' },

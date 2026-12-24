@@ -100,7 +100,7 @@ export function CalendrierTab({ rooms, reservations, calYear, calMonth, loading,
               {rooms.map((room) => {
                 const roomRes = reservations.filter((r) =>
                   r.room_id === room.id &&
-                  r.status !== 'cancelled' && r.status !== 'no_show' &&
+                  ['confirmed', 'checked_in', 'checked_out'].includes(r.status) &&
                   r.check_in < `${calYear}-${String(calMonth + 1).padStart(2, '0')}-32` &&
                   r.check_out > `${calYear}-${String(calMonth + 1).padStart(2, '0')}-00`
                 );

@@ -25,7 +25,8 @@ export const runtime = 'nodejs';
  *   (argent reçu par la boutique → téléphones du livreur, c'est son reçu) ;
  *   migration 251 : `order_problem` (un client signale un problème, ou conteste la réponse) ;
  *   migration 260 : `morning_summary` (résumé du matin, `{ businessId, day }`, téléphones
- *   de l'espace partenaire seulement — sans les montants pour qui n'a pas view_analytics).
+ *   de l'espace partenaire seulement — sans les montants pour qui n'a pas view_analytics) ;
+ *   migration 270 : `hotel_reservation` (demande de réservation faite en ligne, à confirmer).
  *
  * Destinataires boutique : navigateurs du dashboard (Web Push, push_subscriptions) et
  * téléphones de l'espace partenaire (FCM, partner_push_devices), membres encore en poste.
@@ -406,22 +407,50 @@ async function problemAlert(admin: ReturnType<typeof getSupabaseAdmin>, orderId:
   };
 }
 
+/** Demande de réservation d'hôtel faite en ligne (migration 270) : à confirmer ou refuser */
+async function hotelReservationAlert(admin: ReturnType<typeof getSupabaseAdmin>, reservationId: string): Promise<Alert | null> {
+  const { data } = await admin
+    .from('hotel_reservations')
+    .select('id, business_id, status, source, check_in, check_out, room:hotel_rooms(number), guest:hotel_guests(full_name)')
+    .eq('id', reservationId)
+    .maybeSingle();
+  const r = data as unknown as {
+    id: string; business_id: string; status: string; source: string | null; check_in: string; check_out: string;
+    room: { number: string } | null; guest: { full_name: string } | null;
+  } | null;
+  if (!r || r.source !== 'public' || r.status !== 'requested') return null;
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  return {
+    businessId: r.business_id,
+    title: '🏨 Demande de réservation',
+    // L'espace partenaire de l'appli n'a pas de module hôtel : dire où répondre
+    body: `${r.guest?.full_name?.trim() || 'Un client'} · chambre ${r.room?.number ?? '?'} · ${day(r.check_in)} → ${day(r.check_out)}. À confirmer sur elm-app.click, menu Hôtel.`,
+    tag: `shop-hotel-${r.id}`,
+    webUrl: '/hotel?tab=reservations',
+    // Chemin compris par les versions installées (1.3.0) : ouvre l'espace, sans onglet hôtel
+    appPath: `/partenaire/livraisons?business=${q(r.business_id)}&ecran=ma-boutique`,
+  };
+}
+
 export async function POST(req: NextRequest) {
   if (!isWebhookCall(req)) return NextResponse.json({ error: 'Non autorisé' }, { status: 403 });
   const payload = await req.json().catch(() => ({})) as {
     appointmentId?: string; event?: string; kind?: string; orderId?: string; serviceOrderId?: string;
-    entryId?: number; requestId?: string; businessId?: string; day?: string;
+    entryId?: number; requestId?: string; businessId?: string; day?: string; reservationId?: string;
   };
   const admin = getSupabaseAdmin();
 
   if (payload.kind === 'order' || payload.kind === 'service_order' || payload.kind === 'livreur_claim'
-      || payload.kind === 'delivery_failed' || payload.kind === 'order_problem') {
-    const id = payload.kind === 'service_order' ? payload.serviceOrderId : payload.orderId;
+      || payload.kind === 'delivery_failed' || payload.kind === 'order_problem' || payload.kind === 'hotel_reservation') {
+    const id = payload.kind === 'service_order' ? payload.serviceOrderId
+      : payload.kind === 'hotel_reservation' ? payload.reservationId
+      : payload.orderId;
     if (!id) return NextResponse.json({ error: 'Missing params' }, { status: 400 });
     const alert = payload.kind === 'order' ? await orderAlert(admin, id)
       : payload.kind === 'livreur_claim' ? await claimAlert(admin, id)
       : payload.kind === 'delivery_failed' ? await failedAlert(admin, id)
       : payload.kind === 'order_problem' ? await problemAlert(admin, id)
+      : payload.kind === 'hotel_reservation' ? await hotelReservationAlert(admin, id)
       : await serviceOrderAlert(admin, id);
     if (!alert) return NextResponse.json({ ok: true, skipped: 'not applicable' });
     const recipients = await shopRecipients(admin, alert.businessId);

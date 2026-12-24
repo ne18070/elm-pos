@@ -181,7 +181,7 @@ export function ReservationPanel({
             bookedRanges={
               form.room_id
                 ? reservations
-                    .filter((r) => r.room_id === form.room_id && r.status !== 'cancelled' && r.id !== editItem?.id)
+                    .filter((r) => r.room_id === form.room_id && ['confirmed', 'checked_in'].includes(r.status) && r.id !== editItem?.id)
                     .map((r) => ({ from: r.check_in, to: r.check_out }))
                 : []
             }

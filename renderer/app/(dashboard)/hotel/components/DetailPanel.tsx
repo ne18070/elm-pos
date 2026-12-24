@@ -1,14 +1,15 @@
 'use client';
 
-import { X, Check, Phone, Calendar, BadgeCheck, AlertCircle, LogIn, LogOut, Plus, Printer, Pencil, UserX, Globe, MessageCircle, Receipt } from 'lucide-react';
+import { X, Check, Phone, Calendar, BadgeCheck, AlertCircle, LogIn, LogOut, Plus, Printer, Pencil, UserX, Globe, MessageCircle, Receipt, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { generateHotelInvoice, generateHotelDepositReceipt, printHtml } from '@/lib/invoice-templates';
 import { triggerWhatsAppShare } from '@/lib/whatsapp-direct';
 import type { HotelReservation, HotelService } from '@services/supabase/hotel';
-import { nightsBetween } from '@services/supabase/hotel';
+import { nightsBetween, awaitsAnswer, isRequestExpired } from '@services/supabase/hotel';
+import { Button } from '@/components/ui';
 import type { Business } from '@pos-types';
 import { useCan } from '@/hooks/usePermission';
-import { PayMethod, fmt, fmtMoney, resStatusStyle, resStatusLabel, sourceLabel, sourceBadgeStyle } from './hotel-helpers';
+import { PayMethod, fmt, fmtMoney, todayStr, reservationStyle, reservationLabel, answerMessage, sourceLabel, sourceBadgeStyle } from './hotel-helpers';
 
 interface SvcForm { label: string; amount: string; service_date: string }
 
@@ -30,6 +31,9 @@ interface Props {
   setCheckoutMethod: (v: PayMethod) => void;
   setPayForm:        (f: { amount: string; method: PayMethod }) => void;
   setSvcForm:        (f: SvcForm) => void;
+  /** Réponse à une demande en ligne en cours d'envoi */
+  answering:         'accept' | 'decline' | null;
+  onAnswer:          (res: HotelReservation, accept: boolean) => void;
   onCheckIn:         (res: HotelReservation) => void;
   onCheckOut:        (res: HotelReservation) => void;
   onCancel:          (res: HotelReservation) => void;
@@ -45,20 +49,23 @@ export function DetailPanel({
   checkoutPaid, checkoutMethod, payForm, svcForm,
   savingPay, saving, isManagerOrAbove, currency, business,
   onClose, setCheckoutPaid, setCheckoutMethod, setPayForm, setSvcForm,
-  onCheckIn, onCheckOut, onCancel, onNoShow, onEdit, onAddPayment, onAddService, onDeleteService,
+  answering, onAnswer, onCheckIn, onCheckOut, onCancel, onNoShow, onEdit, onAddPayment, onAddService, onDeleteService,
 }: Props) {
   const can = useCan();
   const res     = reservation;
   const nights  = nightsBetween(res.check_in, res.check_out);
   const balance = Math.max(0, res.total - res.paid_amount);
   const canUpdate = res.status === 'confirmed' || res.status === 'checked_in';
+  const toAnswer = awaitsAnswer(res, todayStr());
+  const expired  = isRequestExpired(res, todayStr());
+  const owes     = canUpdate || res.status === 'checked_out';
 
   return (
-    <div className="absolute inset-y-0 right-0 w-[440px] bg-surface-card border-l border-surface-border shadow-2xl flex flex-col z-40">
+    <div className="absolute inset-y-0 right-0 w-full max-w-[440px] bg-surface-card border-l border-surface-border shadow-2xl flex flex-col z-40">
       <div className="flex items-center justify-between px-5 py-4 border-b border-surface-border">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium shrink-0', resStatusStyle(res.status))}>
-            {resStatusLabel(res.status)}
+          <span className={cn('text-xs px-2 py-0.5 rounded-full font-medium shrink-0', reservationStyle(res))}>
+            {reservationLabel(res)}
           </span>
           <h3 className="font-semibold text-content-primary truncate">Chambre {res.room?.number}</h3>
           {res.source === 'public' && (
@@ -68,7 +75,7 @@ export function DetailPanel({
           )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {canUpdate && isManagerOrAbove && (
+          {(canUpdate || toAnswer) && isManagerOrAbove && (
             <button
               title="Modifier la réservation"
               onClick={() => onEdit(res)}
@@ -131,6 +138,20 @@ export function DetailPanel({
       </div>
 
       <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        {toAnswer && (
+          <div className="rounded-xl border border-status-warning/40 bg-badge-warning p-3 text-sm text-status-warning">
+            <p className="font-semibold">Demande faite en ligne</p>
+            <p className="text-xs mt-0.5">
+              La chambre reste libre tant que vous n&apos;avez pas confirmé. Appelez le client si vous demandez un acompte.
+            </p>
+          </div>
+        )}
+        {expired && (
+          <p className="rounded-xl border border-surface-border bg-surface-input p-3 text-xs text-content-secondary">
+            Le jour d&apos;arrivée est passé sans réponse : cette demande ne peut plus être confirmée.
+          </p>
+        )}
+
         {/* Client */}
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-full bg-surface-input flex items-center justify-center shrink-0 text-sm font-bold text-content-brand">
@@ -156,14 +177,25 @@ export function DetailPanel({
             <span className="text-content-secondary flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5" />Départ</span>
             <span className="font-medium text-content-primary">{fmt(res.check_out)}</span>
           </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-content-secondary flex items-center gap-1.5"><Users className="w-3.5 h-3.5" />Personnes</span>
+            <span className="font-medium text-content-primary">{res.num_guests}</span>
+          </div>
           <div className="flex items-center justify-between text-sm border-t border-surface-border pt-2">
-            <span className="text-content-secondary">{nights} nuit{nights > 1 ? 's' : ''} — {fmtMoney(res.price_per_night, currency)}</span>
+            <span className="text-content-secondary">{nights} nuit{nights > 1 ? 's' : ''}{res.total_room === nights * res.price_per_night ? ` — ${fmtMoney(res.price_per_night, currency)}` : ' · tarif week-end compris'}</span>
             <span className="font-semibold text-content-primary">{fmtMoney(res.total_room, currency)}</span>
           </div>
         </div>
 
+        {res.notes && (
+          <div className="card p-4">
+            <p className="text-xs text-content-secondary">{res.source === 'public' ? 'Demande du client' : 'Notes'}</p>
+            <p className="text-sm text-content-primary whitespace-pre-line mt-0.5">{res.notes}</p>
+          </div>
+        )}
+
         {/* Prestations */}
-        <div>
+        <div className={cn((toAnswer || expired || res.status === 'declined') && 'hidden')}>
           <p className="text-xs font-semibold text-content-secondary uppercase tracking-wide mb-2">Prestations</p>
           {servicesLoading && <p className="text-xs text-content-muted py-2">Chargement…</p>}
           {!servicesLoading && services.length === 0 && <p className="text-xs text-content-primary py-2">Aucune prestation</p>}
@@ -227,7 +259,7 @@ export function DetailPanel({
               <span>Payé</span><span>{fmtMoney(res.paid_amount, currency)}</span>
             </div>
           )}
-          {balance > 0 && res.status !== 'cancelled' && res.status !== 'no_show' && (
+          {balance > 0 && owes && (
             <div className="flex justify-between text-sm text-status-warning">
               <span>Reste à payer</span><span>{fmtMoney(balance, currency)}</span>
             </div>
@@ -287,7 +319,25 @@ export function DetailPanel({
         )}
       </div>
 
-      <div className="px-5 py-4 border-t border-surface-border space-y-2">
+      <div className="px-5 py-4 border-t border-surface-border space-y-2 empty:hidden">
+        {toAnswer && can('manage_reservations') && (
+          <>
+            <Button className="w-full" loading={answering === 'accept'} disabled={!!answering} onClick={() => onAnswer(res, true)}>
+              <Check className="w-4 h-4" /> Confirmer la réservation
+            </Button>
+            <Button variant="danger" className="w-full" loading={answering === 'decline'} disabled={!!answering} onClick={() => onAnswer(res, false)}>
+              Refuser la demande
+            </Button>
+          </>
+        )}
+        {res.source === 'public' && (res.status === 'confirmed' || res.status === 'declined') && res.guest?.phone && business && (
+          <button
+            onClick={() => triggerWhatsAppShare(res.guest?.phone, answerMessage(res, business.name, currency))}
+            className="w-full h-11 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-medium flex items-center justify-center gap-2 transition-colors"
+          >
+            <MessageCircle className="w-4 h-4" /> Donner la réponse par WhatsApp
+          </button>
+        )}
         {res.status === 'confirmed' && can('hotel_checkin') && (
           <button
             onClick={() => onCheckIn(res)}

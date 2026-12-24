@@ -8799,6 +8799,7 @@ export type Database = {
       get_public_loyalty: { Args: { p_token: string }; Returns: Json }
       get_public_rental_request: { Args: { p_token: string }; Returns: Json }
       get_public_reservation: { Args: { p_token: string }; Returns: Json }
+      respond_hotel_reservation: { Args: { p_accept: boolean; p_reservation_id: string }; Returns: undefined }
       get_public_tracking: { Args: { p_token: string }; Returns: Json }
       get_room_conflicts: {
         Args: {
