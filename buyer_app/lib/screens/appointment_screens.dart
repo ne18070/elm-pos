@@ -357,7 +357,7 @@ class _AppointmentRequestScreenState extends State<AppointmentRequestScreen> {
                 ),
                 validator: (v) => (v ?? '').replaceAll(RegExp(r'[^0-9]'), '').length < 8
                     ? 'Numéro incomplet, ex. 77 123 45 67.'
-                    : null,
+                    : examplePhoneError(v),
               ),
               const SizedBox(height: 14),
               TextFormField(

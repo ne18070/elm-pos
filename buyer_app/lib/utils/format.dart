@@ -150,6 +150,16 @@ String withCountryCode(String phone) {
   return text;
 }
 
+/// Numéro donné en exemple dans les champs (« Ex : 77 123 45 67 ») : les robots
+/// de test des stores le recopient, et chaque installation créait un compte
+/// client sur ce numéro. Refusé partout où l'on saisit son propre numéro.
+const examplePhoneMessage = 'C’est le numéro d’exemple : indiquez un vrai numéro.';
+
+bool isExamplePhone(String phone) => digitsOnly(withCountryCode(phone)) == '221771234567';
+
+/// [examplePhoneMessage] si [phone] est le numéro d'exemple, sinon null
+String? examplePhoneError(String? phone) => isExamplePhone(phone ?? '') ? examplePhoneMessage : null;
+
 /// Numéro reçu du serveur : indicatif ajouté ([withCountryCode]), null s'il est vide
 String? phoneOrNull(String? phone) => (phone ?? '').trim().isEmpty ? null : withCountryCode(phone!);
 

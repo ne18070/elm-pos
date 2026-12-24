@@ -517,6 +517,7 @@ class ClientAccount extends ChangeNotifier implements AccountItemSync {
   Future<void> sendSmsCode(String phone, {bool whatsapp = false}) async {
     final e164 = e164Phone(phone);
     if (e164 == null) throw const ClientCodeException('Numéro incomplet : 9 chiffres au Sénégal (ex. 77 123 45 67).');
+    if (isExamplePhone(phone)) throw const ClientCodeException(examplePhoneMessage);
     try {
       await _sms.auth.signInWithOtp(phone: e164, channel: whatsapp ? OtpChannel.whatsapp : OtpChannel.sms);
     } on AuthException catch (e) {

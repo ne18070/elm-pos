@@ -3,6 +3,7 @@ import 'package:elm_boutique/models/boutique.dart';
 import 'package:elm_boutique/models/my_order.dart';
 import 'package:elm_boutique/screens/order_detail_screen.dart';
 import 'package:elm_boutique/screens/sms_code_screen.dart';
+import 'package:elm_boutique/utils/format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,8 +100,13 @@ void main() {
       await tester.enterText(find.byType(TextField), '77 123 45 67');
       await tester.tap(find.text('Recevoir un code par SMS'));
       await tester.pump();
+      expect(changes, isEmpty, reason: 'numéro d’exemple refusé');
+      expect(find.text(examplePhoneMessage), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '77 654 32 10');
+      await tester.tap(find.text('Recevoir un code par SMS'));
+      await tester.pump();
       expect(changes, hasLength(1));
-      expect(changes.single.replaceAll(' ', ''), '+221771234567');
+      expect(changes.single.replaceAll(' ', ''), '+221776543210');
     });
   });
 }

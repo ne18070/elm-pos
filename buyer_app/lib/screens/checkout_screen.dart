@@ -622,7 +622,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                     ),
                     validator: (v) => digitsOnly(v ?? '').length < 9
                         ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
-                        : null,
+                        : examplePhoneError(v),
                   ),
                   const SizedBox(height: 12),
                   PhoneField(
@@ -713,7 +713,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                         ),
                         validator: (v) => digitsOnly(v ?? '').length < 9
                             ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.'
-                            : null,
+                            : examplePhoneError(v),
                       ),
                     ],
                     if (_ownLivreur && !_livreurWithoutApp) ...[

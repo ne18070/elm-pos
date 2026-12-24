@@ -1140,7 +1140,7 @@ class _ProfileFormState extends State<_ProfileForm> {
             decoration: const InputDecoration(labelText: 'Téléphone', hintText: 'Ex : 77 123 45 67'),
             validator: (v) => (v ?? '').replaceAll(RegExp(r'\D'), '').length < 8
                 ? 'Numéro incomplet : 9 chiffres au Sénégal (ex. 77 123 45 67).'
-                : null,
+                : examplePhoneError(v),
           ),
           if (widget.error != null) ...[
             const SizedBox(height: 14),

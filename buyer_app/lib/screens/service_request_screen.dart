@@ -279,7 +279,7 @@ class _ServiceRequestScreenState extends State<ServiceRequestScreen> {
               decoration: const InputDecoration(labelText: 'Téléphone (WhatsApp)', hintText: 'Ex : 77 123 45 67'),
               validator: (v) => digitsOnly(v ?? '').length < 9
                   ? 'Numéro incomplet : 9 chiffres minimum, ex. 77 123 45 67.'
-                  : null,
+                  : examplePhoneError(v),
             ),
             const SizedBox(height: 24),
             const SectionTitle('Objet du service (optionnel)'),

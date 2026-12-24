@@ -229,6 +229,11 @@ Orders with `delivery_type = 'delivery'` follow steps, on the web (`OrderDeliver
 - Web: same behaviour. `ProductSheet` (`renderer/components/boutique/`) opens from a card or a shared link (« Choisir » on a card keeps the quick options window); price and remaining stock = `renderer/lib/boutique-product.ts`, same rules as the app: change both together. The confirmation page IS the client's tracking page: it shows `readSentOrder` (kept for the tab until the detail is read once) with `PaymentCard` first. `getBoutiqueOrder` returns null only for an unknown token and throws on a network error: never tell a client « introuvable » for a network cut.
 - `MyOrder.withDetail` is the only place that completes an order with its detail read with the token.
 
+### One client account per phone number (migration 263)
+
+- Not only the verified number: `trg_client_accounts_phone_unique` refuses creating a client account with a number another account already DECLARED or verified, or changing to one (hint `client_account_phone_exists`, message without code). Accepted trade-off decided by ELM: it tells that a number has an account, and a never-verified account keeps its number until deleted from the backoffice. Duplicates older than 263 stay editable while their number doesn't change.
+- The app also refuses the example number 77 123 45 67 (`isExamplePhone` in `buyer_app/lib/utils/format.dart`): store test robots copied it.
+
 ### Phone numbers in the buyer app (migration 211)
 
 - `withCountryCode` (`buyer_app/lib/utils/format.dart`): a 9-digit number starting with 7 or 3 gets `+221` (same rule as `public.normalize_phone`); anything else is left untouched — never guess another country (`07 08 09 10 11` is an Ivorian mobile). Applied when leaving a `PhoneField` (`lib/widgets/phone_field.dart`, use it for every phone input), on submit, and when reading server rows (`phoneOrNull`).

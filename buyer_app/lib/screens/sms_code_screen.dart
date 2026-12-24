@@ -78,6 +78,7 @@ class _SmsCodeScreenState<T> extends State<SmsCodeScreen<T>> {
         if (e164Phone(phone) == null || digitsOnly(phone).length < 9) {
           throw const ClientCodeException('Numéro incomplet : 9 chiffres minimum, ex. 77 000 00 00.');
         }
+        if (isExamplePhone(phone)) throw const ClientCodeException(examplePhoneMessage);
         await onPhoneChanged(phone);
         _accountPhone = phone;
         if (!mounted) return;

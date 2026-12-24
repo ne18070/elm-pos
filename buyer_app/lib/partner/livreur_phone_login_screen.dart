@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/client_account.dart' show e164Phone;
+import '../utils/format.dart' show examplePhoneMessage, isExamplePhone;
 import '../widgets/phone_field.dart';
 import 'partner_session.dart';
 
@@ -49,6 +50,10 @@ class _LivreurPhoneLoginScreenState extends State<LivreurPhoneLoginScreen> {
     final e164 = e164Phone(_phone.text);
     if (e164 == null) {
       setState(() => _error = 'Numéro incomplet : 9 chiffres au Sénégal (ex. 77 123 45 67).');
+      return;
+    }
+    if (isExamplePhone(_phone.text)) {
+      setState(() => _error = examplePhoneMessage);
       return;
     }
     setState(() {
