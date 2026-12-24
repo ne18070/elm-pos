@@ -1,5 +1,5 @@
-import { supabasePublic as supabase } from './public-client';
 import type { Contract, ContractDocument } from './contracts';
+import { callTokenRoute, uploadToTarget, type UploadTarget } from './token-route';
 
 /**
  * Page de signature `/c/<jeton>` : un visiteur ne lit ni la table ni les fichiers des
@@ -10,25 +10,11 @@ export type PublicContract = Pick<Contract,
   | 'id' | 'client_name' | 'start_date' | 'end_date' | 'body' | 'status' | 'token_expires_at'
   | 'signed_at' | 'pdf_url' | 'lessor_signature_image' | 'documents' | 'required_documents'>;
 
-interface UploadTarget { path: string; uploadToken: string }
+const call = <T>(token: string, body?: Record<string, unknown>) =>
+  callTokenRoute<T>(`/api/public/contracts/${encodeURIComponent(token)}`, body);
 
-async function call<T>(token: string, body?: Record<string, unknown>): Promise<T> {
-  const response = await fetch(`/api/public/contracts/${encodeURIComponent(token)}`, body && {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }).catch(() => null);
-  if (!response) throw new Error('Pas de connexion. Vérifiez votre réseau et réessayez.');
-  const result = await response.json().catch(() => null) as (T & { error?: string }) | null;
-  if (!response.ok || !result) throw new Error(result?.error ?? 'Service momentanément indisponible. Réessayez.');
-  return result;
-}
-
-async function upload(target: UploadTarget, file: Blob, contentType: string): Promise<void> {
-  const { error } = await supabase.storage.from('contracts')
-    .uploadToSignedUrl(target.path, target.uploadToken, file, { contentType });
-  if (error) throw new Error('L\'envoi du fichier a échoué. Vérifiez votre réseau et réessayez.');
-}
+const upload = (target: UploadTarget, file: Blob, contentType: string) =>
+  uploadToTarget('contracts', target, file, contentType);
 
 /** Contrat à signer ou déjà signé ; null si le lien n'est plus valable */
 export async function getContractByToken(token: string): Promise<PublicContract | null> {
