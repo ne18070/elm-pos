@@ -101,10 +101,10 @@ const nextConfig = {
       stream: false, child_process: false,
     };
 
-    // jspdf optional peer deps — not used, stub them out so webpack doesn't fail
-    config.resolve.alias['canvg']       = false;
-    config.resolve.alias['html2canvas'] = false;
-    // NOTE: dompurify is NOT stubbed — the app uses it directly in contract views
+    // jspdf optional peer dep — not used, stub it out so webpack doesn't fail
+    config.resolve.alias['canvg'] = false;
+    // NOTE: html2canvas (signed contract PDF, lib/contract-pdf.ts) and dompurify (contract
+    // views) are NOT stubbed — the app uses them directly
 
     return config;
   },
