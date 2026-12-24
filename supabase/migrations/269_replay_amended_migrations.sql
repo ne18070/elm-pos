@@ -1,5 +1,5 @@
 -- ============================================================================
--- Migration 266 : rattrapage de migrations corrigées après leur application
+-- Migration 269 : rattrapage de migrations corrigées après leur application
 --
 -- Les fichiers 103, 190, 192, 207 et 222 ont été corrigés après avoir été exécutés en
 -- production, sans être relancés : la production avait encore leur première version.
