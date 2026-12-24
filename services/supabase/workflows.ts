@@ -300,17 +300,6 @@ export async function createTrackingToken(
   return cast<ClientTrackingToken>(data);
 }
 
-export async function getTrackingToken(token: string): Promise<ClientTrackingToken | null> {
-  const { data } = await supabase
-    .from('client_tracking_tokens').select('*').eq('token', token).single();
-  if (!data) return null;
-  // Incrémenter le compteur de vues
-  await supabase.from('client_tracking_tokens')
-    .update({ last_viewed: new Date().toISOString(), view_count: (cast<ClientTrackingToken>(data).view_count ?? 0) + 1 })
-    .eq('token', token);
-  return cast<ClientTrackingToken>(data);
-}
-
 // ── Monitoring ────────────────────────────────────────────────────────────────
 export async function getMonitoringStats(businessId: string): Promise<WorkflowMonitoringStats> {
   const workflowIds = await supabase

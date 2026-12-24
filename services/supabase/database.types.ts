@@ -8281,11 +8281,6 @@ export type Database = {
         Args: { p_key: string; p_max_count: number; p_window_seconds?: number }
         Returns: boolean
       }
-      check_tracking_access: { Args: { order_id: string }; Returns: boolean }
-      check_workflow_tracking_access: {
-        Args: { instance_id: string }
-        Returns: boolean
-      }
       cleanup_activity_logs: { Args: { p_keep_days?: number }; Returns: number }
       cleanup_monitoring_vitals: { Args: never; Returns: undefined }
       cleanup_whatsapp_sessions: { Args: never; Returns: undefined }

@@ -14,7 +14,10 @@ import { cn, formatCurrency, displayCurrency } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
 import { getPublicServiceCatalog } from '@services/supabase/services-public';
 import { getBoutiqueProducts } from '@services/supabase/boutique';
+import { useRefreshWhileVisible } from '@/hooks/useRefreshWhileVisible';
 import type { WorkflowInstance, WorkflowNode } from '@pos-types';
+
+const TRACKING_REFRESH_MS = 20_000;
 
 interface BusinessInfo {
   name:      string;
@@ -171,68 +174,32 @@ export default function PublicTrackingView() {
   const [feedbackDone, setFeedbackDone] = useState(false);
   const [feedbackBusy, setFeedbackBusy] = useState(false);
 
-  // --- Realtime: service_orders status/total ---
-  useEffect(() => {
-    if (!data?.service?.id) return;
+  // --- Mise à jour pendant que la page est ouverte (jusqu'au paiement ou à l'annulation) ---
+  async function refreshTracking() {
+    if (!data?.service) return;
+    const { data: raw, error: rpcErr } = await supabase
+      .rpc('get_public_tracking', { p_token: String(token) });
+    const result = raw as unknown as (Partial<TrackingData> & { error?: string }) | null;
+    // Coupure réseau ou lien expiré entre-temps : on garde ce qui est affiché
+    if (rpcErr || !result?.service || result.error) return;
 
-    const channel = supabase
-      .channel(`public-tracking-${data.service.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'service_orders',
-          filter: `id=eq.${data.service.id}`,
-        },
-        (payload) => {
-          setData((prev) => {
-            if (!prev || !prev.service) return prev;
-            return {
-              ...prev,
-              service: {
-                ...prev.service,
-                status: payload.new.status,
-                total: payload.new.total,
-                paid_amount: payload.new.paid_amount,
-              },
-            };
-          });
-        }
-      )
-      .subscribe();
+    const events = result.events ?? [];
+    const known  = new Set(data.events.map(e => e.id));
+    const added  = events.filter(e => !known.has(e.id));
+    const last   = added[added.length - 1];
+    setData(prev => prev && { ...prev, service: result.service, instance: result.instance ?? null, events });
+    if (last) {
+      if (soundEnabledRef.current) playChime(last.label);
+      setTimeout(() => eventsEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+    }
+  }
 
-    return () => { supabase.removeChannel(channel); };
-  }, [data?.service?.id]);
-
-  // --- Realtime: nouveaux événements timeline ---
-  useEffect(() => {
-    if (!data?.service?.id) return;
-
-    const channel = supabase
-      .channel(`public-tracking-events-${data.service.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'service_order_events',
-          filter: `service_order_id=eq.${data.service.id}`,
-        },
-        (payload) => {
-          const evt = payload.new as ServiceOrderEvent;
-          setData((prev) => {
-            if (!prev) return prev;
-            return { ...prev, events: [...prev.events, evt] };
-          });
-          if (soundEnabledRef.current) playChime(evt.label);
-          setTimeout(() => eventsEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
-        }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [data?.service?.id]);
+  const serviceStatus = data?.service?.status;
+  useRefreshWhileVisible(
+    () => { void refreshTracking(); },
+    TRACKING_REFRESH_MS,
+    !!serviceStatus && serviceStatus !== 'paye' && serviceStatus !== 'annule',
+  );
 
   useEffect(() => {
     const stored = localStorage.getItem('tracking_sound');
