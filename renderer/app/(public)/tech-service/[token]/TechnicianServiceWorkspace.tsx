@@ -6,7 +6,7 @@ import {
   AlertCircle, ArrowLeft, CheckCircle2, ChevronRight,
   Clock, Loader2, Pause, Play, RefreshCw, Volume2, VolumeX, Wrench,
 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { useRefreshWhileVisible } from '@/hooks/useRefreshWhileVisible';
 import { cn } from '@/lib/utils';
 import { PublicHeader } from '@/components/shared/PublicHeader';
 import { ConfirmModal } from '@/components/ui/Modal';
@@ -18,6 +18,8 @@ import {
   type TechnicianWorkspaceData,
   type ServiceOrderStatus,
 } from '@services/supabase/service-orders';
+
+const ORDERS_REFRESH_MS = 20_000;
 
 const STATUS_LABEL: Record<string, string> = {
   attente: 'En attente',
@@ -116,7 +118,7 @@ export default function TechnicianServiceWorkspace() {
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
-  const orderIdsRef = useRef<Set<string>>(new Set());
+  const readRef = useRef(0); // seule la dernière lecture lancée s'affiche
   const [showConfirm, setShowConfirm] = useState<{
     order: TechnicianServiceOrder;
     status: 'en_cours' | 'pause' | 'termine';
@@ -137,18 +139,47 @@ export default function TechnicianServiceWorkspace() {
 
   async function load() {
     if (!tokenValue) return;
+    const read = ++readRef.current;
     setError(null);
     try {
       const result = await getTechnicianServiceOrders(tokenValue);
+      if (read !== readRef.current) return;
       setData(result);
-      orderIdsRef.current = new Set(result.orders.map((o) => o.id));
       setSelectedId((cur) => cur ?? result.orders[0]?.id ?? null);
     } catch (e: any) {
-      setError(e?.message ?? 'Lien invalide ou expiré');
+      if (read === readRef.current) setError(e?.message ?? 'Lien invalide ou expiré');
     } finally {
       setLoading(false);
     }
   }
+
+  // Travaux ajoutés, retirés ou changés par l'atelier pendant que la page est ouverte
+  async function refreshOrders() {
+    if (!data || busy) return;
+    const read = ++readRef.current;
+    const result = await getTechnicianServiceOrders(tokenValue).catch(() => null);
+    // Coupure réseau, ou lecture plus récente (action du technicien) : on garde l'affichage
+    if (!result || read !== readRef.current) return;
+
+    const before  = new Map(data.orders.map((o) => [o.id, o]));
+    const added   = result.orders.find((o) => !before.has(o.id));
+    const changed = result.orders.find((o) => before.has(o.id) && before.get(o.id)!.status !== o.status);
+    const removed = data.orders.find((o) => !result.orders.some((r) => r.id === o.id));
+    setData(result);
+    // Travail ouvert retiré : retour à la liste, jamais un autre travail à sa place
+    if (selected && !result.orders.some((o) => o.id === selected.id)) {
+      setSelectedId(null);
+      setShowConfirm(null);
+      setMobileView('list');
+    }
+
+    if (added)        showNotice('Nouveau travail assigné');
+    else if (changed) showNotice(`${orderRef(changed.order_number)} : ${STATUS_LABEL[changed.status] ?? changed.status}`);
+    else if (removed) showNotice(`${orderRef(removed.order_number)} n'est plus dans votre liste`);
+    if (soundEnabledRef.current && (added || changed)) playStatusChime(added ? 'attente' : changed!.status);
+  }
+
+  useRefreshWhileVisible(() => { void refreshOrders(); }, ORDERS_REFRESH_MS, !!data);
 
   useEffect(() => { load(); }, [tokenValue]);
 
@@ -168,32 +199,6 @@ export default function TechnicianServiceWorkspace() {
       window.removeEventListener('touchstart', handler);
     };
   }, []);
-
-  useEffect(() => {
-    if (!data?.technician.id) return;
-    const channel = supabase
-      .channel(`tech-service-orders-${data.technician.id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'service_orders', filter: `assigned_to=eq.${data.technician.id}` },
-        (payload) => {
-          const row = (payload.new ?? payload.old) as Partial<TechnicianServiceOrder> & { id?: string; status?: string };
-          if (!row.id) return;
-          const knownOrder = orderIdsRef.current.has(row.id);
-          void load();
-          if (payload.eventType === 'UPDATE' && knownOrder && soundEnabledRef.current && row.status) {
-            playStatusChime(row.status);
-            showNotice(`${orderRef(Number(row.order_number ?? 0))} : ${STATUS_LABEL[row.status] ?? row.status}`);
-          }
-          if (payload.eventType === 'INSERT' && soundEnabledRef.current) {
-            playStatusChime('attente');
-            showNotice('Nouveau travail assigné');
-          }
-        },
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [data?.technician.id, tokenValue]);
 
   function toggleSound() {
     const next = !soundEnabledRef.current;
@@ -401,11 +406,6 @@ export default function TechnicianServiceWorkspace() {
           {/* Scrollable content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {/* Notices */}
-            {notice && (
-              <div className="rounded-xl border border-status-success/30 bg-badge-success px-4 py-3 text-sm text-status-success font-medium">
-                {notice}
-              </div>
-            )}
             {error && (
               <div className="rounded-xl border border-status-error/30 bg-badge-error px-4 py-3 text-sm text-status-error font-medium">
                 {error}
@@ -541,6 +541,11 @@ export default function TechnicianServiceWorkspace() {
       <PublicHeader business={data?.business ?? null} loading={loading} title="Espace Technicien" />
 
       <main className="flex-1 max-w-5xl w-full mx-auto p-3 sm:p-4 grid gap-3 sm:gap-4 lg:grid-cols-[320px_1fr] content-start">
+        {notice && (
+          <div role="status" className="lg:col-span-2 rounded-xl border border-status-success/30 bg-badge-success px-4 py-3 text-sm text-status-success font-medium">
+            {notice}
+          </div>
+        )}
         {listPanel}
         {detailPanel}
       </main>
