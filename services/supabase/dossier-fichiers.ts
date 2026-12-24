@@ -123,14 +123,17 @@ export async function uploadFichier(
 // --- Suppression --------------------------------------------------------------
 
 export async function deleteFichier(fichier: DossierFichier): Promise<void> {
-  // Supprimer du storage d'abord
-  await supabase.storage.from(BUCKET).remove([fichier.storage_path]);
-  // Supprimer de la base (le trigger met à jour storage_used_bytes)
-  const { error } = await supabase
+  // La base d'abord : sans le droit de supprimer, rien ne change et on le dit
+  const { data, error } = await supabase
     .from('dossier_fichiers')
     .delete()
-    .eq('id', fichier.id);
+    .eq('id', fichier.id)
+    .select('id');
   if (error) throw new Error(error.message);
+  if (!data?.length) {
+    throw new Error('Seul un responsable, ou la personne qui a ajouté ce fichier, peut le supprimer.');
+  }
+  await supabase.storage.from(BUCKET).remove([fichier.storage_path]);
 }
 
 // --- Helpers ------------------------------------------------------------------

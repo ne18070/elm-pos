@@ -75,7 +75,10 @@ export function FichiersPanel({
       setConfirmDelete(null);
       load();
       onStorageChange();
-    } catch (e) { notifError(String(e)); }
+    } catch (e) {
+      setConfirmDelete(null);
+      notifError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   async function handleRequestFiles() {
